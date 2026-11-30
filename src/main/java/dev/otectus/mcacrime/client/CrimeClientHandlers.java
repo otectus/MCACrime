@@ -144,13 +144,14 @@ public final class CrimeClientHandlers {
     }
 
     /**
-     * The whole physical-restraint picture (0.7.5): login, respawn, dimension change.
+     * One batch of this client's scoped physical-restraint picture: login, respawn, dimension change.
      *
-     * <p>Replaces rather than merges. A client that has just connected may hold anything at all, and
-     * merging would keep whatever it was wrong about.
+     * <p>The first batch resets rather than merges, because a client that has just connected may hold
+     * anything at all; later batches of the same snapshot merge (0.8.0 review A3).
      */
     public static void onPhysicalState(dev.otectus.mcacrime.network.PhysicalStateS2CPacket msg) {
-        ClientPhysicalRestraintData.replaceAll(msg.subjects());
+        ClientPhysicalRestraintData.acceptSnapshotBatch(msg.snapshotId(), msg.batchIndex(), msg.last(),
+                msg.subjects());
     }
 
     /** One subject's physical state changed. Dropped when something newer is already stored. */
@@ -160,7 +161,7 @@ public final class CrimeClientHandlers {
 
     /** One subject's physical state is gone. Not the same message as "they wear nothing". */
     public static void onPhysicalStateRemoved(dev.otectus.mcacrime.network.PhysicalStateRemoveS2CPacket msg) {
-        ClientPhysicalRestraintData.remove(msg.subject(), msg.revision());
+        ClientPhysicalRestraintData.remove(msg.subject(), msg.generation(), msg.revision());
     }
 
     /** The server's weapon rules, so the Crime button gates on the same lists the server does. */
@@ -170,6 +171,13 @@ public final class CrimeClientHandlers {
 
     public static void onServerRules(dev.otectus.mcacrime.network.ServerRulesS2CPacket msg) {
         dev.otectus.mcacrime.network.ServerRulesView.set(msg);
+    }
+
+    /** Opens the field guide (0.8.0 review B1) at the chapter the server named, or where the reader left it. */
+    public static void onOpenGuide(dev.otectus.mcacrime.network.OpenGuideS2CPacket msg) {
+        Minecraft minecraft = Minecraft.getInstance();
+        minecraft.setScreen(new dev.otectus.mcacrime.client.screen.FieldGuideScreen(
+                dev.otectus.mcacrime.help.GuideChapter.byName(msg.chapter()).orElse(null), minecraft.screen));
     }
 
     public static void onCriminalJob(CriminalJobSyncS2CPacket msg) {

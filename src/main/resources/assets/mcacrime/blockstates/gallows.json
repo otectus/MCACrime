@@ -1,0 +1,94 @@
+{
+  "variants": {
+    "facing=north,part=lower,trap=false": {
+      "model": "mcacrime:block/gallows_lower"
+    },
+    "facing=north,part=middle,trap=false": {
+      "model": "mcacrime:block/gallows_middle"
+    },
+    "facing=north,part=upper,trap=false": {
+      "model": "mcacrime:block/gallows_upper"
+    },
+    "facing=north,part=lower,trap=true": {
+      "model": "mcacrime:block/gallows_lower_open"
+    },
+    "facing=north,part=middle,trap=true": {
+      "model": "mcacrime:block/gallows_middle"
+    },
+    "facing=north,part=upper,trap=true": {
+      "model": "mcacrime:block/gallows_upper"
+    },
+    "facing=east,part=lower,trap=false": {
+      "model": "mcacrime:block/gallows_lower",
+      "y": 90
+    },
+    "facing=east,part=middle,trap=false": {
+      "model": "mcacrime:block/gallows_middle",
+      "y": 90
+    },
+    "facing=east,part=upper,trap=false": {
+      "model": "mcacrime:block/gallows_upper",
+      "y": 90
+    },
+    "facing=east,part=lower,trap=true": {
+      "model": "mcacrime:block/gallows_lower_open",
+      "y": 90
+    },
+    "facing=east,part=middle,trap=true": {
+      "model": "mcacrime:block/gallows_middle",
+      "y": 90
+    },
+    "facing=east,part=upper,trap=true": {
+      "model": "mcacrime:block/gallows_upper",
+      "y": 90
+    },
+    "facing=south,part=lower,trap=false": {
+      "model": "mcacrime:block/gallows_lower",
+      "y": 180
+    },
+    "facing=south,part=middle,trap=false": {
+      "model": "mcacrime:block/gallows_middle",
+      "y": 180
+    },
+    "facing=south,part=upper,trap=false": {
+      "model": "mcacrime:block/gallows_upper",
+      "y": 180
+    },
+    "facing=south,part=lower,trap=true": {
+      "model": "mcacrime:block/gallows_lower_open",
+      "y": 180
+    },
+    "facing=south,part=middle,trap=true": {
+      "model": "mcacrime:block/gallows_middle",
+      "y": 180
+    },
+    "facing=south,part=upper,trap=true": {
+      "model": "mcacrime:block/gallows_upper",
+      "y": 180
+    },
+    "facing=west,part=lower,trap=false": {
+      "model": "mcacrime:block/gallows_lower",
+      "y": 270
+    },
+    "facing=west,part=middle,trap=false": {
+      "model": "mcacrime:block/gallows_middle",
+      "y": 270
+    },
+    "facing=west,part=upper,trap=false": {
+      "model": "mcacrime:block/gallows_upper",
+      "y": 270
+    },
+    "facing=west,part=lower,trap=true": {
+      "model": "mcacrime:block/gallows_lower_open",
+      "y": 270
+    },
+    "facing=west,part=middle,trap=true": {
+      "model": "mcacrime:block/gallows_middle",
+      "y": 270
+    },
+    "facing=west,part=upper,trap=true": {
+      "model": "mcacrime:block/gallows_upper",
+      "y": 270
+    }
+  }
+}

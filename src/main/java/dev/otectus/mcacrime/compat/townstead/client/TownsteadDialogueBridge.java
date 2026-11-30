@@ -125,9 +125,10 @@ public final class TownsteadDialogueBridge {
      * stops the first two from happening again:
      *
      * <ol>
-     *   <li><b>The HUD comes back.</b> The dialogue hides it; a player left in a Crime menu with no
-     *       hotbar, no health and no hearts has no way to get them back short of reopening a
-     *       conversation they did not want.</li>
+     *   <li><b>The HUD comes back as it was.</b> The dialogue hides it; a player left in a Crime menu
+     *       with no hotbar, no health and no hearts has no way to get them back short of reopening a
+     *       conversation they did not want. "As it was" is the state the screen found on its first
+     *       {@code init}, so a player who plays with the HUD hidden keeps it hidden.</li>
      *   <li><b>The camera goes home, and the server is told.</b> Townstead's own close branch does both;
      *       skipping them leaves the view framed on a villager who is no longer being spoken to and a
      *       dialogue token open on its server side.</li>
@@ -146,7 +147,9 @@ public final class TownsteadDialogueBridge {
         }
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.options != null) {
-            minecraft.options.hideGui = false;
+            // What the player had before the conversation, not "visible": a player who plays with the HUD
+            // hidden must not have it switched on by a Law button.
+            minecraft.options.hideGui = TownsteadDialogueState.takeOriginalHud(screen).orElse(false);
         }
         Object camera = readField(screen, CAMERA_FIELD);
         if (camera != null) {

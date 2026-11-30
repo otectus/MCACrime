@@ -209,6 +209,7 @@ public final class McaBinding {
     private static final String C_FAMILY_NODE = "server.world.data.FamilyTreeNode";
     private static final String C_VILLAGE = "server.world.data.Village";
     private static final String C_VILLAGE_MANAGER = "server.world.data.VillageManager";
+    private static final String C_BUILDING = "server.world.data.Building";
 
     // Classes --------------------------------------------------------------------------------------
     public static final Member VILLAGER_CLASS = cls(C_VILLAGER);
@@ -307,6 +308,19 @@ public final class McaBinding {
     public static final Member VILLAGER_GET_DESPAWN_DELAY =
             optionalVirtual(C_VILLAGER, "getDespawnDelay", int.class, 0);
 
+    // Village geometry (0.8.0 review E3/F3) — where a village is, and which of its buildings is what -------
+    //
+    // Optional globally and required as a bundle, exactly like the thief occupation: permanent jail
+    // commissioning and the NPC crime director need all of it, and must stand down rather than build or
+    // schedule from half a picture. All five are present and signature-identical in every probed build
+    // (7.6.20 to 7.7.1-beta.2, both package roots), checked with javap. Return types are erased to Object
+    // (Vec3i, Map, BlockPos, String) and type-checked where they are read.
+    public static final Member VILLAGE_GET_CENTER = optionalVirtual(C_VILLAGE, "getCenter", Object.class, 0);
+    public static final Member VILLAGE_GET_BUILDINGS = optionalVirtual(C_VILLAGE, "getBuildings", Object.class, 0);
+    public static final Member BUILDING_GET_POS0 = optionalVirtual(C_BUILDING, "getPos0", Object.class, 0);
+    public static final Member BUILDING_GET_POS1 = optionalVirtual(C_BUILDING, "getPos1", Object.class, 0);
+    public static final Member BUILDING_GET_TYPE = optionalVirtual(C_BUILDING, "getType", Object.class, 0);
+
     // EntityRelationship / FamilyTreeNode — the ransom payer graph -----------------------------------
     // Every EntityRelationship member below is an abstract or default interface method; getMethods() on
     // an interface reports both, so they bind on the interface rather than on each implementation.
@@ -330,7 +344,17 @@ public final class McaBinding {
             VILLAGER_GET_CLOTHES, VILLAGER_SET_CLOTHES, VILLAGER_GET_DESPAWN_DELAY,
             NODE_GET_PROFESSION_ID, NODE_SET_PROFESSION,
             RELATIONSHIP_OF, GET_PARTNER_UUID, GET_FAMILY_ENTRY,
-            NODE_STREAM_PARENTS, NODE_CHILDREN, NODE_SIBLINGS, NODE_ALL_RELATIVES);
+            NODE_STREAM_PARENTS, NODE_CHILDREN, NODE_SIBLINGS, NODE_ALL_RELATIVES,
+            VILLAGE_GET_CENTER, VILLAGE_GET_BUILDINGS, BUILDING_GET_POS0, BUILDING_GET_POS1, BUILDING_GET_TYPE);
+
+    /**
+     * What permanent jail commissioning and the NPC crime director read of a village (0.8.0 review): its centre,
+     * its buildings and each building's box and type, plus the village list itself. Checked as a unit; the probe
+     * test requires it on every supported jar.
+     */
+    public static final List<Member> VILLAGE_GEOMETRY_CAPABILITY = List.of(
+            VILLAGE_MANAGER_GET, VILLAGE_GET_ID, VILLAGE_GET_CENTER, VILLAGE_GET_BUILDINGS,
+            BUILDING_GET_POS0, BUILDING_GET_POS1, BUILDING_GET_TYPE);
 
     /**
      * The members one Thief occupation transaction cannot proceed without (0.7.2 §9.3, JOB-12).

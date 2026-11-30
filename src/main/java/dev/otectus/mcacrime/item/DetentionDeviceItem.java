@@ -32,7 +32,11 @@ public class DetentionDeviceItem extends BlockItem {
     /** Which device this item places. */
     public enum Device {
         PILLORY,
-        GUILLOTINE
+        GUILLOTINE,
+        /** 0.8.0 review H2. */
+        GALLOWS,
+        /** 0.8.0 review H4. */
+        SNARE
     }
 
     private final Device device;
@@ -63,6 +67,11 @@ public class DetentionDeviceItem extends BlockItem {
     @Nullable
     private Component refusal(Level level, BlockPos pos, BlockPlaceContext context) {
         return switch (device) {
+            case GALLOWS -> {
+                String problem = dev.otectus.mcacrime.block.GallowsBlock.placementProblem(level, pos, context);
+                yield Component.translatable(problem == null ? "mcacrime.device.blocked" : problem);
+            }
+            case SNARE -> Component.translatable("mcacrime.snare.needs_ground");
             case GUILLOTINE -> GuillotineBlock.supported(level, pos)
                     ? Component.translatable("mcacrime.device.blocked")
                     : Component.translatable("mcacrime.device.guillotine.place_on_pillory");
@@ -86,10 +95,17 @@ public class DetentionDeviceItem extends BlockItem {
     public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip,
                                 TooltipFlag flag) {
         super.appendHoverText(stack, level, tooltip, flag);
-        String base = "item.mcacrime." + (device == Device.PILLORY ? "pillory" : "guillotine") + ".tooltip";
+        String id = switch (device) {
+            case PILLORY -> "pillory";
+            case GUILLOTINE -> "guillotine";
+            case GALLOWS -> "gallows";
+            case SNARE -> "cord_snare";
+        };
+        String base = "item.mcacrime." + id + ".tooltip";
         TooltipHelp.append(tooltip, Component.translatable(base),
                 List.of(Component.translatable(base + ".1"), Component.translatable(base + ".2"),
                         Component.translatable(base + ".3")),
-                CrimeHelpTopic.GUILLOTINE);
+                device == Device.PILLORY ? dev.otectus.mcacrime.help.GuideChapter.PILLORY
+                        : dev.otectus.mcacrime.help.GuideChapter.DEVICES);
     }
 }

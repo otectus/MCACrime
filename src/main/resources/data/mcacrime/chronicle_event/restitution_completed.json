@@ -1,0 +1,35 @@
+{
+  "schema": "townstead:chronicle_event/v1",
+  "category": "crime.restitution",
+  "weight": 10,
+  "rarity": "uncommon",
+  "keep": true,
+  "contexts": [
+    "live"
+  ],
+  "trigger": {
+    "type": "external",
+    "key": "mcacrime:restitution_completed"
+  },
+  "reach": "village",
+  "news_value": 2.0,
+  "roles": [
+    {
+      "id": "returner",
+      "kind": "player"
+    },
+    {
+      "id": "owner",
+      "kind": "villager"
+    }
+  ],
+  "display": {
+    "headline": {
+      "translate": "chronicle.mcacrime.restitution_completed"
+    },
+    "params": [
+      "returner",
+      "owner"
+    ]
+  }
+}

@@ -84,6 +84,23 @@ public final class CrimeBlocks {
                     .pushReaction(PushReaction.BLOCK)));
 
     /** The prison bunk (M4.7). Reinforced: a bed somebody else built you, and harder to take apart. */
+    /** The gallows (0.8.0 review H2): three blocks tall, one occupant, a deliberate lever. */
+    public static final RegistryObject<Block> GALLOWS = BLOCKS.register("gallows",
+            () -> new GallowsBlock(BlockBehaviour.Properties.of()
+                    .noOcclusion()
+                    .strength(2.5F)
+                    .sound(SoundType.WOOD)
+                    .pushReaction(PushReaction.BLOCK)));
+
+    /** The cord snare (0.8.0 review H4): flat, stepped into, broken (never moved) by a piston. */
+    public static final RegistryObject<Block> CORD_SNARE = BLOCKS.register("cord_snare",
+            () -> new CordSnareBlock(BlockBehaviour.Properties.of()
+                    .noOcclusion()
+                    .noCollission()
+                    .strength(0.5F)
+                    .sound(SoundType.WOOL)
+                    .pushReaction(PushReaction.DESTROY)));
+
     public static final RegistryObject<Block> BUNK = BLOCKS.register("bunk",
             () -> new BunkBlock(BlockBehaviour.Properties.of()
                     .noOcclusion()

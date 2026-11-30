@@ -84,20 +84,41 @@ So with the shipped defaults, an unwitnessed murder costs full karma and no Heat
 wants private crime to weigh less on conscience lowers `unwitnessedKarmaFactor`; a pack that wants
 public crime to weigh more raises `witnessedMultiplier`. They are not the same knob.
 
-### The seven shipped definitions
+### The shipped definitions
+
+Sixteen ship, one file each in `data/mcacrime/mcacrime/crimes/`:
 
 | Crime id | `karmaDelta` | `heatDelta` | `victimTag` |
 |---|---:|---:|---|
 | `mcacrime:theft` | −8 | 12 | `villager` |
 | `mcacrime:harm_villager` | −10 | 15 | `villager` |
+| `mcacrime:extortion` | −12 | 10 | `villager` |
 | `mcacrime:assault_guard` | −15 | 25 | `guard` |
 | `mcacrime:jailbreak` | −20 | 30 | *(none)* |
 | `mcacrime:kidnap` | −40 | 35 | `villager` |
 | `mcacrime:kill_villager` | −50 | 40 | `villager` |
 | `mcacrime:mugging_murder` | −70 | 55 | `villager` |
+| `mcacrime:kill_guard` | −80 | 60 | `guard` |
+| `mcacrime:assault_player` | −10 | 15 | `player` |
+| `mcacrime:murder_player` | −50 | 40 | `player` |
+| `mcacrime:possess_contraband` | −8 | 12 | *(none)* |
+| `mcacrime:lock_tampering` (0.8.0) | −6 | 10 | *(none)* |
+| `mcacrime:mugging` | 0 | 0 | `player` |
+| `mcacrime:attempted_mugging` | 0 | 0 | `player` |
+| `mcacrime:aiding_a_criminal` | 0 | 0 | *(none)* |
 
 All ship with `witnessedMultiplier: 1.0`. `jailbreak` has no victim tag because its victim is the
 authority, not a person — which is also why it is recorded as witnessed with no named witnesses.
+`assault_player` and `murder_player` are reached only with `pvpCountsAsCrime` on. The three zero rows
+are villager offences (a thief's mugging, an accomplice's help): Karma and Heat are player-side scores
+a villager does not have, and the record exists so the act is reportable, chargeable and in the ledger.
+
+`lock_tampering` is charged once per picking session, when it ends: real progress on a lock that held,
+an opened lock and a broken one are stages of the same act (`lock_stage` provenance), never three
+cases. A later transfer of goods out of the opened container is a separate theft, linked through the
+`lock_operation` provenance key. Its awareness block (`visualRadius` 10, `soundRadius` 6) places the
+witnesses at the lock, not at the owner. Who may pick a lock without committing it is in
+[CONFIG.md](CONFIG.md) under `[locks]`.
 
 ### The fail-safe mirror
 
@@ -109,7 +130,7 @@ authoring to make malformed content a hard error instead.
 ### Adding a new crime
 
 You can add a definition with a new id, and the API and ledger will carry it, but **nothing detects
-it automatically**. Detection is wired to the seven shipped ids. A new crime type is useful today for
+it automatically**. Detection is wired to the shipped ids. A new crime type is useful today for
 a companion mod or a command-driven pack that records cases itself; it is not a way to make the mod
 notice a new kind of wrongdoing on its own.
 
@@ -142,7 +163,7 @@ loaded into Reputation's registry.
 | `max_override_abs` | Ceiling on how far another system may override this incident's delta. |
 | `social_profile` | The incident profile that says what the deed makes a player *known for*, read by MCA: Reputation 0.6.0 and newer. Absent means no recognition and no facet evidence at all — never a default derived from severity. |
 
-### The eight shipped incidents
+### The nine shipped incidents
 
 | Incident | Delta | Visibility | Severity | Decay |
 |---|---:|---|---|---|
@@ -151,6 +172,7 @@ loaded into Reputation's registry.
 | `mcacrime:jailbreak` | −16 | village | major | linear, 1/day after 72000t |
 | `mcacrime:kidnapping` | −32 | witnessed | severe | **none**, retained unwitnessed |
 | `mcacrime:mugging_murder` | −45 | witnessed | severe | **none**, retained unwitnessed |
+| `mcacrime:guard_killed` (0.7.5) | −50 | witnessed | severe | **none**, retained unwitnessed |
 | `mcacrime:fine_paid` | +3 | village | minor | linear, 1/day after 24000t |
 | `mcacrime:sentence_served` | +3 | village | minor | linear, 1/day after 24000t |
 | `mcacrime:captive_rescued` | +5 | witnessed | moderate | none |
@@ -181,7 +203,7 @@ deeds — but what that incident is *worth* is entirely yours.
 an older companion, which is why every incident above keeps its own `default_delta`: the profile says
 what a player is *known for*, never what the deed costs them in standing.
 
-MCA: Crime ships seven profiles and two credit policies under `data/mcacrime/mcareputation/`. The
+MCA: Crime ships eight profiles and two credit policies under `data/mcacrime/mcareputation/`. The
 facets they reference (`mcareputation:violence`, `lawfulness`, `compassion`, `bravery`) are MCA:
 Reputation's own — minting parallel ones would fork every description and observer weight in the
 suite.
@@ -193,6 +215,7 @@ suite.
 | `mcacrime:jailbreak` | `mcacrime:jailbreak` | 8 | lawfulness −12 (evaluative) | adverse |
 | `mcacrime:kidnapping` | `mcacrime:kidnapping` | 12 | violence +10, compassion −8, lawfulness −12 | adverse, major evidence |
 | `mcacrime:mugging_murder` | `mcacrime:mugging_murder` | 18 | violence +20, compassion −12, lawfulness −14 | adverse, major evidence |
+| `mcacrime:guard_killed` | `mcacrime:guard_killed` | 20 | violence +22 (historical), compassion −12, lawfulness −20 | adverse, major evidence |
 | `mcacrime:captive_rescued` | `mcacrime:captive_rescued` | 8 | bravery +8, compassion +8 (both historical) | commendable, `mcacrime:captive_rescue` |
 | `mcacrime:legal_settlement` | `mcacrime:fine_paid`, `mcacrime:sentence_served` | 2 | — | commendable, `mcacrime:legal_settlement` |
 
@@ -303,6 +326,25 @@ installed Townstead does not provide the `dispatch_reaction` capability — in t
 `/crime validate` reports the switch as degraded.
 
 ---
+
+### `chronicle_event/` (Townstead 0.8.0 Chronicles)
+
+MCA: Crime ships four Chronicle templates in Townstead's own format under `data/mcacrime/chronicle_event/`. They are
+read by Townstead, not by MCA: Crime, and do nothing without Townstead 0.8.0 and `townstead.chronicleConsequences`.
+Each uses trigger type `external` with a key in MCA: Crime's namespace, which is what Townstead's `ChroniclesApi.emit`
+requires of another mod:
+
+| File | Trigger key | Roles | Emitted when |
+|---|---|---|---|
+| `restitution_completed.json` | `mcacrime:restitution_completed` | `returner` (player), `owner` (villager) | Stolen goods came back to the container they were taken from |
+| `civic_service_completed.json` | `mcacrime:civic_service_completed` | `worker` (player) | A civic service contract completed |
+| `custody_care.json` | `mcacrime:custody_care` | `prisoner` (villager) | A held villager was taken into custody care |
+| `deed.json` | `mcacrime:deed` | `offender` (player) | Only to fill the routing gap: MCA: Reputation installed but not receiving MCA: Crime's deeds, and the deed public, witnessed and unmasked |
+
+A pack may override any of them by path, or add more templates on the same keys; the headline keys
+(`chronicle.mcacrime.*`) are in MCA: Crime's language files. Townstead's own bridge already records reports,
+custody, fines and warrants from MCA: Crime's events, so no template here covers those, and none should: one
+consequence, one publisher.
 
 ## Restraints, locks and transport (0.7.5)
 

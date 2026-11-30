@@ -147,7 +147,10 @@ public final class RescueActionHandler implements CrimeActionHandler {
         }
 
         ServerPlayer rescuer = actor.asPlayer();
+        java.util.UUID captor = record.getOwner().ownerUuid().orElse(null);
         CustodyService.release(server, target.getUUID(), CustodyReleaseReason.RESCUED);
+        // An officer's rescue task is done (0.8.0 review G2); paid only for a captor other than themselves.
+        dev.otectus.mcacrime.guard.GuardService.onRescued(rescuer, target.getUUID(), captor);
         CrimeSounds.rescued(target);
 
         if (rescuer != null) {

@@ -13,7 +13,9 @@ import net.minecraftforge.fml.ModList;
 
 import javax.annotation.Nullable;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 
 /**
@@ -106,6 +108,145 @@ public final class TownsteadBridge {
                                                        @Nullable LivingEntity villager,
                                                        @Nullable ResourceLocation taskId,
                                                        String phase);
+
+        // --- 0.8.0: the versioned adapter -----------------------------------------------------------
+        //
+        // Defaults answer "unavailable", which is exactly what an installation without the v1 API reads.
+
+        /** Which adapter(s) are live, in one line, e.g. {@code "v1 r2 + legacy internals"}. */
+        default String adapter() {
+            return "legacy";
+        }
+
+        /** {@code TownsteadApiV1.getApiVersion()}, or 0 when there is no negotiated v1 API. */
+        default int apiGeneration() {
+            return 0;
+        }
+
+        /** {@code TownsteadApiV1.getApiRevision()}, or 0 when there is no negotiated v1 API. */
+        default int apiRevision() {
+            return 0;
+        }
+
+        /** How the v1 surface stands, with the reason, for diagnostics. */
+        default String apiStatus() {
+            return "absent";
+        }
+
+        /** Where one capability is provided from. Exactly one source per capability. */
+        default TownsteadCapabilitySource source(TownsteadCapability capability) {
+            return capabilities().contains(capability) ? TownsteadCapabilitySource.LEGACY_API
+                    : TownsteadCapabilitySource.NONE;
+        }
+
+        /** Why a capability is degraded or unavailable, where the adapter knows more than "not bound". */
+        default Map<TownsteadCapability, String> notes() {
+            return Map.of();
+        }
+
+        /** Opens event subscriptions once a server exists. Idempotent. */
+        default void start(@Nullable MinecraftServer server) {
+        }
+
+        /** Closes everything {@link #start} opened. Idempotent. */
+        default void stop() {
+        }
+
+        /** The event subscriptions currently open, for diagnostics. */
+        default List<String> eventSubscriptions() {
+            return List.of();
+        }
+
+        default TownsteadQueryResult<Boolean> isDisplayProp(@Nullable ItemStack stack) {
+            return TownsteadQueryResult.missing(TownsteadCapability.PROP_DETECTION);
+        }
+
+        default TownsteadQueryResult<TownsteadConsumable> consumable(@Nullable LivingEntity consumer,
+                                                                     @Nullable ItemStack stack) {
+            return TownsteadQueryResult.missing(TownsteadCapability.CONSUMABLE_SELECTION);
+        }
+
+        default TownsteadQueryResult<Boolean> recoveryGate(@Nullable Entity entity) {
+            return TownsteadQueryResult.missing(TownsteadCapability.NEEDS_RECOVERY_GATE);
+        }
+
+        default TownsteadQueryResult<TownsteadVillageView> village(@Nullable ServerLevel level, int villageId) {
+            return TownsteadQueryResult.missing(TownsteadCapability.VILLAGE_IDENTITY);
+        }
+
+        default TownsteadQueryResult<TownsteadVillageView> villageWithin(@Nullable ServerLevel level,
+                                                                         @Nullable BlockPos pos) {
+            return TownsteadQueryResult.missing(TownsteadCapability.VILLAGE_IDENTITY);
+        }
+
+        default TownsteadQueryResult<TownsteadVillageView> villageNearest(@Nullable ServerLevel level,
+                                                                          @Nullable BlockPos pos) {
+            return TownsteadQueryResult.missing(TownsteadCapability.VILLAGE_IDENTITY);
+        }
+
+        default TownsteadQueryResult<TownsteadVillageView> homeVillage(@Nullable Entity entity) {
+            return TownsteadQueryResult.missing(TownsteadCapability.VILLAGE_IDENTITY);
+        }
+
+        default TownsteadQueryResult<List<TownsteadBuildingView>> buildingsOf(@Nullable ServerLevel level,
+                                                                              int villageId) {
+            return TownsteadQueryResult.missing(TownsteadCapability.BUILDING_ENUMERATION);
+        }
+
+        default TownsteadQueryResult<TownsteadResidentView> resident(@Nullable MinecraftServer server,
+                                                                     @Nullable java.util.UUID id) {
+            return TownsteadQueryResult.missing(TownsteadCapability.VILLAGER_RECORDS);
+        }
+
+        default TownsteadQueryResult<Boolean> reactionLocked(@Nullable LivingEntity villager) {
+            return TownsteadQueryResult.missing(TownsteadCapability.DISPATCH_REACTION);
+        }
+
+        default TownsteadQueryResult<List<String>> systems() {
+            return TownsteadQueryResult.missing(TownsteadCapability.WORLD_SETTINGS);
+        }
+
+        default TownsteadQueryResult<Boolean> systemEnabled(@Nullable String system) {
+            return TownsteadQueryResult.missing(TownsteadCapability.WORLD_SETTINGS);
+        }
+
+        default TownsteadQueryResult<OptionalLong> emitChronicle(@Nullable ServerLevel level,
+                                                                 @Nullable LivingEntity actor,
+                                                                 @Nullable LivingEntity other,
+                                                                 @Nullable String triggerKey, float magnitude,
+                                                                 @Nullable Map<String, String> params) {
+            return TownsteadQueryResult.missing(TownsteadCapability.CHRONICLE_EMIT);
+        }
+
+        default TownsteadQueryResult<TownsteadPoliticalView> settlementPolitics(@Nullable ServerLevel level,
+                                                                                int villageId) {
+            return TownsteadQueryResult.missing(TownsteadCapability.POLITICAL_CONTEXT);
+        }
+
+        default TownsteadQueryResult<Boolean> mayAct(@Nullable MinecraftServer server, @Nullable java.util.UUID person,
+                                                     @Nullable ResourceLocation faction,
+                                                     @Nullable ResourceLocation capability) {
+            return TownsteadQueryResult.missing(TownsteadCapability.POLITICAL_CONTEXT);
+        }
+
+        default TownsteadQueryResult<Set<String>> storageRolesAt(@Nullable ServerLevel level,
+                                                                 @Nullable BlockPos pos) {
+            return TownsteadQueryResult.missing(TownsteadCapability.WORKSITE_READS);
+        }
+
+        default TownsteadQueryResult<String> worksiteAt(@Nullable ServerLevel level, @Nullable BlockPos pos) {
+            return TownsteadQueryResult.missing(TownsteadCapability.WORKSITE_READS);
+        }
+
+        /** Whether Townstead's own Chronicles bridge to MCA: Crime's events is installed. */
+        default boolean nativeChronicleBridge() {
+            return false;
+        }
+
+        /** Whether Townstead's capture-amnesty mixin is merged into MCA: Crime's gate. */
+        default boolean nativeCaptureAmnesty() {
+            return false;
+        }
     }
 
     private static volatile Ops ops;
@@ -125,6 +266,14 @@ public final class TownsteadBridge {
      * calls are no-ops until {@link #release()}.
      */
     public static synchronized void bind() {
+        bind(currentServer());
+    }
+
+    /**
+     * Binds against {@code server}: resolves both adapters, negotiates the v1 API, and opens its event
+     * subscriptions only once a server exists to receive them.
+     */
+    public static synchronized void bind(@Nullable MinecraftServer server) {
         if (bound) {
             return;
         }
@@ -158,6 +307,9 @@ public final class TownsteadBridge {
             state = implementation.state();
             status = describeBinding(implementation);
             logBinding(implementation);
+            if (server != null) {
+                implementation.start(server);
+            }
         } catch (Throwable t) {
             ops = null;
             state = State.DISABLED;
@@ -169,18 +321,28 @@ public final class TownsteadBridge {
 
     private static String describeBinding(Ops implementation) {
         return implementation.state().name().toLowerCase(java.util.Locale.ROOT)
-                + " (" + implementation.capabilities().size() + " capability/ies)";
+                + " (" + implementation.capabilities().size() + " capability/ies, " + implementation.adapter() + ")";
+    }
+
+    @Nullable
+    private static MinecraftServer currentServer() {
+        try {
+            return net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     private static void logBinding(Ops implementation) {
         switch (implementation.state()) {
-            case FULL -> McaCrime.LOGGER.info("MCA: Crime — Townstead {} detected; all {} read capabilities "
-                            + "bound (MCA root {}).", implementation.detectedVersion(),
-                    implementation.capabilities().size(), implementation.variant().orElse("unknown"));
-            case PARTIAL -> McaCrime.LOGGER.warn("MCA: Crime — Townstead {} detected, but only {} capability/ies "
-                            + "bound. The features behind the rest report as degraded rather than silently "
-                            + "off; run /crime debug townstead. Unbound member(s): {}",
-                    implementation.detectedVersion(), implementation.capabilities().size(),
+            case FULL -> McaCrime.LOGGER.info("MCA: Crime — Townstead {} detected through the {} adapter; all {} "
+                            + "capabilities it can provide bound (MCA root {}).", implementation.detectedVersion(),
+                    implementation.adapter(), implementation.capabilities().size(),
+                    implementation.variant().orElse("unknown"));
+            case PARTIAL -> McaCrime.LOGGER.warn("MCA: Crime — Townstead {} detected through the {} adapter, but only "
+                            + "{} capability/ies bound. The features behind the rest report as degraded rather "
+                            + "than silently off; run /crime debug townstead. Unbound member(s): {}",
+                    implementation.detectedVersion(), implementation.adapter(), implementation.capabilities().size(),
                     implementation.unresolvedMembers());
             default -> McaCrime.LOGGER.warn("MCA: Crime — Townstead {} is installed but nothing could be bound. "
                             + "The usual cause is a Townstead built against a different MCA build than the one "
@@ -191,10 +353,31 @@ public final class TownsteadBridge {
 
     /** Drops the binding at server stop, so a second world in one session re-negotiates cleanly. */
     public static synchronized void release() {
+        Ops current = ops;
+        if (current != null) {
+            try {
+                current.stop();
+            } catch (Throwable ignored) {
+                // Closing subscriptions is best effort; the adapter is being dropped either way.
+            }
+        }
         ops = null;
         bound = false;
         state = State.ABSENT;
         status = "not initialised";
+        // Everything below describes the world and the adapter being dropped.
+        TownsteadBuildingIndex.clearAll();
+        TownsteadSettingsCache.clearAll();
+        TownsteadInvalidation.clearAll();
+    }
+
+    /** Test hook: installs an implementation directly, as if it had bound. Never used by the game. */
+    public static synchronized void installForTest(@Nullable Ops implementation) {
+        release();
+        ops = implementation;
+        bound = implementation != null;
+        state = implementation == null ? State.ABSENT : implementation.state();
+        status = implementation == null ? "not initialised" : "installed by a test";
     }
 
     /** Re-negotiate on the server thread after a common-config reload, including off-to-on changes. */
@@ -276,7 +459,9 @@ public final class TownsteadBridge {
             return activityCoordinationInstalled();
         }
         if (capability == TownsteadCapability.EQUIPMENT_PROVENANCE) {
-            return equipmentProvenanceInstalled();
+            // Either provider tells a display tool apart from a villager's own equipment: the legacy
+            // work-tool hook (Townstead before 0.8.0) or Townstead's own prop marks (0.8.0 and later).
+            return equipmentProvenanceInstalled() || adapterHas(TownsteadCapability.PROP_DETECTION);
         }
         if (capability == TownsteadCapability.CLIENT_DIALOGUE_ENTRY) {
             return dialogueEntryInstalled();
@@ -284,6 +469,10 @@ public final class TownsteadBridge {
         if (capability == TownsteadCapability.STORAGE_POLICY) {
             return storagePolicyInstalled();
         }
+        return adapterHas(capability);
+    }
+
+    private static boolean adapterHas(TownsteadCapability capability) {
         Ops current = ops;
         return current != null && current.capabilities().contains(capability);
     }
@@ -434,6 +623,168 @@ public final class TownsteadBridge {
                                                                  @Nullable ResourceLocation taskId,
                                                                  String phase) {
         return query(current -> current.dispatchReaction(level, villager, taskId, phase));
+    }
+
+    // --- 0.8.0 adapter queries ---------------------------------------------------------------------
+
+    /** Which adapter(s) are live, in one line. Empty when nothing is bound. */
+    public static String adapter() {
+        Ops current = ops;
+        return current == null ? "" : current.adapter();
+    }
+
+    public static int apiGeneration() {
+        Ops current = ops;
+        return current == null ? 0 : current.apiGeneration();
+    }
+
+    public static int apiRevision() {
+        Ops current = ops;
+        return current == null ? 0 : current.apiRevision();
+    }
+
+    public static String apiStatus() {
+        Ops current = ops;
+        return current == null ? "not bound" : current.apiStatus();
+    }
+
+    /**
+     * Where one capability is provided from right now. The mixin-backed capabilities are MCA: Crime's
+     * own hooks, the start-gate is MCA: Crime's own, and the rest come from the bound adapter.
+     */
+    public static TownsteadCapabilitySource source(TownsteadCapability capability) {
+        if (capability == null) {
+            return TownsteadCapabilitySource.NONE;
+        }
+        switch (capability) {
+            case EQUIPMENT_PROVENANCE -> {
+                return adapterHas(TownsteadCapability.PROP_DETECTION) ? TownsteadCapabilitySource.INTERNAL
+                        : equipmentProvenanceInstalled() ? TownsteadCapabilitySource.MIXIN
+                        : TownsteadCapabilitySource.NONE;
+            }
+            case ACTIVITY_COORDINATION, STORAGE_POLICY, CLIENT_DIALOGUE_ENTRY -> {
+                return has(capability) ? TownsteadCapabilitySource.MIXIN : TownsteadCapabilitySource.NONE;
+            }
+            case WORK_SUSPENSION -> {
+                return TownsteadCapabilitySource.CRIME;
+            }
+            default -> {
+                Ops current = ops;
+                return current == null || !integrationEnabled() ? TownsteadCapabilitySource.NONE
+                        : current.source(capability);
+            }
+        }
+    }
+
+    public static Map<TownsteadCapability, String> notes() {
+        Ops current = ops;
+        return current == null ? Map.of() : current.notes();
+    }
+
+    public static List<String> eventSubscriptions() {
+        Ops current = ops;
+        return current == null ? List.of() : current.eventSubscriptions();
+    }
+
+    /**
+     * Whether Townstead publishes MCA: Crime's public events into its Chronicles itself. True even when
+     * the integration switch is off, because Townstead's bridge does not ask MCA: Crime's config.
+     */
+    public static boolean nativeChronicleBridge() {
+        Ops current = ops;
+        return current != null && current.nativeChronicleBridge();
+    }
+
+    /** Whether Townstead's capture amnesty is merged into MCA: Crime's offender resolution. */
+    public static boolean nativeCaptureAmnesty() {
+        Ops current = ops;
+        return current != null && current.nativeCaptureAmnesty();
+    }
+
+    /** Townstead's own answer to "is this stack one of its display props". */
+    public static TownsteadQueryResult<Boolean> isDisplayProp(@Nullable ItemStack stack) {
+        return query(current -> current.isDisplayProp(stack));
+    }
+
+    /** Townstead's judgement of whether {@code consumer} may eat or drink {@code stack}, diets included. */
+    public static TownsteadQueryResult<TownsteadConsumable> consumable(@Nullable LivingEntity consumer,
+                                                                       @Nullable ItemStack stack) {
+        return query(current -> current.consumable(consumer, stack));
+    }
+
+    public static TownsteadQueryResult<Boolean> recoveryGate(@Nullable Entity entity) {
+        return query(current -> current.recoveryGate(entity));
+    }
+
+    public static TownsteadQueryResult<TownsteadVillageView> village(@Nullable ServerLevel level, int villageId) {
+        return query(current -> current.village(level, villageId));
+    }
+
+    /** The settlement whose town range contains {@code pos}, with no nearest-village fallback. */
+    public static TownsteadQueryResult<TownsteadVillageView> villageWithin(@Nullable ServerLevel level,
+                                                                           @Nullable BlockPos pos) {
+        return query(current -> current.villageWithin(level, pos));
+    }
+
+    /** The containing or nearest settlement. Proximity, which is never jurisdiction on its own. */
+    public static TownsteadQueryResult<TownsteadVillageView> villageNearest(@Nullable ServerLevel level,
+                                                                            @Nullable BlockPos pos) {
+        return query(current -> current.villageNearest(level, pos));
+    }
+
+    public static TownsteadQueryResult<TownsteadVillageView> homeVillage(@Nullable Entity entity) {
+        return query(current -> current.homeVillage(entity));
+    }
+
+    public static TownsteadQueryResult<List<TownsteadBuildingView>> buildingsOf(@Nullable ServerLevel level,
+                                                                                int villageId) {
+        return query(current -> current.buildingsOf(level, villageId));
+    }
+
+    /** The last state Townstead saw for a resident. Context only; never a witness. */
+    public static TownsteadQueryResult<TownsteadResidentView> resident(@Nullable MinecraftServer server,
+                                                                       @Nullable java.util.UUID id) {
+        return query(current -> current.resident(server, id));
+    }
+
+    public static TownsteadQueryResult<Boolean> reactionLocked(@Nullable LivingEntity villager) {
+        return query(current -> current.reactionLocked(villager));
+    }
+
+    public static TownsteadQueryResult<List<String>> systems() {
+        return query(Ops::systems);
+    }
+
+    public static TownsteadQueryResult<Boolean> systemEnabled(@Nullable String system) {
+        return query(current -> current.systemEnabled(system));
+    }
+
+    public static TownsteadQueryResult<OptionalLong> emitChronicle(@Nullable ServerLevel level,
+                                                                   @Nullable LivingEntity actor,
+                                                                   @Nullable LivingEntity other,
+                                                                   @Nullable String triggerKey, float magnitude,
+                                                                   @Nullable Map<String, String> params) {
+        return query(current -> current.emitChronicle(level, actor, other, triggerKey, magnitude, params));
+    }
+
+    public static TownsteadQueryResult<TownsteadPoliticalView> settlementPolitics(@Nullable ServerLevel level,
+                                                                                  int villageId) {
+        return query(current -> current.settlementPolitics(level, villageId));
+    }
+
+    public static TownsteadQueryResult<Boolean> mayAct(@Nullable MinecraftServer server, @Nullable java.util.UUID person,
+                                                       @Nullable ResourceLocation faction,
+                                                       @Nullable ResourceLocation capability) {
+        return query(current -> current.mayAct(server, person, faction, capability));
+    }
+
+    public static TownsteadQueryResult<Set<String>> storageRolesAt(@Nullable ServerLevel level,
+                                                                   @Nullable BlockPos pos) {
+        return query(current -> current.storageRolesAt(level, pos));
+    }
+
+    public static TownsteadQueryResult<String> worksiteAt(@Nullable ServerLevel level, @Nullable BlockPos pos) {
+        return query(current -> current.worksiteAt(level, pos));
     }
 
     /**

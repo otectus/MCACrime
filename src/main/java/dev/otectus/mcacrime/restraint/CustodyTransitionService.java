@@ -188,12 +188,18 @@ public final class CustodyTransitionService {
         CrimeWorldData data = CrimeWorldData.get(server);
         boolean selfApplied = actor == null || actor.getUUID().equals(subject.getUUID())
                 || context == AppliedRestraint.ApplicationContext.VOLUNTARY;
+        // An on-duty officer restraining their own task's subject acts lawfully (0.8.0 review G3), and only then.
+        boolean officer = actor != null && dev.otectus.mcacrime.guard.GuardAuthority.mayDetain(actor, subject);
         boolean lawful = context == AppliedRestraint.ApplicationContext.LAWFUL
-                || context == AppliedRestraint.ApplicationContext.ADMINISTRATIVE;
+                || context == AppliedRestraint.ApplicationContext.ADMINISTRATIVE || officer;
         boolean alreadyHeld = data.getCustody(subject.getUUID()) != null;
         boolean eligible = RestraintService.restrainable(subject);
 
         Application row = classifyApplication(selfApplied, lawful, alreadyHeld, eligible);
+        if (officer && row == Application.LAWFUL_AUTHORITY && !alreadyHeld) {
+            dev.otectus.mcacrime.guard.GuardService.lawfulCapture(actor, subject);
+            return row;
+        }
         if (row != Application.BEGIN_UNLAWFUL_CUSTODY || actor == null) {
             return row;
         }
@@ -344,9 +350,20 @@ public final class CustodyTransitionService {
         boolean selfApplied = actor == null || actor.getUUID().equals(subject.getUUID());
         boolean alreadyHeld = data.getCustody(subject.getUUID()) != null;
         // A device is never a lawful authority by itself; an arrest that used one already holds the
-        // subject, which is the alreadyInCustody branch.
-        return classifyApplication(selfApplied, false, alreadyHeld,
+        // subject, which is the alreadyInCustody branch. An on-duty officer's task may authorise detaining
+        // this exact subject (0.8.0 review G3); nothing else does.
+        boolean lawful = actor instanceof ServerPlayer officer
+                && dev.otectus.mcacrime.guard.GuardAuthority.mayDetain(officer, subject);
+        Application row = classifyApplication(selfApplied, lawful, alreadyHeld,
                 RestraintService.restrainable(subject));
+        if (row != Application.BEGIN_UNLAWFUL_CUSTODY || !(actor instanceof ServerPlayer captor)) {
+            return row;
+        }
+        // Closing a device on somebody nobody holds is a capture (0.8.0 review C2): the same one capture, and
+        // the same one kidnapping incident, that putting a restraint on them would be. The load operation
+        // asked the actor to confirm before getting here.
+        CaptureCommitResult committed = CustodyService.capture(captor, subject);
+        return committed.ok() ? Application.BEGIN_UNLAWFUL_CUSTODY : Application.PHYSICAL_ONLY;
     }
 
     /**
@@ -356,6 +373,31 @@ public final class CustodyTransitionService {
      * have been the last thing holding a lawfully confined prisoner, so the settlement runs, and it
      * clears any execution order armed at that device.
      */
+    /**
+     * A cord snare caught {@code subject} for the player who armed it (0.8.0 review H4). The same one capture a
+     * restraint put on by hand would be: lawful only when that player is an on-duty officer whose task names this
+     * subject; otherwise a kidnapping by them, once, unless somebody already holds the subject.
+     */
+    public static Application onTrapSprung(@Nullable ServerPlayer armedBy, @Nullable LivingEntity subject,
+                                           boolean lawful) {
+        if (armedBy == null || subject == null || armedBy.getServer() == null) {
+            return Application.NONE;
+        }
+        CrimeWorldData data = CrimeWorldData.get(armedBy.getServer());
+        boolean alreadyHeld = data.getCustody(subject.getUUID()) != null;
+        Application row = classifyApplication(armedBy.getUUID().equals(subject.getUUID()), lawful, alreadyHeld,
+                RestraintService.restrainable(subject));
+        if (row == Application.LAWFUL_AUTHORITY) {
+            dev.otectus.mcacrime.guard.GuardService.lawfulCapture(armedBy, subject);
+            return row;
+        }
+        if (row != Application.BEGIN_UNLAWFUL_CUSTODY) {
+            return row;
+        }
+        CaptureCommitResult committed = CustodyService.capture(armedBy, subject);
+        return committed.ok() ? Application.BEGIN_UNLAWFUL_CUSTODY : Application.PHYSICAL_ONLY;
+    }
+
     public static Removal onDetentionEnded(@Nullable MinecraftServer server,
                                            @Nullable DetentionRecord record,
                                            DetentionService.ReleaseReason reason,

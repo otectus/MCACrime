@@ -95,6 +95,19 @@ final class GuillotineChecks {
         use(player, lower.above(), Direction.NORTH, ItemStack.EMPTY);
     }
 
+    /**
+     * Closes the boards on the villager at the spot. Since the 0.8.0 review a villager nobody holds is a capture,
+     * and the boards ask first: the second use within the confirmation window goes ahead (see
+     * {@code harmlessAndCapture} for the check that the first use alone secures nobody).
+     */
+    private void secure(ServerPlayer player, BlockPos lower) {
+        boards(player, lower);
+        if (f.wasTold(player, "mcacrime.device.load.confirm_capture")
+                && DetentionService.at(data, f.level.dimension().location(), lower).isEmpty()) {
+            boards(player, lower);
+        }
+    }
+
     private void frame(ServerPlayer player, BlockPos lower) {
         use(player, lower.above(2), Direction.UP, ItemStack.EMPTY);
     }
@@ -151,6 +164,7 @@ final class GuillotineChecks {
         longBlade();
         operatorExecute();
         guardExecution();
+        gallows();
         out.atEnd(this::restartSetup);
     }
 
@@ -212,10 +226,17 @@ final class GuillotineChecks {
         out.check("guillotine: an empty pillory says where the subject must stand", () -> {
             f.forget(warden);
             boards(warden, lower);
-            require(f.wasTold(warden, "mcacrime.device.pillory.empty"), "said " + f.toldTo(warden));
+            // 0.8.0 review C2: one load operation answers for every player's use of the boards.
+            require(f.wasTold(warden, "mcacrime.device.load.nobody"), "said " + f.toldTo(warden));
+        });
+        out.check("guillotine: closing on a villager nobody holds asks first and secures nobody", () -> {
+            subject[0] = subjectAt(lower);
+            f.forget(warden);
+            boards(warden, lower);
+            require(!detained(subject[0]), "a capture went ahead without being confirmed");
+            require(f.wasTold(warden, "mcacrime.device.load.confirm_capture"), "said " + f.toldTo(warden));
         });
         out.check("guillotine: the boards secure the villager at the spot and name them", () -> {
-            subject[0] = subjectAt(lower);
             f.forget(warden);
             boards(warden, lower);
             require(detained(subject[0]), "nobody was secured: " + f.toldTo(warden));
@@ -274,9 +295,11 @@ final class GuillotineChecks {
                     if (event.getEntity() == condemned) hurtCount[0]++;
                 });
         out.check("guillotine: a condemned occupant's order is armed by the lever", () -> {
-            boards(executioner, lower);
-            require(detained(condemned), "not secured");
+            // Condemned first, then loaded: since the 0.8.0 review a closure on somebody nobody holds is a capture,
+            // while loading a lawful prisoner continues that custody.
             condemn(condemned);
+            secure(executioner, lower);
+            require(detained(condemned), "not secured");
             f.forget(executioner);
             frame(executioner, lower);
             require(f.wasTold(executioner, "mcacrime.device.guillotine.armed"), "said " + f.toldTo(executioner));
@@ -286,6 +309,11 @@ final class GuillotineChecks {
             if (hurtCount[0] != 1) return "hurt " + hurtCount[0] + " times";
             return null;
         }, () -> {
+            // 0.8.0 review R08: the lawful blow is the execution's, not a killing by the player who pulled the lever.
+            var charged = data.recordsForOffender(executioner.getUUID());
+            out.results.add((charged.isEmpty() ? "PASS" : "FAIL")
+                    + " guillotine: the lawful execution charged the executioner with nothing"
+                    + (charged.isEmpty() ? "" : ": " + charged.stream().map(r -> r.type().toString()).toList()));
             out.info("lever execution: custody after death=" + (data.getCustody(condemned.getUUID()) != null)
                     + ", detained=" + detained(condemned) + ", orders=" + ExecutionAuthorization.all().size());
             free(condemned);
@@ -301,8 +329,8 @@ final class GuillotineChecks {
         var bladeTicks = McaCrimeConfig.COMMON.guillotineActivationDelayTicks;
         int before = bladeTicks.get();
         out.check("guillotine: a fall whose order was cleared cannot borrow a newer order", () -> {
-            boards(executioner, lower);
             condemn(condemned);
+            secure(executioner, lower);
             bladeTicks.set(20);
             frame(executioner, lower);
             bladeTicks.set(before);
@@ -333,8 +361,8 @@ final class GuillotineChecks {
         var bladeTicks = McaCrimeConfig.COMMON.guillotineActivationDelayTicks;
         int before = bladeTicks.get();
         out.check("guillotine: a pardon during the fall is accepted", () -> {
-            boards(executioner, lower);
             condemn(condemned);
+            secure(executioner, lower);
             bladeTicks.set(20);
             frame(executioner, lower);
             bladeTicks.set(before);
@@ -359,8 +387,8 @@ final class GuillotineChecks {
         placeFrame(executioner, lower);
         LivingEntity condemned = subjectAt(lower);
         out.check("guillotine: breaking the pillory releases the occupant once, clears the order, keeps the sentence", () -> {
-            boards(executioner, lower);
             condemn(condemned);
+            secure(executioner, lower);
             frame(executioner, lower);
             require(ExecutionAuthorization.pending(condemned.getUUID(), f.level.getGameTime()).isPresent(), "not armed");
             f.level.destroyBlock(lower, false);
@@ -386,8 +414,8 @@ final class GuillotineChecks {
         int windowBefore = window.get();
         int bladeBefore = bladeTicks.get();
         out.check("guillotine: a blade longer than executionDelayTicks still strikes (window 2, blade 20)", () -> {
-            boards(executioner, lower);
             condemn(condemned);
+            secure(executioner, lower);
             window.set(2);
             bladeTicks.set(20);
             frame(executioner, lower);
@@ -455,6 +483,47 @@ final class GuillotineChecks {
                 });
     }
 
+    /**
+     * The gallows (0.8.0 review H2): built from its item as three parts; the post loads a lawful prisoner standing at
+     * the spot; the crossbeam arms the order and winds up; the drop kills exactly the condemned and charges the player
+     * who pulled the lever with nothing (R08).
+     */
+    private void gallows() {
+        ServerPlayer hangman = builder("Hangman", 108.5, 22.5, 180.0F);
+        BlockPos floor = new BlockPos(108, Y - 1, 20);
+        use(hangman, floor, Direction.UP, new ItemStack(CrimeItems.GALLOWS.get()));
+        BlockPos lower = floor.above();
+        LivingEntity[] condemned = new LivingEntity[1];
+        out.check("gallows: built from its item, the post loads a lawful prisoner and the crossbeam winds up", () -> {
+            for (int i = 0; i < 3; i++) {
+                BlockState part = f.level.getBlockState(lower.above(i));
+                require(part.getBlock() instanceof dev.otectus.mcacrime.block.GallowsBlock
+                                && part.getValue(dev.otectus.mcacrime.block.GallowsBlock.PART).ordinal() == i,
+                        "part " + i + " is " + part + ": " + f.toldTo(hangman));
+            }
+            Vec3 spot = dev.otectus.mcacrime.block.GallowsBlock.standingPosition(lower);
+            condemned[0] = f.mca(spot.x, spot.y, spot.z, false);
+            condemn(condemned[0]); // lawful custody first: loading it continues that custody
+            f.forget(hangman);
+            use(hangman, lower, Direction.NORTH, ItemStack.EMPTY);
+            require(detained(condemned[0]), "the post did not load the prisoner at the spot: " + f.toldTo(hangman));
+            f.forget(hangman);
+            use(hangman, lower.above(2), Direction.NORTH, ItemStack.EMPTY);
+            require(f.level.getBlockEntity(lower) instanceof dev.otectus.mcacrime.block.entity.GallowsBlockEntity g
+                    && g.windingUp(), "the crossbeam did not wind the trap up: " + f.toldTo(hangman));
+        });
+        out.await("gallows: the drop kills the condemned and charges the hangman with nothing", 200, () -> {
+            if (condemned[0] == null) return "no prisoner";
+            if (condemned[0].isAlive()) return "still alive: " + f.toldTo(hangman);
+            var charged = data.recordsForOffender(hangman.getUUID());
+            if (!charged.isEmpty()) return "the hangman was charged: " + charged.stream().map(r -> r.type().toString()).toList();
+            return null;
+        }, () -> {
+            free(condemned[0]);
+            f.remove(hangman);
+        });
+    }
+
     private void restartSetup() {
         ServerPlayer executioner = builder("RestartExecutioner", 116.5, 30.5, 180.0F);
         BlockPos lower = placePillory(executioner, 116, 28);
@@ -463,8 +532,8 @@ final class GuillotineChecks {
         var bladeTicks = McaCrimeConfig.COMMON.guillotineActivationDelayTicks;
         int before = bladeTicks.get();
         out.check("guillotine: restart setup arms an order and leaves the blade falling across the restart", () -> {
-            boards(executioner, lower);
             condemn(condemned);
+            secure(executioner, lower);
             bladeTicks.set(200);
             frame(executioner, lower);
             bladeTicks.set(before);

@@ -62,6 +62,13 @@ public record FacilityAssignment(UUID id, TownsteadBuildingRef ref, FacilityRole
     }
 
     /** The same assignment with a re-stamped revision, after a revalidation confirmed the building. */
+    /** The same assignment with its reference re-stamped by a signature revalidation. */
+    public FacilityAssignment signedAs(String signature, String source) {
+        TownsteadBuildingRef updated = ref.signedAs(signature, source);
+        return updated == ref ? this
+                : new FacilityAssignment(id, updated, role, anchor, capacity, assignedBy, gameTime);
+    }
+
     public FacilityAssignment revalidatedAt(int revision) {
         TownsteadBuildingRef updated = ref.observedAt(revision);
         return updated == ref ? this

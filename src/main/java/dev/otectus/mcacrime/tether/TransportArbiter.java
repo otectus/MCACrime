@@ -34,6 +34,12 @@ public final class TransportArbiter {
     public enum Authority {
         /** A device is holding them in place. Nothing else moves them. */
         DETENTION,
+        /**
+         * Walking onto a detention device's standing spot under {@code DeviceLoading} (0.8.0 review C2): the
+         * load owns the movement, so every tether is suspended (not dropped) until the boards close or the
+         * attempt is abandoned.
+         */
+        LOADING,
         /** They are in a seat, a boat or on a mount. The vehicle decides where they go. */
         VEHICLE,
         /** A holder is walking them. Bounded correction plus navigation, never a teleport. */
@@ -57,8 +63,17 @@ public final class TransportArbiter {
      */
     public static Authority resolve(boolean detained, boolean riding, boolean escorted,
                                     boolean chained) {
+        return resolve(detained, false, riding, escorted, chained);
+    }
+
+    /** The precedence with a device load in progress: detention, then the load, then the rest. */
+    public static Authority resolve(boolean detained, boolean loading, boolean riding, boolean escorted,
+                                    boolean chained) {
         if (detained) {
             return Authority.DETENTION;
+        }
+        if (loading) {
+            return Authority.LOADING;
         }
         if (riding) {
             return Authority.VEHICLE;
@@ -81,7 +96,7 @@ public final class TransportArbiter {
             return false;
         }
         return switch (authority) {
-            case DETENTION, VEHICLE -> true;
+            case DETENTION, LOADING, VEHICLE -> true;
             case ESCORT -> kind != TetherKind.ESCORT;
             case CHAIN, FREE -> false;
         };
@@ -124,7 +139,8 @@ public final class TransportArbiter {
                 chain = tether;
             }
         }
-        Authority authority = resolve(detained, riding, escort != null, chain != null);
+        Authority authority = resolve(detained, dev.otectus.mcacrime.detention.DeviceLoading.inProgress(subjectId),
+                riding, escort != null, chain != null);
 
         for (TetherRecord tether : tethers) {
             TetherService.suspend(data, tether.id(), suspends(authority, tether.kind()));

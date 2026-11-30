@@ -54,31 +54,28 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class TownsteadBindingProbeTest {
 
-    /** {@code <variant> -> (townstead jar property, paired MCA jars property)}. Set by the Gradle task. */
-    private static final Map<String, String[]> VARIANTS = new LinkedHashMap<>(Map.of(
-            "legacy", new String[] {"mcacrime.townstead.probe.legacyJar",
-                    "mcacrime.townstead.probe.legacyMcaJars"},
-            "modern", new String[] {"mcacrime.townstead.probe.modernJar",
-                    "mcacrime.townstead.probe.modernMcaJars"}));
-
     private static final String API_CLASS = "com.aetherianartificer.townstead.api.TownsteadAPI";
 
     @Test
     void theManifestResolvesAgainstEverySuppliedTownsteadJar() throws Exception {
-        Map<String, List<Path>> supplied = suppliedVariants();
+        List<TownsteadProbeJars.Pair> supplied = TownsteadProbeJars.supplied();
         Assumptions.assumeFalse(supplied.isEmpty(),
-                "No Townstead jar supplied; run `townsteadProbeTest -PtownsteadLegacyJar=<path>` "
-                        + "(or -PtownsteadModernJar) to exercise this.");
+                "No Townstead jar supplied; run `townsteadProbeTest -Ptownstead080Jar=<path>` "
+                        + "(or another -Ptownstead*Jar) to exercise this.");
 
-        for (Map.Entry<String, List<Path>> variant : supplied.entrySet()) {
-            try (URLClassLoader loader = loaderFor(variant.getValue())) {
+        for (TownsteadProbeJars.Pair variant : supplied) {
+            if (!variant.wholeTownstead()) {
+                System.out.println("[probe] " + variant + ": an API-only build has no legacy facade; skipped");
+                continue;
+            }
+            try (URLClassLoader loader = variant.loader()) {
                 TownsteadBinding.Resolution resolution = TownsteadBinding.resolveAgainst(loader);
 
                 assertEquals(List.of(), resolution.unresolved(),
-                        "The " + variant.getKey() + " Townstead is missing member(s) the manifest asks "
+                        "The " + variant.label() + " Townstead is missing member(s) the manifest asks "
                                 + "for. Either Townstead renamed them (update TownsteadBinding's manifest) "
                                 + "or removed them (drop the capability and give TownsteadHandles a "
-                                + "fallback). Jars: " + variant.getValue());
+                                + "fallback). Jars: " + variant.classpath());
                 assertEquals(TownsteadBridge.State.FULL, resolution.state(),
                         "Every declared capability must bind against a supported Townstead.");
                 assertEquals(TownsteadBinding.DECLARED_CAPABILITIES, resolution.capabilities());
@@ -86,7 +83,7 @@ class TownsteadBindingProbeTest {
                         "The MCA package root Townstead was built against could not be read. Diagnostics "
                                 + "only, but if TownsteadAPI#villager has gone the variant probe needs a "
                                 + "new method to read.");
-                System.out.println("[probe] Townstead (" + variant.getKey() + ") bound; MCA root = "
+                System.out.println("[probe] Townstead (" + variant.label() + ") bound; MCA root = "
                         + resolution.variant() + ", capabilities = " + resolution.capabilities().size());
             }
         }
@@ -99,11 +96,15 @@ class TownsteadBindingProbeTest {
      */
     @Test
     void theEntryPointTakesAVanillaEntity() throws Exception {
-        Map<String, List<Path>> supplied = suppliedVariants();
+        List<TownsteadProbeJars.Pair> supplied = TownsteadProbeJars.supplied();
         Assumptions.assumeFalse(supplied.isEmpty(), "No Townstead jar supplied.");
 
-        for (Map.Entry<String, List<Path>> variant : supplied.entrySet()) {
-            try (URLClassLoader loader = loaderFor(variant.getValue())) {
+        for (TownsteadProbeJars.Pair variant : supplied) {
+            if (!variant.wholeTownstead()) {
+                System.out.println("[probe] " + variant + ": an API-only build has no legacy facade; skipped");
+                continue;
+            }
+            try (URLClassLoader loader = variant.loader()) {
                 Class<?> api = Class.forName(API_CLASS, false, loader);
                 Method entry = null;
                 for (Method candidate : api.getMethods()) {
@@ -112,7 +113,7 @@ class TownsteadBindingProbeTest {
                         break;
                     }
                 }
-                assertNotNull(entry, "TownsteadAPI#entity(Entity) is gone from the " + variant.getKey()
+                assertNotNull(entry, "TownsteadAPI#entity(Entity) is gone from the " + variant.label()
                         + " jar; the read facade has no safe entry point left.");
                 assertEquals("net.minecraft.world.entity.Entity", entry.getParameterTypes()[0].getName(),
                         "TownsteadAPI#entity no longer takes a vanilla Entity. Binding it would drag a "
@@ -141,46 +142,4 @@ class TownsteadBindingProbeTest {
         }
     }
 
-    /** Each supplied variant's classpath: its Townstead jar first, then the MCA build it was built for. */
-    private static Map<String, List<Path>> suppliedVariants() {
-        Map<String, List<Path>> supplied = new LinkedHashMap<>();
-        for (Map.Entry<String, String[]> variant : VARIANTS.entrySet()) {
-            List<Path> townstead = jars(variant.getValue()[0]);
-            if (townstead.isEmpty()) {
-                continue;
-            }
-            List<Path> mca = jars(variant.getValue()[1]);
-            assertFalse(mca.isEmpty(),
-                    "The " + variant.getKey() + " Townstead jar was supplied without the MCA build it was "
-                            + "compiled against (" + variant.getValue()[1] + " is empty). Enumerating "
-                            + "TownsteadAPI's methods would then throw NoClassDefFoundError, every member "
-                            + "would read as unbound, and this probe would pass while proving nothing.");
-            List<Path> all = new ArrayList<>(townstead);
-            all.addAll(mca);
-            supplied.put(variant.getKey(), all);
-        }
-        return supplied;
-    }
-
-    private static URLClassLoader loaderFor(List<Path> jars) throws Exception {
-        List<URL> urls = new ArrayList<>();
-        for (Path jar : jars) {
-            urls.add(jar.toUri().toURL());
-        }
-        return new URLClassLoader(urls.toArray(URL[]::new),
-                TownsteadBindingProbeTest.class.getClassLoader());
-    }
-
-    private static List<Path> jars(String property) {
-        List<Path> jars = new ArrayList<>();
-        for (String entry : System.getProperty(property, "").split(File.pathSeparator)) {
-            if (!entry.isBlank()) {
-                Path path = Paths.get(entry.trim());
-                if (Files.isRegularFile(path)) {
-                    jars.add(path);
-                }
-            }
-        }
-        return jars;
-    }
 }

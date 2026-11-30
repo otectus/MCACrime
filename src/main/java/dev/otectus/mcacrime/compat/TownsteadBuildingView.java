@@ -36,15 +36,52 @@ public record TownsteadBuildingView(
         int maxY,
         int maxZ,
         String kind,
-        int revision) {
+        int revision,
+        String family,
+        int tier,
+        boolean complete,
+        String source) {
 
     /** The revision of a building read through a lookup that does not carry one. */
     public static final int UNKNOWN_REVISION = -1;
+
+    /** Read through Townstead's v1 API: an MCA building id, completion and tier, and no revision. */
+    public static final String SOURCE_V1 = "v1";
+
+    /** Read through the legacy single-position facade: an MCA building id, no revision. */
+    public static final String SOURCE_FACADE = "facade";
+
+    /** Read through the legacy overlay record (Townstead before 0.8.0): an overlay id and a revision. */
+    public static final String SOURCE_OVERLAY = "overlay";
 
     public TownsteadBuildingView {
         type = type == null ? "" : type;
         kind = kind == null ? "" : kind;
         revision = revision < 0 ? UNKNOWN_REVISION : revision;
+        family = family == null || family.isEmpty() ? type : family;
+        tier = Math.max(1, tier);
+        source = source == null ? "" : source;
+    }
+
+    /** The legacy shape, as the facade and the overlay record produce it: complete, tier 1. */
+    public TownsteadBuildingView(int id, int villageId, String type, int size, int centerX, int centerY,
+                                 int centerZ, int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
+                                 String kind, int revision) {
+        this(id, villageId, type, size, centerX, centerY, centerZ, minX, minY, minZ, maxX, maxY, maxZ, kind,
+                revision, type, 1, true, revision >= 0 ? SOURCE_OVERLAY : SOURCE_FACADE);
+    }
+
+    /**
+     * A geometry-and-type signature of this reading, for the limited revalidation Townstead 0.8.0 allows.
+     *
+     * <p>Townstead 0.8.0 publishes no building revision or generation, so a stored reference can only be
+     * compared against what the building looks like now. This is that comparison's key: family, tier and
+     * bounds. It is <b>not</b> a revision and is never presented as one -- two different buildings that
+     * happen to share all four would compare equal -- so a match is reported with its basis named, and a
+     * reference that predates signatures is reported unverified until it is stamped.
+     */
+    public String signature() {
+        return family + "|" + tier + "|" + minX + "," + minY + "," + minZ + ":" + maxX + "," + maxY + "," + maxZ;
     }
 
     /** Whether this reading carries a village revision a stored reference can be compared against. */
@@ -74,6 +111,9 @@ public record TownsteadBuildingView(
                 + (kind.isEmpty() ? "" : ", kind " + kind)
                 + ", size " + size + ", centre " + centerX + "," + centerY + "," + centerZ
                 + ", bounds " + minX + "," + minY + "," + minZ + " to " + maxX + "," + maxY + "," + maxZ
-                + (revisionKnown() ? ", revision " + revision : ", revision unknown");
+                + (revisionKnown() ? ", revision " + revision : ", revision unknown")
+                + (tier > 1 ? ", tier " + tier : "")
+                + (complete ? "" : ", incomplete")
+                + (source.isEmpty() ? "" : " [" + source + "]");
     }
 }

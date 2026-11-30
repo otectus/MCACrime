@@ -188,9 +188,23 @@ class ConfigSweepTest {
     }
 
     @Test
-    void enablingTheUnimplementedNpcCrimeSeamIsFlagged() {
-        assertEquals(1, validate(true, true, true, 12, 16, 24, false, 4, true, true, true).size(),
-                "a skeleton switch that changes nothing must say so rather than look supported");
+    void enablingSeriousNpcCrimeIsAnOrdinaryChoice() {
+        // Until 0.8.0 this switch changed nothing and the validator said so; the review wired it to the director.
+        assertTrue(validate(true, true, true, 12, 16, 24, false, 4, true, true, true).isEmpty());
+    }
+
+    @Test
+    void seriousNpcCrimeThatCanNeverStartIsFlagged() {
+        assertTrue(dev.otectus.mcacrime.config.ConfigValidator.validateNpcCrime(true, 2, true, true, true, false, 1)
+                .isEmpty(), "the shipped values, switched on, validate clean");
+        assertTrue(dev.otectus.mcacrime.config.ConfigValidator.validateNpcCrime(false, 0, false, false, false, true, 0)
+                .isEmpty(), "nothing is checked while the feature is off");
+        assertEquals(1, dev.otectus.mcacrime.config.ConfigValidator.validateNpcCrime(true, 0, true, true, true, false, 1)
+                .size());
+        assertEquals(1, dev.otectus.mcacrime.config.ConfigValidator.validateNpcCrime(true, 2, false, false, false, false,
+                1).size());
+        assertEquals(1, dev.otectus.mcacrime.config.ConfigValidator.validateNpcCrime(true, 2, true, true, true, true, 0)
+                .size());
     }
 
     // ------------------------------------------------------------------ allowKillingRed

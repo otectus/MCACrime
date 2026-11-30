@@ -36,11 +36,13 @@ import java.util.concurrent.ConcurrentHashMap;
  * <p>The bridge does not exist on a multiplayer client — it binds on {@code ServerStartedEvent}, which
  * never runs there — so asking it would answer "humanoid" for everybody, correct for almost all
  * villagers and wrong for exactly the ones the check was written for. The server therefore tells the
- * client instead, through {@code RestraintRigSyncS2CPacket}, when a restraint is applied and when a
- * client starts tracking a restrained subject.
+ * client instead. Since the 0.8.0 review the rig rides inside every physical-state view the server sends
+ * (snapshot, delta, tracking start), and the server republishes it when Townstead reports a stage change or
+ * its low-frequency refresh sees the rig differ, so a pushed answer is corrected while the subject is still
+ * tracked. {@code RestraintRigSyncS2CPacket} remains for a rig sent on its own.
  *
- * <p>A pushed answer wins over a local one and does not expire, because it came from the side that can
- * actually see the life stage; the local query remains as the single-player path and as the fallback
+ * <p>A pushed answer wins over a local one and does not expire on a timer, because it came from the side
+ * that can actually see the life stage and the server corrects it; it is forgotten with the subject's state; the local query remains as the single-player path and as the fallback
  * for a subject the server has not spoken about yet. Uncertainty still resolves to "humanoid" in every
  * direction: a wrong "humanoid" costs a cosmetic oddity on an unusual body, while a wrong "not
  * humanoid" would replace the cuffs with a band for every ordinary villager on the server.
@@ -140,6 +142,19 @@ public final class ClientRestraintRig {
         }
         CACHE.put(id, new Cached(humanoid, now));
         return humanoid;
+    }
+
+    /** Forgets what the server said about one subject, when their physical state is removed. */
+    public static void forget(UUID subject) {
+        if (subject != null) {
+            PUSHED.remove(subject);
+            CACHE.remove(subject);
+        }
+    }
+
+    /** Drops every pushed answer, when a scoped snapshot resets the client's picture. */
+    public static void clearPushed() {
+        PUSHED.clear();
     }
 
     /** Drops every answer. Called on disconnect, beside the other client caches. */

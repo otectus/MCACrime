@@ -92,6 +92,12 @@ class McaBindingProbeTest {
                         jar.getFileName() + " cannot support exclusive Thief occupations: the members "
                                 + "listed are missing. A Thief would have to be suspended on this build.");
 
+                // 0.8.0 review: village geometry, required as a bundle for permanent jail commissioning and
+                // the NPC crime director on every supported build.
+                assertEquals(List.of(),
+                        resolution.capabilityMissing(McaBinding.VILLAGE_GEOMETRY_CAPABILITY),
+                        jar.getFileName() + " cannot report village geometry: the members listed are missing.");
+
                 // The vanilla supertype every occupational write goes through. MCA's villager extends
                 // net.minecraft.world.entity.npc.Villager in all supported builds, which is why
                 // OccupationCompat can reach villager data, trading XP, brain memories, offers and POI

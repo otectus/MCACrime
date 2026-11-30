@@ -426,19 +426,33 @@ one player be mugged repeatedly in a short span.
 between minimum and maximum after karma and Heat adjustments. A fence buys at `basePrice × buyPriceRatio × buyRiskReduction`
 and caps it at `sell - 1`, using only Heat and Wanted risk (no karma discount) to compute the reduction.
 
-## `[npccrime]` — `enableNpcCrime` declared, not yet wired
+## `[npccrime]`
 
-| Option | Default | Range |
-|---|---|---|
-| `enableNpcCrime` | `false` | — |
-| `maxActiveNpcCrimesPerVillage` | `2` | `0 … 1000` |
-| `minTimeBetweenNpcCrimes` | `6000` | `0 … 1000000` |
+Serious NPC crime (0.8.0): villagers with a hidden propensity steal from other villagers, threaten and attack,
+or abduct, through the same incident, witness, report and case machinery a player's crime goes through. It is
+off by default. `enableNpcCrime` seeds the `mcaCrimeSeriousNpcCrime` game rule (see *Per-world game rules*),
+which is what the director reads when a world uses its own rules. The thief mugging loop below is separate and
+keeps its own switches; `[npccrime.accomplices]` is player-initiated crime and independent of all of this.
 
-Villagers still do not decide to commit a crime of their own accord — `enableNpcCrime` and its two
-throttles remain a declared seam that changes nothing, and turning it on produces a validator
-warning saying so. That is separate from `[npccrime.accomplices]` below, which **is** shipped: it is
-player-initiated crime with a villager accomplice, not NPC-initiated crime, so it is not gated on
-`enableNpcCrime` at all.
+| Option | Default | Range | What it does |
+|---|---|---|---|
+| `enableNpcCrime` | `false` | — | Master switch for serious NPC crime. Needs MCA's village geometry (every supported MCA build has it); without it the director stays idle. |
+| `maxActiveNpcCrimesPerVillage` | `2` | `0 … 1000` | How many episodes may run at once in one village, keyed by dimension and village id. `0` allows none. |
+| `minTimeBetweenNpcCrimes` | `6000` | `0 … 1000000` | Minimum ticks between two episodes starting in one village, in world time. A missed episode is never replayed after an unload. |
+| `villagerTheft` | `true` | — | Whether opportunists steal from villagers and explicitly owned village storage. Real items move, with owner and provenance kept, and an arrest returns them. |
+| `violentOffenders` | `true` | — | Whether violent offenders threaten and attack players and adult villagers. Non-lethal unless `lethalAttacks` is on. |
+| `kidnappers` | `true` | — | Whether kidnappers restrain and carry off villagers. Players only with `kidnapPlayers` on as well. |
+| `lethalAttacks` | `false` | — | Whether a violent offender's attack may kill. Off: it stops at injury, still with a report and consequences. |
+| `kidnapPlayers` | `false` | — | Whether kidnappers may take players. A player's captivity is capped by `playerCaptivityMaxTicks` and ends at logout, restart or the captor's unload. |
+| `playerCaptivityMaxTicks` | `6000` | `600 … 72000` | Longest an NPC kidnapper may hold a player. The captive is released once, with the case kept. |
+| `villagerCaptivityMaxTicks` | `24000` | `1200 … 240000` | Longest an NPC kidnapper may hold a villager before the captive is released. |
+| `victimCooldownTicks` | `24000` | `0 … 1000000` | Minimum ticks before the same victim may be chosen again. |
+| `actorCooldownTicks` | `12000` | `0 … 1000000` | Minimum ticks before the same offender may start another episode. |
+| `maxCasualtiesPerVillagePerDay` | `1` | `0 … 100` | How many villagers serious NPC crime may kill in one village per in-game day. A village at the limit gets no lethal episodes until the next day. |
+| `directorIntervalTicks` | `200` | `20 … 6000` | How often the director considers one loaded village, on a rotating cursor, so cost does not grow with the number of villages. |
+
+`/crime validate` warns when the feature is on but no episode can ever start (no active slots, or every kind
+off), or when lethal attacks are on with a casualty limit of `0`.
 
 Two more keys in this section are wired, independent of `enableNpcCrime`: they tune the mugging
 sessions a Thief villager already starts (see `[criminalJobs]`).
@@ -510,6 +524,47 @@ player's balance is below the quoted cost, or the relative has already been rele
 quote and the payment, nothing is charged. Without payment, custody simply runs to the end of the
 sentence like any other arrest.
 
+## `[guardService]` (0.8.0)
+
+A player may hold an explicit, revocable commission to keep the peace in one village: tasks from the village's
+board, lawful powers only within them, and rewards only for verified outcomes. The badge is presentation; the
+server's commission record is the authority.
+
+| Option | Default | Range | What it does |
+|---|---|---|---|
+| `enabled` | `true` | — | Whether players may enrol as village guards at all. |
+| `requiredStanding` | `NEUTRAL` | `LAWFUL`, `NEUTRAL` | Lowest standing a recruit needs in the village. An Outlaw never qualifies, and nobody with an open arrest, a capital sentence or a local open case does. |
+| `dutyEndsOnLogout` | `true` | — | Whether going offline ends a guard's duty. The commission itself persists either way. |
+| `maxOpenTasksPerVillage` | `8` | `1 … 64` | How many open tasks one village's board holds at most. |
+| `patrolCooldownTicks` | `12000` | `1200 … 240000` | Minimum ticks between two rewarded patrols by one guard. A patrol pays only when every waypoint is visited; standing still on duty earns nothing. |
+| `patrolWaypoints` | `4` | `2 … 8` | How many waypoints a patrol route has. |
+| `rewardPatrol` | `2` | `0 … 64` | Emeralds for a completed patrol. |
+| `rewardHandover` | `6` | `0 … 64` | Emeralds for delivering a lawfully captured suspect into a cell. Never paid for a cooperative re-arrest of the same person, a prisoner moved between cells, or a crime the officer or an accomplice caused. |
+| `rewardRecovery` | `4` | `0 … 64` | Emeralds for returning somebody else's stolen goods to their escrow. |
+| `rewardRescue` | `8` | `0 … 64` | Emeralds for rescuing a captive held by somebody else. |
+| `rewardInvestigation` | `3` | `0 … 64` | Emeralds for closing an interview task with a witness account. |
+| `taskExpiryTicks` | `48000` | `2400 … 1000000` | How long an accepted task stays open before it lapses. |
+
+## `[evidence]` (0.8.0)
+
+Case attachments: witness accounts, recovered goods, scenes, photographs, notes and items. An attachment supports
+an investigation and never authorises an arrest; nothing in the legal pipeline reads one. Server facts and claims
+are marked apart (`/crime evidence view`).
+
+| Option | Default | Range | What it does |
+|---|---|---|---|
+| `enabled` | `true` | — | Whether anything may be attached to a case. |
+| `maxAttachmentsPerCase` | `16` | `1 … 64` | Most attachments one case holds. A full case refuses more; nothing is evicted. |
+| `maxAttachments` | `2048` | `64 … 65536` | Most attachments the world keeps. A full store refuses new ones rather than evicting one that may belong to an open case; settled cases free room as they expire. |
+| `retentionDays` | `60` | `1 … 3650` | In-game days an attachment is kept once its case is settled (or gone). The sweep removes attachments only; it never changes a case's disposition. |
+| `exposureAdapter` | `true` | — | Whether a verified Exposure capture may be attached to a case. Verified against Exposure 1.7.7: the server re-checks every subject the camera client names (range, line of sight, in front of the camera) and attaches a photograph only within a minute of a recorded act by an unmasked subject, near where it happened. The image is never read. Off: photographs can still be attached as items, which are claims. There is no Evidence mod adapter — no build of it was verified — so its samples are attachable as items only. |
+
+## `[guide]` (0.8.0)
+
+| Option | Default | Range | What it does |
+|---|---|---|---|
+| `discoveryNotice` | `true` | — | Whether a player is told once, on first join, that `/crime guide` opens the field guide. Nothing is given, and the notice never repeats. |
+
 ## `[jail]`
 
 | Option | Default | Range | What it does |
@@ -525,6 +580,11 @@ sentence like any other arrest.
 | `buildHoldingCell` | `true` | — | **This is the temporary-jail switch.** When no jail anchor is assigned and no fallback is configured, build a small holding cell near the arrest — reinforced stone and reinforced bars around a cell door that faces the arrest, held shut by a padlock the mod hangs itself — and take it down again on release, restoring every block it replaced. The padlock can be picked, from outside or through the door; a prisoner who then walks out has escaped and the cell comes down without a release (see `jailContainmentMode`). It gates the only code path in the mod that places a block, so turning it off means the mod builds nothing, anywhere, ever. Player-built and `/crime assignjail` jails keep working exactly as before. See below for what happens to an arrest with nowhere to go. |
 | `holdingCellSearchRadius` | `24` | `4 … 96` | How far from the arrest to look for ground clear enough to build a cell on. A site is rejected outright if it contains any block entity, any fluid, or anything that is not air, replaceable foliage, or plain terrain. |
 | `holdingCellLifetimeTicks` | `1728000` | `1200 … 100000000` | Hard ceiling on how long a built cell may stand (24000 = one Minecraft day). The leak guard: a player arrested and never seen again would otherwise leave a cage in a village for the life of the save. |
+| `holdingCellOfflineRetentionTicks` | `3456000` | `0 … 100000000` | How long past `holdingCellLifetimeTicks` a cell still holding an offline prisoner's live sentence is kept (0.8.0). A cell whose sentence is being served by somebody online or loaded is never taken down by the lifetime sweep. After this the sentence moves to administrative recovery: the prisoner is released at their next login with their cases still open, never charged with an escape the server caused. `0` recovers at the lifetime. |
+| `autoCommissionVillageJails` | `true` | — | Whether a village in a world whose jail provisioning prefers permanent jails gets one small Crime-built jail in a bounded commissioning pass before anybody is arrested there (0.8.0). Villages that existed when the policy was switched on are never filled in retroactively; an operator commissions those with `/crime facility commission`. `buildHoldingCell = false` forbids this too. A world upgraded from an earlier version keeps the legacy temporary-cell policy, with this pass off, until an operator changes it with `/crime facility policy`. |
+| `commissionSearchRadius` | `40` | `8 … 96` | How far from a village's centre the commissioning pass looks for clear, loaded, level ground for its jail. |
+| `permanentCellsPerJail` | `2` | `1 … 2` | How many independently reservable cells a Crime-built jail has. |
+| `emergencyTemporaryFallback` | `true` | — | Under `PREFER_PERMANENT`, whether an arrest with no free permanent cell may still build a temporary holding cell (subject to `buildHoldingCell`). `PERMANENT_ONLY` never builds one. |
 | `sentenceBaseTicks` | `1200` | `0 … 100000000` | Fixed part of a sentence, in online ticks (1200 = one online minute). |
 | `sentenceTicksPerHeat` | `30` | `0 … 1000000` | Added sentence length per point of Heat at the time of arrest. Surrender reduces Heat first, so giving yourself up genuinely shortens the term. |
 | `sentenceTicksPerCharge` | `200` | `0 … 1000000` | Added sentence length per outstanding charge being answered for. |
@@ -1074,7 +1134,7 @@ capability list and the mixin layer.
 | `respectIncapacity` | `true` | — | Treat a villager Townstead has collapsed, or whose life stage cannot move, as unable to witness, report, flee or be escorted. Needs `read_needs` + `stage_capabilities`. |
 | `protectWorkerAssignments` | `true` | — | Prefer villagers who are not on a Townstead work shift when drafting guards or responders. This can leave a village under its guard target while everyone is at work — the intended trade. A village whose roles cannot be read stops being recruited from at all, rather than being guessed at. Needs `read_schedule` + `read_profession`. |
 | `excludeWorksitesFromTemporaryCells` | `true` | — | Refuse to build a temporary holding cell inside a registered Townstead building. Needs `read_building`. |
-| `equipmentProvenance` | `true` | — | Ask where a villager's held item came from before treating it as their own, so a display tool is not dropped as extra loot or counted as an armed villager. Answered by a hook into Townstead's own work-tool ticker; without that hook this reports degraded and the fallback is the equipment-only rule, which never deletes inventory. Needs `equipment_provenance`. |
+| `equipmentProvenance` | `true` | — | Ask where a villager's held item came from before treating it as their own, so a display tool is not dropped as extra loot or counted as an armed villager. On Townstead 0.8.0 and later the display props mark themselves and are recognised through Townstead's own `HandProps` predicate (or its mark, read as data): a marked prop is never turned into loot, evidence or a seized item **whatever this switch says**, because that is item conservation rather than a feature. This switch governs the older work-tool record that Townstead before 0.8.0 needs, a hook into its work-tool ticker that MCA: Crime now applies only to that verified legacy layout. Without either provider the fallback is the equipment-only rule, which never deletes inventory. Needs `equipment_provenance` (satisfied by either the legacy hook or `prop_detection`). |
 | `publicReactions` | `true` | — | Let Townstead play its own villager reactions when a crime, an arrest or a release becomes public knowledge. Needs `dispatch_reaction`. |
 | `needResponseModifiers` | `false` | — | Let hunger, thirst and fatigue nudge how strongly a villager reacts to a crime. Off by default: it changes detection and threat numbers a server owner has already tuned. Needs `read_needs`. |
 | `propertyLaw` | `false` | — | Treat marked containers and buildings as property, so taking from one can be a crime with an owner. Ownership is never inferred: a policy exists only because an operator, a datapack or the bounded automatic protection below wrote one, and a container nothing claims answers `UNKNOWN`, which never charges anyone. A taking is attributed only when the container lost exactly what one actor gained in the same tick, in one of four vanilla storage menus (chest, shulker box, hopper, dispenser); anything else is reported as unattributed or unsupported. Also reserves those containers from settlement auto-sourcing. Needs `storage_policy` — provided by MCA: Crime's own `StoragePolicyMixin` since 0.7.4 — and `read_building`. |
@@ -1083,6 +1143,8 @@ capability list and the mixin layer.
 | `communityService` | `false` | — | Offer civic work instead of paying a fine, for one eligible case at a time: help take a wanted outlaw alive, return what was taken (needs `propertyLaw`, which is what writes the receipt), or apologise to the residents who remember. The fine is never discounted up front — completion settles the named case through the ordinary fine path, and a failed or cancelled contract leaves the original sentence untouched. `/crime validate` reports this being on while `jail.enableFines` is off, since there would be nothing for the work to replace. Needs `activity_coordination` + `read_schedule` (a claim on an NPC offender, and their schedule so nobody is held to civic work through the night). A villager on a contract is stopped from *starting* a work shift and is never interrupted mid-task. |
 | `economyProfiles` | `false` | — | Let a village's Townstead character shape fines, bounties, fence prices and villager purse refills. Three fixed profiles (frontier, town, prosperous), every multiplier clamped to `0.5 … 2`, and the refill multiplier may only ever select an amount at or below the configured one, so no village can mint currency. The profile is re-read rather than persisted, behind the ordinary `snapshotCacheTicks` cache. A settlement whose character cannot be read is priced as an ordinary town, which `/crime validate` reports as degraded rather than off. Needs `read_spirit`. |
 | `automaticShiftAssignment` | `false` | — | Assign guard shifts through Townstead's own scheduler. Needs `activity_coordination` + `read_schedule`. |
+| `chronicleConsequences` | `false` | — | Record public legal consequences no other bridge publishes in Townstead's Chronicles (0.8.0 or later): completed restitution, completed civic service, and a prisoner taken into custody care. When MCA: Reputation is installed but MCA: Crime is not delivering deeds to it, Townstead's own bridge publishes no player deeds at all; this also fills that gap, for deeds the settlement publicly knows about and never for a masked or unwitnessed one. Delivery is at most once (a crash can lose a story, never repeat one) and nothing legal depends on it. Off by default because a written chronicle cannot be unwritten. Needs `chronicle_emit`. The routing table is printed by `/crime debug townstead`. |
+| `politicalContext` | `false` | — | Read the faction holding a settlement, its status and form, its head, how many offices it fills, and any outside provider Townstead says governs it, from Townstead's political system (0.8.0 or later), for `/crime debug townstead village`. Display only: a Townstead office never grants or refuses an MCA: Crime permission. The only governing answer MCA: Crime acts on is MCA Capitals', read through its own bridge for royal decrees, and it is never combined with Townstead's. Needs `political_context` + `village_identity`. |
 | `snapshotCacheTicks` | `20` | `1 … 200` | How long a Townstead villager snapshot is reused before it is read again. Snapshots are never persisted; this only bounds how stale one may be inside a tick loop. |
 | `activityLeaseTicks` | `40` | `10 … 400` | How long MCA: Crime holds a villager for one enforcement action before the claim lapses. The default is four guard scans. |
 | `facilitySearchRadius` | `96` | `16 … 512` | How far an automatic arrest may look for an assigned civic facility — a jail cell, a care room — before falling back to the ordinary jail ladder. |
@@ -1245,6 +1307,13 @@ damage: it lives on the worn instance, so two prisoners never share one counter.
 | `guillotineDropsHead` | `true` | — | Whether an executed player's head drops at the device. A non-player victim never fabricates a player head. |
 | `guillotineActivationDelayTicks` | `5` | `1 … 200` | Ticks between the blade being released and the blow landing: the blade's own fall. A player's lever releases the blade at once, so this is the whole wait for a manual execution. The fall is persisted, so a reload neither repeats a blow nor freezes the blade; the execution order is not, so an unload or restart inside the fall cancels it and the blade then harms nobody (corrected in 0.8.0). |
 | `bunkSetsRespawn` | `true` | — | Whether sleeping in a bunk sets the sleeper's respawn point. The previous point is restored on release only while this system still owns the override. |
+| `loadRadiusBlocks` | `4.0` | `1.0 … 8.0` | How far a prisoner you are leading may be from a pillory, guillotine or gallows standing spot when you use its empty boards (0.8.0). A villager you lead walks the rest of the way; a player must be brought to the spot. |
+| `loadTimeoutTicks` | `100` | `20 … 1200` | How long a led villager may take to walk onto the standing spot before loading is abandoned with a reason. Nothing is spent and no custody changes when it times out. |
+| `allowUnlawfulDeviceUse` | `false` | — | Whether a player may deliberately work a guillotine or gallows on somebody with no execution order (0.8.0). Off: the blade or trap harms nobody without an order. On: a second, deliberate activation within `unlawfulConfirmTicks` causes ordinary attributed harm, charged like any other attack or killing. It is never an execution, never serves a sentence, and NPC guards never use it. |
+| `unlawfulConfirmTicks` | `60` | `10 … 400` | How long the unlawful-use warning waits for the confirming second activation. |
+| `gallowsEnabled` | `true` | — | Whether the gallows may carry out an authorised execution at all. Off leaves it placeable and usable as a detention device that never takes a life. |
+| `gallowsWindupTicks` | `40` | `10 … 400` | Ticks between the gallows lever being pulled and the trap opening: the visible warning in which a pardon, a rescue or a changed occupant cancels the act. A reload never resumes a wind-up. An execution order is always kept at least this long plus 3 ticks, whatever `executionDelayTicks` says, so the drop lands inside its order; `/crime validate` says when it stretches the window. |
+| `snareEnabled` | `true` | — | Whether cord snares may be placed and armed. A snare applies the cord it was loaded with once, under the ordinary restraint rules, springs only while its owner is online, and never harms anybody. |
 
 ## `[locks]`
 
@@ -1257,6 +1326,9 @@ damage: it lives on the worn instance, so two prisoners never share one counter.
 | `protectLockedBlocksFromExplosions` | `true` | — | Whether a locked block survives explosions. |
 | `protectLockedBlocksFromPistons` | `true` | — | Whether a locked block refuses to be pushed or pulled. |
 | `allowPadlockReinforcement` | `true` | — | Whether a padlock can be reinforced with an item from `mcacrime:can_reinforce_padlock`. Reinforcement only makes a lock harder to pick; it is never impossible. |
+| `tamperingLaw` | `true` | — | Whether picking somebody else's lock without authority is the `mcacrime:lock_tampering` crime (0.8.0). One incident per picking session, judged once when it ends: real progress on a lock that held is an attempt, an opened lock a bypass, a broken one a breach — the stage of one act, never a second charge. Authorised: the lock's owner, anybody carrying a key or ring entry that opens it, an on-duty guard whose task names it, a captive escaping unlawful custody, and (for a Locks Reforged lock) anybody a property policy on the protected block lets take from it. A prisoner breaking out is charged once by the jailbreak rules, not here. Off makes picking a purely physical act again. |
+| `wildernessTamperingIsCrime` | `false` | — | Whether a lock with no owner outside every village is still protected. Off: a wilderness or dungeon lock with no legal owner is nobody's offence. |
+| `villageOwnsUnownedLocks` | `true` | — | Whether a lock with no recorded owner inside a village counts as that village's property for tampering. A Locks Reforged lock is not "unowned" in this sense: Locks Reforged records no owner at all, so its owner is *unknown*, and an unknown owner is never charged — only a property policy (`[townstead]` property law) can say whose it is. |
 
 ## `[lockpicking]`
 
@@ -1333,7 +1405,7 @@ the condemned simply stays in custody. `enabled = false` switches the whole feat
 | `enabled` | `true` | — | Master switch for the whole feature. Off leaves the guillotine a usable device that never receives a lawful execution order. |
 | `guardKillingIsCapital` | `true` | — | The only offence gate there is. Off means no offence qualifies and every sentence is custodial, whatever the Heat, charge count or band. |
 | `npcOffendersEligible` | `false` | — | Whether a villager offender may be capitally sentenced at all. Off by default: an NPC arrest has no player in the loop. |
-| `executionDelayTicks` | `1200` | `0 … 72000` | How long an execution order stays valid once armed. A guard arms it on placing the condemned in the device and releases the blade so that it lands at the end of this window: the ceremony, which is the rescue and pardon window, is this value minus the blade's fall and 2 ticks. A player's lever arms the same order and releases the blade at once, with no ceremony. Clemency, rescue, escape, guard death, device destruction or a chunk unload inside it cancels the order and returns the condemned to custody, never to freedom. Never shorter in effect than `detention.guillotineActivationDelayTicks` plus 3 ticks (0.8.0; see below). |
+| `executionDelayTicks` | `1200` | `0 … 72000` | How long an execution order stays valid once armed. A guard arms it on placing the condemned in the device and releases the blade so that it lands at the end of this window: the ceremony, which is the rescue and pardon window, is this value minus the blade's fall and 2 ticks. A player's lever arms the same order and releases the blade at once, with no ceremony. Clemency, rescue, escape, guard death, device destruction or a chunk unload inside it cancels the order and returns the condemned to custody, never to freedom. Never shorter in effect than `detention.guillotineActivationDelayTicks` plus 3 ticks (0.8.0; see below), nor than `detention.gallowsWindupTicks` plus 3 ticks (0.8.0 review). |
 | `condemnedEscortTimeoutTicks` | `2400` | `20 … 216000` | How long a guard may spend walking a condemned captive to a device before giving up and returning them to a cell. The captive stays condemned and stays held; only the walk ends. |
 | `guardMayExecute` | `true` | — | Whether an on-duty enforcement guard may carry out a sentence. Off leaves execution to players only. |
 | `executionSiteSearchRadius` | `48` | `8 … 128` | How far a guard looks for an assigned execution site. A site is an explicit facility assignment, never a guillotine somebody happened to place. |

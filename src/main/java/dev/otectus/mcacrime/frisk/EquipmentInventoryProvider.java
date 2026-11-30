@@ -67,7 +67,13 @@ public final class EquipmentInventoryProvider implements InventoryProvider {
     @Override
     public ItemStack peek(LivingEntity subject, FriskSlotRef ref) {
         EquipmentSlot slot = slotOf(ref);
-        return subject != null && slot != null ? subject.getItemBySlot(slot) : ItemStack.EMPTY;
+        if (subject == null || slot == null) {
+            return ItemStack.EMPTY;
+        }
+        ItemStack worn = subject.getItemBySlot(slot);
+        // A Townstead display prop in a villager's hand is a copy of something the inventory already holds.
+        // It reads as an empty slot, so a search shows nothing to take and can never mint a second item.
+        return dev.otectus.mcacrime.compat.TownsteadProps.isDisplayProp(worn) ? ItemStack.EMPTY : worn;
     }
 
     @Override
@@ -77,7 +83,8 @@ public final class EquipmentInventoryProvider implements InventoryProvider {
             return ItemStack.EMPTY;
         }
         ItemStack present = subject.getItemBySlot(slot);
-        if (present.isEmpty() || present.getCount() < count) {
+        if (present.isEmpty() || present.getCount() < count
+                || dev.otectus.mcacrime.compat.TownsteadProps.isDisplayProp(present)) {
             return ItemStack.EMPTY;
         }
         ItemStack taken = present.split(count);

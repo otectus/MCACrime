@@ -47,6 +47,11 @@ public final class CrimeSoundEvents {
     public static final RegistryObject<SoundEvent> GUILLOTINE_USE = register("block.guillotine.use");
     /** Arming a guillotine for an authorised execution (§3.19, M4.10). Original audio when it lands. */
     public static final RegistryObject<SoundEvent> GUILLOTINE_ARM = register("block.guillotine.arm");
+    public static final RegistryObject<SoundEvent> GALLOWS_USE = register("block.gallows.use");
+    public static final RegistryObject<SoundEvent> GALLOWS_ARM = register("block.gallows.arm");
+    public static final RegistryObject<SoundEvent> GALLOWS_TRAP = register("block.gallows.trap");
+    public static final RegistryObject<SoundEvent> SNARE_SET = register("block.cord_snare.set");
+    public static final RegistryObject<SoundEvent> SNARE_SPRING = register("block.cord_snare.spring");
     public static final RegistryObject<SoundEvent> SAFE_OPEN = register("block.safe.open");
     public static final RegistryObject<SoundEvent> SAFE_CLOSE = register("block.safe.close");
 

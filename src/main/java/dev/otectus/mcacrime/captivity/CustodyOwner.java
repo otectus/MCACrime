@@ -56,6 +56,16 @@ public final class CustodyOwner {
         return new CustodyOwner(CustodyOwnerType.BOUNTY_HUNTER, uuid, -1, null, null);
     }
 
+    /** A player officer holding their task's subject (0.8.0 review G3). Lawful. */
+    public static CustodyOwner officer(UUID uuid) {
+        return new CustodyOwner(CustodyOwnerType.OFFICER, uuid, -1, null, null);
+    }
+
+    /** A villager kidnapper holding a captive (0.8.0 review F4). Unlawful, and typed as a villager's hold. */
+    public static CustodyOwner npcCaptor(UUID villager) {
+        return new CustodyOwner(CustodyOwnerType.NPC_CAPTOR, villager, -1, null, null);
+    }
+
     public static CustodyOwner jail(int villageId, @Nullable BlockPos pos, @Nullable ResourceLocation dim) {
         return new CustodyOwner(CustodyOwnerType.JAIL, null, villageId, pos, dim);
     }
@@ -72,7 +82,7 @@ public final class CustodyOwner {
         return type;
     }
 
-    /** The holder's entity UUID for KIDNAPPER/GUARD/BOUNTY_HUNTER owners; empty otherwise. */
+    /** The holder's entity UUID for KIDNAPPER/GUARD/BOUNTY_HUNTER/OFFICER/NPC_CAPTOR owners; empty otherwise. */
     public Optional<UUID> ownerUuid() {
         return Optional.ofNullable(ownerUuid);
     }

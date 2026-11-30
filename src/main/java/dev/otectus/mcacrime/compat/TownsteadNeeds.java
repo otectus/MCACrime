@@ -46,47 +46,83 @@ public final class TownsteadNeeds {
     private TownsteadNeeds() {
     }
 
-    /** How well fed, 0 (starving) to 1 (full). 1 when the reading is not real. */
+    /** How well fed, 0 (starving) to 1 (full). 1 when the reading is not real or hunger is off. */
     public static double hunger(@Nullable TownsteadNeedsView view) {
-        return scale(view, view == null ? 0 : view.hunger(), TownsteadNeedsView.HUNGER_MAX);
+        return scaled(view, TownsteadNeedReading.HUNGER, view == null ? 0 : view.hunger(),
+                TownsteadNeedsView.HUNGER_MAX);
     }
 
-    /** How well watered, 0 (parched) to 1 (full). 1 when the reading is not real. */
+    /** How well watered, 0 (parched) to 1 (full). 1 when the reading is not real or thirst is off. */
     public static double thirst(@Nullable TownsteadNeedsView view) {
-        return scale(view, view == null ? 0 : view.thirst(), TownsteadNeedsView.THIRST_MAX);
-    }
-
-    /**
-     * How rested, 0 (collapsing) to 1 (fresh). 1 when the reading is not real.
-     *
-     * <p>Inverted relative to Townstead's own number, which counts upwards to collapse. Every other
-     * value in this file reads "1 is fine", and a single scale that ran the other way would be read
-     * wrongly exactly once and then stay wrong.
-     */
-    public static double rest(@Nullable TownsteadNeedsView view) {
-        double fatigue = scale(view, view == null ? 0 : view.fatigue(), TownsteadNeedsView.FATIGUE_MAX);
-        return view == null || !view.tracked() ? 1D : 1D - fatigue;
-    }
-
-    private static double scale(@Nullable TownsteadNeedsView view, int value, int max) {
-        if (view == null || !view.tracked() || max <= 0) {
+        if (view != null && view.tracked() && !view.scaled() && !view.thirstSimulated()) {
             return 1D;
         }
-        return clamp((double) value / max);
+        return scaled(view, TownsteadNeedReading.THIRST, view == null ? 0 : view.thirst(),
+                TownsteadNeedsView.THIRST_MAX);
     }
 
     /**
-     * The three scales as one number, 0 (deprived on every axis) to 1 (comfortable on every axis).
+     * How rested, 0 (collapsing) to 1 (fresh). 1 when the reading is not real or energy is off.
+     *
+     * <p>The v1 reading is <em>energy</em>, which already runs "1 is fine", and is used as it comes;
+     * inverting it again would read a fresh villager as exhausted. Only the legacy reading, which is
+     * fatigue counting up towards collapse, is turned the other way up, once, here.
+     */
+    public static double rest(@Nullable TownsteadNeedsView view) {
+        if (view == null || !view.tracked()) {
+            return 1D;
+        }
+        if (view.scaled()) {
+            return view.level(TownsteadNeedReading.ENERGY).map(TownsteadNeedReading::fraction).orElse(1D);
+        }
+        double fatigue = clamp((double) view.fatigue() / TownsteadNeedsView.FATIGUE_MAX);
+        return 1D - fatigue;
+    }
+
+    /**
+     * One need as a fraction of its own scale (v1), or of the fixed legacy range. A need the v1 reading
+     * does not carry, or carries as disabled, reads as 1 -- "nothing wrong" -- never as 0.
+     */
+    private static double scaled(@Nullable TownsteadNeedsView view, String needId, int legacyValue, int legacyMax) {
+        if (view == null || !view.tracked()) {
+            return 1D;
+        }
+        if (view.scaled()) {
+            return view.level(needId).map(TownsteadNeedReading::fraction).orElse(1D);
+        }
+        return legacyMax <= 0 ? 1D : clamp((double) legacyValue / legacyMax);
+    }
+
+    /**
+     * The applicable scales as one number, 0 (deprived on every axis) to 1 (comfortable on every axis).
      *
      * <p>A plain mean rather than a weighted one: MCA: Crime has no evidence that thirst matters more
      * than hunger to how somebody reacts to being robbed, and inventing weights would be dressing a
-     * guess up as a model.
+     * guess up as a model. Only needs this world actually simulates are averaged -- a disabled thirst
+     * system is not a perfectly watered villager, it is a need that does not exist here -- and with none
+     * applicable the answer is the neutral point. Temperature is never part of it: a fraction of a
+     * thermal scale is not wellbeing (both ends of it are dangerous), so thermal state is judged by
+     * Townstead's crisis band where it matters, in custody care, and nowhere near threat response.
      */
     public static double wellbeing(@Nullable TownsteadNeedsView view) {
         if (view == null || !view.tracked()) {
             return NEUTRAL_WELLBEING;
         }
-        return clamp((hunger(view) + thirst(view) + rest(view)) / 3D);
+        double sum = 0D;
+        int count = 0;
+        if (view.hungerApplicable()) {
+            sum += hunger(view);
+            count++;
+        }
+        if (view.thirstApplicable()) {
+            sum += thirst(view);
+            count++;
+        }
+        if (view.energyApplicable()) {
+            sum += rest(view);
+            count++;
+        }
+        return count == 0 ? NEUTRAL_WELLBEING : clamp(sum / count);
     }
 
     /**
@@ -98,7 +134,8 @@ public final class TownsteadNeeds {
      * config access on purpose, so the switch is visible at the site that changes behaviour.
      */
     public static double threatAdjustment(@Nullable TownsteadNeedsView view) {
-        if (view == null || !view.tracked()) {
+        if (view == null || !view.tracked()
+                || !(view.hungerApplicable() || view.thirstApplicable() || view.energyApplicable())) {
             return 0D;
         }
         double centred = (wellbeing(view) - NEUTRAL_WELLBEING) / NEUTRAL_WELLBEING;

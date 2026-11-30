@@ -34,6 +34,24 @@ public final class TownsteadDialogueState {
     /** The screen MCA: Crime is replacing, or a reference to nothing. */
     private static volatile WeakReference<Object> externalClose = new WeakReference<>(null);
 
+    /** When the mark was set, from {@link System#nanoTime()}. */
+    private static volatile long markedAt;
+
+    /**
+     * How long a mark is honoured. A Crime screen that replaces the dialogue re-marks it at that moment,
+     * so this only bounds the early mark the Law button sets before asking the server: a request the
+     * server refuses sends nothing back, and an unexpiring mark would turn the player's next ordinary
+     * close into a second cleanup.
+     */
+    public static final long MARK_TTL_NANOS = 5_000_000_000L;
+
+    /**
+     * The HUD state each dialogue screen found when it first opened. Townstead hides the HUD on every
+     * frame and shows it again on close, whatever it was before; MCA: Crime restores what the player had.
+     */
+    private static final java.util.Map<Object, Boolean> ORIGINAL_HUD =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
     private TownsteadDialogueState() {
     }
 
@@ -48,6 +66,22 @@ public final class TownsteadDialogueState {
      */
     public static void markExternalClose(Object screen) {
         externalClose = new WeakReference<>(screen);
+        markedAt = System.nanoTime();
+    }
+
+    /**
+     * Records the HUD state a dialogue screen found when it first opened. Later calls for the same screen
+     * (a resize re-runs {@code init}) are ignored: by then the dialogue itself has hidden the HUD.
+     */
+    public static void rememberHud(Object screen, boolean hidden) {
+        if (screen != null) {
+            ORIGINAL_HUD.putIfAbsent(screen, hidden);
+        }
+    }
+
+    /** The HUD state to restore for a screen, consumed; empty when it was never recorded. */
+    public static java.util.Optional<Boolean> takeOriginalHud(Object screen) {
+        return java.util.Optional.ofNullable(screen == null ? null : ORIGINAL_HUD.remove(screen));
     }
 
     /**
@@ -67,12 +101,14 @@ public final class TownsteadDialogueState {
             return false;
         }
         externalClose = new WeakReference<>(null);
-        return true;
+        // A lapsed mark is a request the server refused or never answered: this close is the player's own.
+        return System.nanoTime() - markedAt <= MARK_TTL_NANOS;
     }
 
     /** Drops the mark. Called on disconnect, beside the other client caches, and by tests. */
     public static void clear() {
         externalClose = new WeakReference<>(null);
+        ORIGINAL_HUD.clear();
     }
 
     /** Whether anything is marked at all. Diagnostics and tests only. */

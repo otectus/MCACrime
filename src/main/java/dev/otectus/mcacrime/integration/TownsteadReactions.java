@@ -96,6 +96,7 @@ public final class TownsteadReactions {
         if (server == null || view == null || view.community().isEmpty()) {
             return;
         }
+        chronicleDeed(server, view);
         TownsteadReactionEvent event = "jailbreak".equals(view.context("detection").orElse(""))
                 ? TownsteadReactionEvent.JAILBREAK
                 : TownsteadReactionEvent.CRIME_WITNESSED;
@@ -157,6 +158,27 @@ public final class TownsteadReactions {
     // ------------------------------------------------------------------ enqueue
 
     /**
+     * The one player deed Townstead's own bridge cannot see: MCA: Reputation installed, so Townstead does
+     * not read {@code CrimeCommittedEvent}, while MCA: Crime is not delivering deeds to Reputation.
+     * {@link TownsteadChronicles} publishes only when the routing table says MCA: Crime is the publisher,
+     * and this method narrows further: the knowledge gate above has passed, somebody actually witnessed
+     * it, and the offender was not masked -- a Chronicle entry must not name somebody the village could
+     * not have named.
+     */
+    static void chronicleDeed(MinecraftServer server, CrimeRecordView view) {
+        if (!view.witnessed() || "true".equals(view.context(dev.otectus.mcacrime.ledger.CrimeContext.MASKED)
+                .orElse(""))) {
+            return;
+        }
+        java.util.Map<String, String> params = new java.util.LinkedHashMap<>();
+        params.put("crime", view.crimeType().toString());
+        params.put("village", view.community().map(CrimeCommunityKey::asString).orElse(""));
+        TownsteadChronicles.enqueue(server, dev.otectus.mcacrime.compat.TownsteadChronicleRouting.Family.PLAYER_DEED,
+                view.offenderId(), view.victimId().orElse(null), TownsteadChronicles.KEY_DEED, 1.0f, params,
+                view.id(), view.id());
+    }
+
+    /**
      * Queues one reaction, or decides not to.
      *
      * <p>Six reasons not to, checked cheapest first so the ordinary case on a server with no Townstead
@@ -171,6 +193,11 @@ public final class TownsteadReactions {
                                @Nullable BlockPos pos, @Nullable Object subjectKey) {
         if (server == null || event == null || community == null || level == null || pos == null
                 || subjectKey == null || !enabled()) {
+            return;
+        }
+        if (!dev.otectus.mcacrime.compat.TownsteadSettingsCache.systemEnabled(server, "reactions").orElse(true)) {
+            // The world switched Townstead's reactions off (0.8.0 world settings). Unknown reads as on, so a
+            // Townstead that does not advertise its systems keeps the behaviour it always had.
             return;
         }
         TownsteadReactionBindings.Binding binding = TownsteadReactionBindings.binding(event).orElse(null);

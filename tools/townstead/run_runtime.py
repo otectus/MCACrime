@@ -20,6 +20,9 @@ def main():
     parser.add_argument('--townstead', type=pathlib.Path)
     parser.add_argument('--patchouli', type=pathlib.Path)
     parser.add_argument('--architectury', type=pathlib.Path)
+    parser.add_argument('--reputation', type=pathlib.Path, help='MCA: Reputation jar')
+    parser.add_argument('--reputation-delivery-off', action='store_true',
+                        help="Start with MCA: Crime's integrations.enableReputation=false")
     parser.add_argument('--disabled', action='store_true')
     parser.add_argument('--control', action='store_true', help='Boot and stop the companion pair without Crime or the harness')
     parser.add_argument('--name', default='check')
@@ -30,7 +33,7 @@ def main():
     launchers = list(libraries.glob('net/minecraftforge/forge/1.20.1-*/unix_args.txt'))
     if len(launchers) != 1:
         parser.error('Expected exactly one Forge 1.20.1 unix_args.txt')
-    inputs = [args.mca, args.townstead, args.patchouli, args.architectury]
+    inputs = [args.mca, args.townstead, args.patchouli, args.architectury, args.reputation]
     if not args.control:
         inputs.extend([args.crime, args.harness, args.geckolib])
     jars = [p.resolve(strict=True) for p in inputs if p]
@@ -57,9 +60,14 @@ def main():
         'generator-settings={"layers":[{"block":"minecraft:bedrock","height":1},'
         '{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block",'
         '"height":1}],"biome":"minecraft:plains"}\n')
+    settings = []
     if args.disabled:
+        settings.append('[townstead]\nenabled=false\n')
+    if args.reputation_delivery_off:
+        settings.append('[integrations]\nenableReputation=false\n')
+    if settings:
         (work / 'config').mkdir()
-        (work / 'config/mcacrime-common.toml').write_text('[townstead]\nenabled=false\n')
+        (work / 'config/mcacrime-common.toml').write_text(''.join(settings))
     launcher = launchers[0].relative_to(libraries)
     command = [args.java, '-Xmx2G', '@libraries/' + str(launcher), 'nogui']
     print(f'Runtime artifacts: {work}', flush=True)

@@ -38,8 +38,11 @@ public final class CrimeNetwork {
     // 17 added bounded player-report menus, submission and private receipt status; 18 drops the
     // warden-guide and identity-projection packets, which shifts every later message index; 19 adds
     // the paused-sentence flag to the self status; 20 (0.7.8) appends the royal decree menu and its answer;
-    // 21 (0.8.0) appends the server-rules sync the key ring tooltip quotes its capacity from.
-    private static final String PROTOCOL_VERSION = "21";
+    // 21 (0.8.0) appends the server-rules sync the key ring tooltip quotes its capacity from; 22 (the 0.8.0
+    // review) carries the device descriptor and rig in every physical-state view, batches scoped snapshots
+    // under one snapshot id, names a generation on removals, widens the server-rules snapshot, and appends the
+    // field guide, device-loading, guard-service and evidence messages.
+    private static final String PROTOCOL_VERSION = "22";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(McaCrime.MOD_ID, "main"),
@@ -167,6 +170,20 @@ public final class CrimeNetwork {
         // 0.8.0, protocol 21: the server settings a tooltip quotes, appended so no index before it moves.
         toClient(ServerRulesS2CPacket.class,
                 ServerRulesS2CPacket::encode, ServerRulesS2CPacket::decode, ServerRulesS2CPacket::handle);
+        // 0.8.0 review, protocol 22: the field guide.
+        toClient(OpenGuideS2CPacket.class,
+                OpenGuideS2CPacket::encode, OpenGuideS2CPacket::decode, OpenGuideS2CPacket::handle);
+    }
+
+    /**
+     * Opens the field guide for one player at a chapter, with the server's rules as they stand now (0.8.0 B1).
+     */
+    public static void openGuide(ServerPlayer player, @javax.annotation.Nullable String chapter) {
+        if (player == null) {
+            return;
+        }
+        sendServerRules(player);
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new OpenGuideS2CPacket(chapter));
     }
 
     /** The decree screen, to the ruler who asked for it and nobody else. */
@@ -430,7 +447,7 @@ public final class CrimeNetwork {
 
     /** Tells one client the server settings its tooltips quote (0.8.0). Login, beside the weapon policy. */
     public static void sendServerRules(ServerPlayer to) {
-        CHANNEL.send(PacketDistributor.PLAYER.with(() -> to), ServerRulesS2CPacket.fromConfig());
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> to), ServerRulesS2CPacket.of(to.getServer()));
     }
 
     /** Re-sends them to everybody after a config reload. */
@@ -438,7 +455,7 @@ public final class CrimeNetwork {
         if (server == null) {
             return;
         }
-        CHANNEL.send(PacketDistributor.ALL.noArg(), ServerRulesS2CPacket.fromConfig());
+        CHANNEL.send(PacketDistributor.ALL.noArg(), ServerRulesS2CPacket.of(server));
     }
 
     /** Tells one tracking client that this villager has a criminal job. */

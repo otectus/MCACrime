@@ -82,9 +82,6 @@ class TownsteadMixinTargetTest {
 
     private static final String TOWNSTEAD_ROOT = "com.aetherianartificer.townstead.";
 
-    /** The same properties {@code TownsteadBindingProbeTest} reads, set by the Gradle task. */
-    private static final List<String> JAR_PROPERTIES = List.of(
-            "mcacrime.townstead.probe.legacyJar", "mcacrime.townstead.probe.modernJar");
 
     private static final Pattern MIXIN_TARGET =
             Pattern.compile("@Mixin\\(\\s*targets\\s*=\\s*\"([^\"]+)\"");
@@ -219,6 +216,9 @@ class TownsteadMixinTargetTest {
         for (Map.Entry<String, Path> jar : jars.entrySet()) {
             try (ZipFile zip = new ZipFile(jar.getValue().toFile())) {
                 for (Hook hook : hooks()) {
+                    if (refusedByStructure(zip, hook)) {
+                        continue;
+                    }
                     ClassNode target = classNode(zip, hook.targetClass());
                     for (Injector injector : hook.injectors()) {
                         MethodNode found = findAny(target, injector.methods());
@@ -259,6 +259,9 @@ class TownsteadMixinTargetTest {
         for (Map.Entry<String, Path> jar : jars.entrySet()) {
             try (ZipFile zip = new ZipFile(jar.getValue().toFile())) {
                 for (Hook hook : hooks()) {
+                    if (refusedByStructure(zip, hook)) {
+                        continue;
+                    }
                     ClassNode target = classNode(zip, hook.targetClass());
                     Map<String, String> entries =
                             refmap.getOrDefault(MIXIN_PACKAGE + hook.source().replace(".java", ""), Map.of());
@@ -304,6 +307,19 @@ class TownsteadMixinTargetTest {
         String ticker = "com.aetherianartificer.townstead.tick.WorkToolTicker";
         for (Map.Entry<String, Path> jar : jars.entrySet()) {
             try (ZipFile zip = new ZipFile(jar.getValue().toFile())) {
+                String refusal = dev.otectus.mcacrime.mixin.townstead.TownsteadMixinPlugin
+                        .legacyWorkToolLayout(bytes(zip, ticker));
+                if (refusal != null) {
+                    // Townstead 0.8.0+: the ticker shows HandProps props and makes no copies of its own. The
+                    // plugin refuses the legacy mixin here by structure; what must hold instead is that the
+                    // prop model it replaced the copies with is present.
+                    assertNotNull(entry(zip, "com.aetherianartificer.townstead.villager.HandProps"),
+                            "the " + jar.getKey() + " jar is not the legacy work-tool layout (" + refusal
+                                    + ") and has no HandProps either: neither provenance model applies");
+                    System.out.println("[mixin] " + jar.getKey() + " WorkToolTicker: legacy layout refused ("
+                            + refusal + ")");
+                    continue;
+                }
                 ClassNode target = classNode(zip, ticker);
                 MethodNode tick = find(target, "tick");
                 assertNotNull(tick, "WorkToolTicker.tick is absent from the " + jar.getKey() + " jar");
@@ -661,15 +677,9 @@ class TownsteadMixinTargetTest {
     /** {@code <variant> -> jar}, for whichever of the two probe properties was supplied. */
     private static Map<String, Path> suppliedJars() {
         Map<String, Path> jars = new LinkedHashMap<>();
-        for (String property : JAR_PROPERTIES) {
-            for (String raw : System.getProperty(property, "").split(File.pathSeparator)) {
-                if (raw.isBlank()) {
-                    continue;
-                }
-                Path path = Paths.get(raw.trim());
-                if (Files.isRegularFile(path)) {
-                    jars.put(property.contains("legacy") ? "legacy" : "modern", path);
-                }
+        for (TownsteadProbeJars.Pair pair : TownsteadProbeJars.supplied()) {
+            if (pair.wholeTownstead()) { // an API-only build has no mixin targets
+                jars.put(pair.label(), pair.townstead());
             }
         }
         return jars;
@@ -738,5 +748,32 @@ class TownsteadMixinTargetTest {
                         + sources);
         assertTrue(invocations >= 2,
                 "expected the two guard-rest redirects to be found; parsed " + invocations);
+    }
+
+    /**
+     * Whether TownsteadMixinPlugin refuses this hook against this jar by structure, which is the expected
+     * outcome for the legacy work-tool mixin on a Townstead with display props (0.8.0+).
+     */
+    private static boolean refusedByStructure(ZipFile zip, Hook hook) throws IOException {
+        if (!hook.source().equals("WorkToolProvenanceMixin.java")) {
+            return false;
+        }
+        String refusal = dev.otectus.mcacrime.mixin.townstead.TownsteadMixinPlugin
+                .legacyWorkToolLayout(bytes(zip, hook.targetClass()));
+        if (refusal != null) {
+            System.out.println("[mixin] " + zip.getName() + " " + hook.source() + ": refused by structure ("
+                    + refusal + ")");
+        }
+        return refusal != null;
+    }
+
+    private static byte[] bytes(ZipFile zip, String dottedClass) throws IOException {
+        ZipEntry entry = entry(zip, dottedClass);
+        if (entry == null) {
+            return new byte[0];
+        }
+        try (InputStream in = zip.getInputStream(entry)) {
+            return in.readAllBytes();
+        }
     }
 }

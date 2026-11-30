@@ -5,6 +5,8 @@ import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
+import javax.annotation.Nullable;
+
 import java.util.List;
 import java.util.Set;
 
@@ -80,7 +82,95 @@ public final class TownsteadMixinPlugin implements IMixinConfigPlugin {
         if (!townsteadPresent()) {
             return false;
         }
-        return classExists(targetClassName);
+        if (!classExists(targetClassName)) {
+            return false;
+        }
+        if (mixinClassName != null && mixinClassName.endsWith("." + TownsteadMixinStatus.MIXIN_WORK_TOOL_PROVENANCE)) {
+            String layout = legacyWorkToolLayout(targetClassName);
+            if (layout != null) {
+                // The class is there and is not the class this mixin was written for. Recorded rather than
+                // silently skipped: on Townstead 0.8.0 the display props mark themselves and the legacy
+                // record has nothing to record.
+                TownsteadMixinStatus.refused(mixinClassName, layout);
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Whether the work-tool ticker still has the layout {@code WorkToolProvenanceMixin} was written for,
+     * answered from its raw bytes without loading it. Null when it does; otherwise why not.
+     *
+     * <p>The mixin tells Townstead's two copies apart by ordinal: exactly two {@code ItemStack.copy()}
+     * calls in {@code tick} (the stash copy, then the display copy), plus {@code restore} and
+     * {@code forget} to clear the record. Townstead 0.8.0 replaced that model with display props and
+     * inventory displacement -- {@code tick} makes no copy of its own and {@code forget} is gone -- so the
+     * redirects would apply cleanly and match nothing, while the plugin reported the capability as
+     * installed. Structural detection keeps the mixin for the verified legacy layout only.
+     */
+    @Nullable
+    static String legacyWorkToolLayout(String targetClassName) {
+        byte[] bytes = classBytes(targetClassName);
+        if (bytes == null) {
+            return "the work-tool ticker's bytes could not be read";
+        }
+        return legacyWorkToolLayout(bytes);
+    }
+
+    /** The same decision over raw class bytes; public so the probe can ask it of a real jar's class. */
+    @Nullable
+    public static String legacyWorkToolLayout(byte[] bytes) {
+        try {
+            ClassNode node = new ClassNode();
+            new org.objectweb.asm.ClassReader(bytes).accept(node, org.objectweb.asm.ClassReader.SKIP_DEBUG);
+            int copies = -1;
+            boolean restore = false;
+            boolean forget = false;
+            for (org.objectweb.asm.tree.MethodNode method : node.methods) {
+                switch (method.name) {
+                    case "tick" -> {
+                        int count = 0;
+                        for (org.objectweb.asm.tree.AbstractInsnNode insn : method.instructions) {
+                            if (insn instanceof org.objectweb.asm.tree.MethodInsnNode call
+                                    && "net/minecraft/world/item/ItemStack".equals(call.owner)
+                                    && "()Lnet/minecraft/world/item/ItemStack;".equals(call.desc)
+                                    && ("copy".equals(call.name) || "m_41777_".equals(call.name))) {
+                                count++;
+                            }
+                        }
+                        copies = Math.max(copies, count);
+                    }
+                    case "restore" -> restore = true;
+                    case "forget" -> forget = true;
+                    default -> {
+                    }
+                }
+            }
+            if (copies == 2 && restore && forget) {
+                return null;
+            }
+            return "not the legacy work-tool layout (tick ItemStack.copy calls=" + Math.max(copies, 0)
+                    + ", restore=" + restore + ", forget=" + forget + "); Townstead 0.8.0+ marks its display "
+                    + "props itself";
+        } catch (Throwable t) {
+            return "the work-tool ticker could not be inspected: " + t.getClass().getSimpleName();
+        }
+    }
+
+    @Nullable
+    private static byte[] classBytes(String dottedClassName) {
+        try {
+            ClassLoader loader = TownsteadMixinPlugin.class.getClassLoader();
+            if (loader == null) {
+                return null;
+            }
+            try (java.io.InputStream in = loader.getResourceAsStream(dottedClassName.replace('.', '/') + ".class")) {
+                return in == null ? null : in.readAllBytes();
+            }
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     @Override

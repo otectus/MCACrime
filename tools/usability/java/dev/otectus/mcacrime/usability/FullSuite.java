@@ -16,10 +16,12 @@ final class FullSuite {
             new TargetingChecks(fixtures, out).run();
             new KeyChecks(fixtures, out).run();
             new MaskChecks(fixtures, out).run();
+            new ReviewChecks(fixtures, out).run();
         }
         if (UsabilityRuntimeChecks.phase() == 1) {
             new KeyChecks(fixtures, out).run();
             new MaskChecks(fixtures, out).run();
+            new ReviewChecks(fixtures, out).run();
         }
         new GuillotineChecks(fixtures, out).run();
     }

@@ -316,6 +316,52 @@ public final class RestraintService {
      * @param custodyId the captivity these belong to, so releasing it takes them off again
      * @return true when this call is what put them on
      */
+    /**
+     * A cord snare springing (0.8.0 review H4): the payload put on {@code subject} by the trap, with the player who
+     * armed it recorded as the accountable actor. The server's vulnerability gates apply exactly as to any other
+     * application; there is no trap exemption. The caller spends the payload only when this commits, and runs the
+     * legal transition afterwards ({@code CustodyTransitionService.onTrapSprung}).
+     */
+    public static ApplicationTransaction.Result applyFromTrap(@Nullable ServerLevel level, @Nullable BlockPos trapPos,
+                                                              @Nullable LivingEntity subject, @Nullable ItemStack payload,
+                                                              @Nullable RestraintSlot slot, @Nullable UUID armedBy,
+                                                              boolean lawful) {
+        if (level == null || trapPos == null || subject == null || slot == null || armedBy == null
+                || payload == null || payload.isEmpty() || !restrainable(subject)) {
+            return ApplicationTransaction.Result.refused(ApplicationTransaction.Refusal.NO_SUBJECT);
+        }
+        ResourceLocation definitionId = CrimeItems.familyFor(payload)
+                .flatMap(family -> ApplicationTransaction.definitionFor(family, slot))
+                .orElse(null);
+        if (definitionId == null) {
+            return ApplicationTransaction.Result.refused(ApplicationTransaction.Refusal.NO_DEFINITION);
+        }
+        if (!dev.otectus.mcacrime.compat.CuffedCoexistence.mayApplyRestraints()) {
+            return ApplicationTransaction.Result.refused(ApplicationTransaction.Refusal.COEXISTENCE_REFUSED);
+        }
+        CrimeWorldData data = data(subject);
+        if (!VulnerabilityGates.permits(VulnerabilityGates.configured(), vulnerability(subject, data))) {
+            return ApplicationTransaction.Result.refused(ApplicationTransaction.Refusal.NOT_VULNERABLE);
+        }
+        ItemStack reserved = payload.copy();
+        reserved.setCount(1);
+        ApplicationTransaction.Request request = new ApplicationTransaction.Request(
+                subject.getUUID(), subject instanceof Player, dimensionOf(subject), slot, definitionId,
+                RestraintApplier.device(dimensionOf(subject), trapPos), armedBy,
+                lawful ? AppliedRestraint.ApplicationContext.LAWFUL : AppliedRestraint.ApplicationContext.DEVICE,
+                AppliedRestraint.Provenance.PLAYER_OWNED, returnPolicy(),
+                CustodyTransitionService.custodyFor(data, subject.getUUID(), false),
+                reserved.save(new CompoundTag()));
+        ApplicationTransaction.Result result = ApplicationTransaction.commit(data, request, rig(subject),
+                level.getGameTime());
+        if (result.applied()) {
+            publish(subject, data);
+            CrimeSounds.restrainApplied(subject, applySound(definitionId));
+            awardRestrained(subject, definitionId);
+        }
+        return result;
+    }
+
     public static boolean applySystemIssued(@Nullable LivingEntity subject,
                                             @Nullable ResourceLocation definitionId,
                                             @Nullable RestraintSlot slot,
@@ -621,7 +667,7 @@ public final class RestraintService {
             return null;
         }
         return switch (record.kind()) {
-            case PILLORY, GUILLOTINE -> RestraintDefinitions.PILLORY;
+            case PILLORY, GUILLOTINE, GALLOWS -> RestraintDefinitions.PILLORY;
             case BUNK -> null; // a bunk is a bed, not a hold: sleeping in one restricts nothing
         };
     }

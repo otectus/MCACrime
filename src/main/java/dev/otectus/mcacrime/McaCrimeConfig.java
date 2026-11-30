@@ -640,6 +640,8 @@ public final class McaCrimeConfig {
         public final ForgeConfigSpec.BooleanValue townsteadCommunityService;
         public final ForgeConfigSpec.BooleanValue townsteadEconomyProfiles;
         public final ForgeConfigSpec.BooleanValue townsteadAutomaticShiftAssignment;
+        public final ForgeConfigSpec.BooleanValue townsteadChronicleConsequences;
+        public final ForgeConfigSpec.BooleanValue townsteadPoliticalContext;
         public final ForgeConfigSpec.IntValue townsteadSnapshotCacheTicks;
         public final ForgeConfigSpec.IntValue townsteadActivityLeaseTicks;
         public final ForgeConfigSpec.IntValue townsteadFacilitySearchRadius;
@@ -655,6 +657,52 @@ public final class McaCrimeConfig {
         public final ForgeConfigSpec.IntValue decreesFineAmount;
         public final ForgeConfigSpec.BooleanValue decreesChronicle;
         public final ForgeConfigSpec.BooleanValue decreesChronicleHerald;
+
+        // --- 0.8.0 comprehensive review --------------------------------------------------------------
+        public final ForgeConfigSpec.BooleanValue lockTamperingLaw;
+        public final ForgeConfigSpec.BooleanValue wildernessTamperingIsCrime;
+        public final ForgeConfigSpec.BooleanValue villageOwnsUnownedLocks;
+        public final ForgeConfigSpec.DoubleValue deviceLoadRadiusBlocks;
+        public final ForgeConfigSpec.IntValue deviceLoadTimeoutTicks;
+        public final ForgeConfigSpec.BooleanValue allowUnlawfulDeviceUse;
+        public final ForgeConfigSpec.IntValue unlawfulDeviceConfirmTicks;
+        public final ForgeConfigSpec.BooleanValue gallowsEnabled;
+        public final ForgeConfigSpec.IntValue gallowsWindupTicks;
+        public final ForgeConfigSpec.BooleanValue snareEnabled;
+        public final ForgeConfigSpec.IntValue holdingCellOfflineRetentionTicks;
+        public final ForgeConfigSpec.BooleanValue autoCommissionVillageJails;
+        public final ForgeConfigSpec.IntValue commissionSearchRadius;
+        public final ForgeConfigSpec.IntValue permanentCellsPerJail;
+        public final ForgeConfigSpec.BooleanValue emergencyTemporaryFallback;
+        public final ForgeConfigSpec.BooleanValue npcCrimeTheft;
+        public final ForgeConfigSpec.BooleanValue npcCrimeViolence;
+        public final ForgeConfigSpec.BooleanValue npcCrimeKidnapping;
+        public final ForgeConfigSpec.BooleanValue npcLethalAttacks;
+        public final ForgeConfigSpec.BooleanValue npcKidnapPlayers;
+        public final ForgeConfigSpec.IntValue npcPlayerCaptivityMaxTicks;
+        public final ForgeConfigSpec.IntValue npcVillagerCaptivityMaxTicks;
+        public final ForgeConfigSpec.IntValue npcCrimeVictimCooldownTicks;
+        public final ForgeConfigSpec.IntValue npcCrimeActorCooldownTicks;
+        public final ForgeConfigSpec.IntValue npcCrimeMaxCasualtiesPerDay;
+        public final ForgeConfigSpec.IntValue npcCrimeDirectorIntervalTicks;
+        public final ForgeConfigSpec.BooleanValue guardServiceEnabled;
+        public final ForgeConfigSpec.ConfigValue<String> guardRequiredStanding;
+        public final ForgeConfigSpec.BooleanValue guardDutyEndsOnLogout;
+        public final ForgeConfigSpec.IntValue guardMaxOpenTasksPerVillage;
+        public final ForgeConfigSpec.IntValue guardPatrolCooldownTicks;
+        public final ForgeConfigSpec.IntValue guardPatrolWaypoints;
+        public final ForgeConfigSpec.IntValue guardRewardPatrol;
+        public final ForgeConfigSpec.IntValue guardRewardHandover;
+        public final ForgeConfigSpec.IntValue guardRewardRecovery;
+        public final ForgeConfigSpec.IntValue guardRewardRescue;
+        public final ForgeConfigSpec.IntValue guardRewardInvestigation;
+        public final ForgeConfigSpec.IntValue guardTaskExpiryTicks;
+        public final ForgeConfigSpec.BooleanValue evidenceEnabled;
+        public final ForgeConfigSpec.IntValue evidenceMaxPerCase;
+        public final ForgeConfigSpec.IntValue evidenceMaxTotal;
+        public final ForgeConfigSpec.IntValue evidenceRetentionDays;
+        public final ForgeConfigSpec.BooleanValue exposureAdapter;
+        public final ForgeConfigSpec.BooleanValue guideDiscoveryNotice;
 
         Common(ForgeConfigSpec.Builder b) {
             b.push("villageJustice");
@@ -1251,6 +1299,22 @@ public final class McaCrimeConfig {
                     "independent access checks on one chest is how a player gets locked out of their own",
                     "container by whichever mod answered last.")
                     .define("foreignLockPolicy", "REFUSE");
+            lockTamperingLaw = b.comment(
+                    "Whether picking somebody else's lock without authority is the lock_tampering crime (0.8.0",
+                    "review D2). One incident per picking session, judged when it ends: real progress on a lock",
+                    "that held is an attempt, an opened lock a bypass, a broken one a breach. The owner, anybody",
+                    "carrying a key or ring that opens it, an on-duty officer whose task names it, and a captive",
+                    "escaping unlawful custody are authorised; a prisoner breaking out is charged once, by the",
+                    "jailbreak rules, not here. Off makes picking a purely physical act again.")
+                    .define("tamperingLaw", true);
+            wildernessTamperingIsCrime = b.comment(
+                    "Whether a lock with no owner outside every village is still protected. Off (default): a",
+                    "wilderness or dungeon lock with no legal owner is no village's offence.")
+                    .define("wildernessTamperingIsCrime", false);
+            villageOwnsUnownedLocks = b.comment(
+                    "Whether a lock with no recorded owner inside a village belongs to that village for the",
+                    "purposes of tampering. On (default): picking it is tampering with village property.")
+                    .define("villageOwnsUnownedLocks", true);
             lockAutomationPolicy = b.comment(
                     "What automation may do to a locked container: BLOCK_ALL, ALLOW_INSERT or ALLOW_ALL.",
                     "Hoppers, hopper minecarts, droppers and any pipe mod holding an IItemHandler are all",
@@ -1514,6 +1578,37 @@ public final class McaCrimeConfig {
                     "restored on release only while this system still owns the override: a player who has",
                     "since chosen a newer spawn keeps it.")
                     .define("bunkSetsRespawn", true);
+            deviceLoadRadiusBlocks = b.comment(
+                    "How far (blocks) a prisoner you are leading may be from a pillory, guillotine or gallows",
+                    "standing spot when you use its empty boards (0.8.0 review C2). A villager you lead walks the",
+                    "rest of the way; a player must be brought to the spot. 4 matches the gameplay reach.")
+                    .defineInRange("loadRadiusBlocks", 4.0, 1.0, 8.0);
+            deviceLoadTimeoutTicks = b.comment(
+                    "How long a led villager may take to walk onto a device's standing spot before loading is",
+                    "abandoned with a reason. Nothing is spent and no custody changes when it times out.")
+                    .defineInRange("loadTimeoutTicks", 100, 20, 1200);
+            allowUnlawfulDeviceUse = b.comment(
+                    "Whether a player may deliberately work a guillotine or gallows on somebody with no lawful",
+                    "execution order (0.8.0 review H3). Off (default): the blade or trap harms nobody without",
+                    "an order, as before. On: a second, deliberate activation inside unlawfulConfirmTicks",
+                    "causes ordinary attributed harm, and whatever happens is charged like any other attack or",
+                    "killing. It is never an execution, never serves a sentence, and NPC guards never use it.")
+                    .define("allowUnlawfulDeviceUse", false);
+            unlawfulDeviceConfirmTicks = b.comment(
+                    "How long the unlawful-use warning waits for the confirming second activation.")
+                    .defineInRange("unlawfulConfirmTicks", 60, 10, 400);
+            gallowsEnabled = b.comment(
+                    "Whether the gallows may carry out an authorised execution at all. Off leaves it placeable",
+                    "and usable as a detention device that never takes a life.")
+                    .define("gallowsEnabled", true);
+            gallowsWindupTicks = b.comment(
+                    "Ticks between a gallows' lever being pulled and the trap opening: the visible warning in",
+                    "which a pardon, a rescue or a changed occupant cancels the act.")
+                    .defineInRange("gallowsWindupTicks", 40, 10, 400);
+            snareEnabled = b.comment(
+                    "Whether cord snares may be placed and armed. A snare is a capture device: it applies the",
+                    "cord it was loaded with once, under the ordinary restraint rules, and never harms anybody.")
+                    .define("snareEnabled", true);
             b.pop();
 
             b.comment("Capital sentencing (0.7.5 §3.19). Never automatic: no timer, redstone circuit,",
@@ -1580,11 +1675,55 @@ public final class McaCrimeConfig {
             enableNpcCrime = b.comment("Master switch for serious NPC crime (petty stays low even when false).")
                     .define("enableNpcCrime", false);
             maxActiveNpcCrimesPerVillage = b.comment(
-                    "RESERVED, no effect: a limit for the serious NPC crime that enableNpcCrime would switch on,",
-                    "which is not implemented in this release.")
+                    "How many serious NPC crime episodes (theft from villagers, violent offenders, kidnappers) may",
+                    "run at once in one village (0.8.0 review F3). Keyed by dimension and village id. 0 allows",
+                    "none. The existing thief mugging loop is not counted and stays on its own switches.")
                     .defineInRange("maxActiveNpcCrimesPerVillage", 2, 0, 1000);
-            minTimeBetweenNpcCrimes = b.comment("RESERVED, no effect, for the same reason as maxActiveNpcCrimesPerVillage.")
+            minTimeBetweenNpcCrimes = b.comment(
+                    "Minimum game ticks between two serious NPC crime episodes starting in one village. Measured",
+                    "in world time; missed episodes are never replayed after an unload.")
                     .defineInRange("minTimeBetweenNpcCrimes", 6000, 0, 1_000_000);
+            npcCrimeTheft = b.comment(
+                    "With serious NPC crime on: whether opportunist thieves also steal from villagers and from",
+                    "explicitly owned village storage. Real items move, with their owner and provenance kept.")
+                    .define("villagerTheft", true);
+            npcCrimeViolence = b.comment(
+                    "With serious NPC crime on: whether violent offenders threaten and attack players and adult",
+                    "villagers. Non-lethal unless lethalAttacks is on.")
+                    .define("violentOffenders", true);
+            npcCrimeKidnapping = b.comment(
+                    "With serious NPC crime on: whether kidnappers restrain and carry off villagers. Players are",
+                    "taken only with kidnapPlayers on as well.")
+                    .define("kidnappers", true);
+            npcLethalAttacks = b.comment(
+                    "Whether a violent offender's attack may kill. Off (default): it stops at injury, still with",
+                    "a report and consequences.")
+                    .define("lethalAttacks", false);
+            npcKidnapPlayers = b.comment(
+                    "Whether kidnappers may take players. Off (default). A player's captivity is capped by",
+                    "playerCaptivityMaxTicks and ends at logout, restart or the captor's unload.")
+                    .define("kidnapPlayers", false);
+            npcPlayerCaptivityMaxTicks = b.comment(
+                    "Longest an NPC kidnapper may hold a player, in ticks. The captive is released once, with",
+                    "the crime case kept.")
+                    .defineInRange("playerCaptivityMaxTicks", 6000, 600, 72000);
+            npcVillagerCaptivityMaxTicks = b.comment(
+                    "Longest an NPC kidnapper may hold a villager, in ticks, before the captive is released.")
+                    .defineInRange("villagerCaptivityMaxTicks", 24000, 1200, 240000);
+            npcCrimeVictimCooldownTicks = b.comment(
+                    "Minimum ticks before the same victim may be chosen for another serious NPC crime.")
+                    .defineInRange("victimCooldownTicks", 24000, 0, 1_000_000);
+            npcCrimeActorCooldownTicks = b.comment(
+                    "Minimum ticks before the same offender may start another episode.")
+                    .defineInRange("actorCooldownTicks", 12000, 0, 1_000_000);
+            npcCrimeMaxCasualtiesPerDay = b.comment(
+                    "How many villagers serious NPC crime may kill in one village per in-game day. A village at",
+                    "the limit gets no lethal episodes until the next day.")
+                    .defineInRange("maxCasualtiesPerVillagePerDay", 1, 0, 100);
+            npcCrimeDirectorIntervalTicks = b.comment(
+                    "How often the serious NPC crime director considers one loaded village. One village per",
+                    "pass, on a rotating cursor, so cost does not grow with the number of villages.")
+                    .defineInRange("directorIntervalTicks", 200, 20, 6000);
             npcMugHudUpdateIntervalTicks = b.comment(
                     "Ticks between progress packets for a thief's mugging bar. The client interpolates",
                     "between them, so this is packet volume rather than smoothness.")
@@ -1857,6 +1996,72 @@ public final class McaCrimeConfig {
                     .defineInRange("deliveryRadius", 4.0D, 1.0D, 16.0D);
             b.pop();
 
+            b.comment("Player guard service (0.8.0 review G). An explicit, revocable commission to keep the",
+                            "peace in one village: tasks, lawful powers within them, rewards for verified outcomes.",
+                            "A badge is presentation only; the server's commission record is the authority.")
+                    .push("guardService");
+            guardServiceEnabled = b.comment("Whether players may enrol as village guards at all.")
+                    .define("enabled", true);
+            guardRequiredStanding = b.comment(
+                    "Lowest standing a recruit needs in the village: LAWFUL or NEUTRAL (default). An Outlaw never",
+                    "qualifies, and nobody with an open arrest, a capital sentence or a local open case does.")
+                    .define("requiredStanding", "NEUTRAL");
+            guardDutyEndsOnLogout = b.comment(
+                    "Whether going offline ends a guard's duty. The commission itself persists either way.")
+                    .define("dutyEndsOnLogout", true);
+            guardMaxOpenTasksPerVillage = b.comment("How many open tasks one village's board holds at most.")
+                    .defineInRange("maxOpenTasksPerVillage", 8, 1, 64);
+            guardPatrolCooldownTicks = b.comment(
+                    "Minimum ticks between two rewarded patrols by one guard. Standing still on duty earns",
+                    "nothing; a patrol pays only when every waypoint is visited.")
+                    .defineInRange("patrolCooldownTicks", 12000, 1200, 240000);
+            guardPatrolWaypoints = b.comment("How many waypoints a patrol route has.")
+                    .defineInRange("patrolWaypoints", 4, 2, 8);
+            guardRewardPatrol = b.comment("Emeralds for a completed patrol.")
+                    .defineInRange("rewardPatrol", 2, 0, 64);
+            guardRewardHandover = b.comment(
+                    "Emeralds for delivering a lawfully captured suspect into a cell. Never paid for a",
+                    "cooperative re-arrest of the same person, a prisoner moved between cells, or a crime the",
+                    "officer or an accomplice caused.")
+                    .defineInRange("rewardHandover", 6, 0, 64);
+            guardRewardRecovery = b.comment("Emeralds for returning somebody else's stolen goods to their escrow.")
+                    .defineInRange("rewardRecovery", 4, 0, 64);
+            guardRewardRescue = b.comment("Emeralds for rescuing a captive held by somebody else.")
+                    .defineInRange("rewardRescue", 8, 0, 64);
+            guardRewardInvestigation = b.comment("Emeralds for closing an investigation task with a witness account.")
+                    .defineInRange("rewardInvestigation", 3, 0, 64);
+            guardTaskExpiryTicks = b.comment("How long an accepted task stays open before it lapses.")
+                    .defineInRange("taskExpiryTicks", 48000, 2400, 1_000_000);
+            b.pop();
+
+            b.comment("Evidence attachments (0.8.0 review I). What can be inspected and submitted to a case:",
+                            "witness accounts, recovered goods, verified scenes, notes, and optional Evidence or",
+                            "Exposure material. An attachment supports an investigation; it never authorises an arrest.")
+                    .push("evidence");
+            evidenceEnabled = b.comment("Whether evidence may be attached to cases.")
+                    .define("enabled", true);
+            evidenceMaxPerCase = b.comment("Most attachments one case holds.")
+                    .defineInRange("maxAttachmentsPerCase", 16, 1, 64);
+            evidenceMaxTotal = b.comment("Most attachments the world keeps; the oldest expired ones go first.")
+                    .defineInRange("maxAttachments", 2048, 64, 65536);
+            evidenceRetentionDays = b.comment(
+                    "In-game days an attachment is kept after its case is closed. Cleanup never changes a case's",
+                    "disposition.")
+                    .defineInRange("retentionDays", 60, 1, 3650);
+            exposureAdapter = b.comment(
+                    "Whether a verified Exposure capture (1.7.7's server-side frame event) may be attached to a case.",
+                    "Off: photographs can still be attached as items, which are claims. There is no Evidence mod",
+                    "adapter: no build of it was verified, so its samples are attachable as items only.")
+                    .define("exposureAdapter", true);
+            b.pop();
+
+            b.comment("The field guide (0.8.0 review B).").push("guide");
+            guideDiscoveryNotice = b.comment(
+                    "Whether a player is told once, on their first join, that /crime guide opens the field guide.",
+                    "Nothing is given; the notice is remembered so it never repeats.")
+                    .define("discoveryNotice", true);
+            b.pop();
+
             b.push("jail");
             enableFines = b.define("enableFines", true);
             enableBail = b.comment(
@@ -1902,6 +2107,31 @@ public final class McaCrimeConfig {
                     "Minecraft day). This is the leak guard: a player who is arrested and never logs in",
                     "again would otherwise leave a cage in somebody's village for the life of the save.")
                     .defineInRange("holdingCellLifetimeTicks", 1_728_000, 1200, 100_000_000);
+            holdingCellOfflineRetentionTicks = b.comment(
+                    "How long past holdingCellLifetimeTicks a cell still holding an offline prisoner's live",
+                    "sentence is kept (0.8.0 review R07). A cell whose sentence is being served by somebody online",
+                    "or loaded is never taken down by the lifetime sweep. After this, the sentence is moved to",
+                    "administrative recovery: the prisoner is released at their next login with their cases",
+                    "still open, never charged with an escape the server caused. 0 recovers at the lifetime.")
+                    .defineInRange("holdingCellOfflineRetentionTicks", 3_456_000, 0, 100_000_000);
+            autoCommissionVillageJails = b.comment(
+                    "Whether a village in a world whose jail provisioning prefers permanent jails gets one small",
+                    "Crime-built jail in a bounded commissioning pass, before anybody is arrested there (0.8.0",
+                    "review E3). Villages that existed when the policy was switched on are never filled in",
+                    "retroactively; an operator commissions those explicitly. buildHoldingCell = false",
+                    "forbids this too.")
+                    .define("autoCommissionVillageJails", true);
+            commissionSearchRadius = b.comment(
+                    "How far (blocks) from a village's centre the commissioning pass looks for clear, loaded,",
+                    "level ground for its jail.")
+                    .defineInRange("commissionSearchRadius", 40, 8, 96);
+            permanentCellsPerJail = b.comment(
+                    "How many independently reservable cells a Crime-built jail has: 1 or 2.")
+                    .defineInRange("permanentCellsPerJail", 2, 1, 2);
+            emergencyTemporaryFallback = b.comment(
+                    "Under PREFER_PERMANENT, whether an arrest with no free permanent cell may still build a",
+                    "temporary holding cell (subject to buildHoldingCell). PERMANENT_ONLY never builds one.")
+                    .define("emergencyTemporaryFallback", true);
             sentenceBaseTicks = b.comment("Fixed part of a sentence, in online ticks (1200 = one online minute).")
                     .defineInRange("sentenceBaseTicks", 1200, 0, 100_000_000);
             sentenceTicksPerHeat = b.comment("Added sentence length per point of Heat at the time of arrest.")
@@ -2366,9 +2596,12 @@ public final class McaCrimeConfig {
             townsteadEquipmentProvenance = b.comment(
                     "Ask where a villager's held item came from before treating it as their own, so a",
                     "Townstead display tool is not dropped as extra loot or counted as an armed villager.",
-                    "Answered by a hook into Townstead's own work-tool ticker. Where that hook is not",
-                    "installed -- no Townstead, or a release that moved it -- this reports as degraded and",
-                    "MCA: Crime falls back to its own equipment-only rule, which never deletes inventory.")
+                    "Townstead 0.8.0 and later mark their display props themselves, and a marked prop is",
+                    "never turned into loot, evidence or a seized item whatever this says -- that is a",
+                    "conservation rule, not an option. This switch governs the older work-tool record that",
+                    "Townstead releases before 0.8.0 need (a hook into their work-tool ticker); where that",
+                    "hook is not installed MCA: Crime falls back to its own equipment-only rule, which",
+                    "never deletes inventory.")
                     .define("equipmentProvenance", true);
             townsteadPublicReactions = b.comment(
                     "Let Townstead play its own villager reactions when a crime, an arrest or a release",
@@ -2425,6 +2658,22 @@ public final class McaCrimeConfig {
                     "Let MCA: Crime assign guard shifts through Townstead's own scheduler. Needs an activity",
                     "coordination surface that does not exist yet; off by default.")
                     .define("automaticShiftAssignment", false);
+            townsteadChronicleConsequences = b.comment(
+                    "Record public legal consequences no other bridge publishes in Townstead's Chronicles",
+                    "(0.8.0 or later): completed restitution, completed civic service, and a prisoner",
+                    "taken into custody care. When MCA: Reputation is installed but MCA: Crime is not",
+                    "delivering deeds to it, Townstead's own bridge publishes no player deeds at all, and",
+                    "this also fills that gap -- for deeds the settlement publicly knows about, never for",
+                    "a masked or unwitnessed one. Delivery is at most once: a crash can lose a story, never",
+                    "duplicate a legal effect, and nothing legal ever depends on a story being written.",
+                    "Off by default, because a written chronicle cannot be unwritten.")
+                    .define("chronicleConsequences", false);
+            townsteadPoliticalContext = b.comment(
+                    "Read the faction that holds a settlement, its form, its head and how many offices",
+                    "it fills from Townstead's political system (0.8.0 or later), for /crime debug",
+                    "townstead village. Display only: a Townstead office never grants an MCA: Crime",
+                    "permission by itself. Off by default.")
+                    .define("politicalContext", false);
             townsteadSnapshotCacheTicks = b.comment(
                     "How long a Townstead villager snapshot is reused before it is read again. Snapshots are",
                     "never persisted; this only bounds how stale one may be within a tick loop.")

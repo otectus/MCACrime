@@ -58,6 +58,9 @@ public final class VillagerInventoryProvider implements InventoryProvider {
         return container(subject)
                 .filter(c -> ref.index() < c.getContainerSize())
                 .map(c -> c.getItem(ref.index()))
+                // A Townstead display prop that found its way into an inventory is still a copy of an item
+                // the villager already owns: it reads as empty here, so a search can never seize it.
+                .filter(stack -> !dev.otectus.mcacrime.compat.TownsteadProps.isDisplayProp(stack))
                 .orElse(ItemStack.EMPTY);
     }
 
@@ -72,7 +75,8 @@ public final class VillagerInventoryProvider implements InventoryProvider {
         }
         Container inventory = held.get();
         ItemStack present = inventory.getItem(ref.index());
-        if (present.isEmpty() || present.getCount() < count) {
+        if (present.isEmpty() || present.getCount() < count
+                || dev.otectus.mcacrime.compat.TownsteadProps.isDisplayProp(present)) {
             return ItemStack.EMPTY;
         }
         ItemStack taken = inventory.removeItem(ref.index(), count);

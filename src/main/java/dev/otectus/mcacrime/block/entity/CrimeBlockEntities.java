@@ -33,6 +33,16 @@ public final class CrimeBlockEntities {
                     .build(null));
 
     /** The pillory's lower half: the device's tick and its crouch-transition counter (M4.5). */
+    public static final RegistryObject<BlockEntityType<GallowsBlockEntity>> GALLOWS =
+            BLOCK_ENTITIES.register("gallows", () -> BlockEntityType.Builder
+                    .of(GallowsBlockEntity::new, dev.otectus.mcacrime.block.CrimeBlocks.GALLOWS.get())
+                    .build(null));
+
+    public static final RegistryObject<BlockEntityType<CordSnareBlockEntity>> CORD_SNARE =
+            BLOCK_ENTITIES.register("cord_snare", () -> BlockEntityType.Builder
+                    .of(CordSnareBlockEntity::new, dev.otectus.mcacrime.block.CrimeBlocks.CORD_SNARE.get())
+                    .build(null));
+
     public static final RegistryObject<BlockEntityType<PilloryBlockEntity>> PILLORY =
             BLOCK_ENTITIES.register("pillory", () -> BlockEntityType.Builder
                     .of(PilloryBlockEntity::new, CrimeBlocks.PILLORY.get())

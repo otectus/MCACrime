@@ -41,6 +41,9 @@ public final class CellReleaseHandler {
         // Order matters: this moves the player clear of the cell before taking it down. Restoring the
         // floor and roof courses around somebody still standing inside would bury them in their own
         // release.
+        // A permanent cell first (0.8.0 review E4): its door opens and the prisoner is walked out; the building stays.
+        step(player, "permanent cell", () -> dev.otectus.mcacrime.facility.PermanentJails.releaseFor(server,
+                player.getUUID()));
         step(player, "holding cell", () -> HoldingCellService.releaseAndDismantle(server, player));
         // Custody carries its own restraints, tether, cell reservation and activity claims with it.
         step(player, "custody", () -> CustodyService.release(server, player.getUUID(), custodyReasonFor(reason)));

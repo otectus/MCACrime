@@ -79,6 +79,12 @@ public record CrimeIntegrationOperation(UUID operationId, ResourceLocation targe
                 payload, createdGameTime, attempts + 1, nextAttempt, Status.PENDING, error);
     }
 
+    /** A copy with a different payload, otherwise identical. */
+    public CrimeIntegrationOperation withPayload(CompoundTag replacement) {
+        return new CrimeIntegrationOperation(operationId, target, playerId, crimeRecordId, action,
+                replacement, createdGameTime, attempts, nextAttemptGameTime, status, lastError);
+    }
+
     /** A copy marked delivered. */
     public CrimeIntegrationOperation complete() {
         return new CrimeIntegrationOperation(operationId, target, playerId, crimeRecordId, action,

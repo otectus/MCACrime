@@ -45,7 +45,7 @@ public final class SentenceDisposition {
         return switch (reason) {
             case SENTENCE_SERVED, CAPTIVITY_CAP -> Effect.SERVE;
             case BAILED, PARDON -> Effect.SETTLE;
-            case ADMIN, INVALID_JAIL -> Effect.UNBIND;
+            case ADMIN, INVALID_JAIL, CELL_RECLAIMED -> Effect.UNBIND;
             case EXECUTED -> Effect.NONE;
         };
     }

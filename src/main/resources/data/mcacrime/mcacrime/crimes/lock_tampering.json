@@ -1,0 +1,14 @@
+{
+  "id": "mcacrime:lock_tampering",
+  "karmaDelta": -6,
+  "heatDelta": 10,
+  "witnessedMultiplier": 1.0,
+  "victimTag": "",
+  "awareness": {
+    "visualRadius": 10,
+    "soundRadius": 6,
+    "severity": 0.35,
+    "violent": false,
+    "memoryDays": 5
+  }
+}

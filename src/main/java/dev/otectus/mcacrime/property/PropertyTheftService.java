@@ -182,6 +182,15 @@ public final class PropertyTheftService {
             if (marked != receipt && data.putPropertyReceipt(marked)) {
                 remaining -= receipt.count();
                 restored++;
+                // Restitution in the open: the goods came back to where they were taken from. Keyed by the
+                // transfer id, so a lot can be told once; published only where nothing else publishes it.
+                java.util.Map<String, String> params = new java.util.LinkedHashMap<>();
+                params.put("count", Integer.toString(receipt.count()));
+                params.put("items", receipt.items());
+                dev.otectus.mcacrime.integration.TownsteadChronicles.enqueue(level.getServer(),
+                        dev.otectus.mcacrime.compat.TownsteadChronicleRouting.Family.RESTITUTION, receipt.actor(),
+                        receipt.ownerAtLoss(), dev.otectus.mcacrime.integration.TownsteadChronicles.KEY_RESTITUTION,
+                        1.0f, params, receipt.transferId(), receipt.incidentId());
                 // A returned lot is also the accepted output a restitution-delivery contract is
                 // measured in (reference §12.1). Credited by transfer id, so the same lot cannot be
                 // counted twice, and a no-op on every server with community service switched off.

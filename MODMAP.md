@@ -23,32 +23,33 @@ Machine-generated map of this mod. Read this first when picking the project up.
 ```
 dev.otectus.mcacrime                                 2 files
 dev.otectus.mcacrime.action                          26 files
-dev.otectus.mcacrime.action.handler                  21 files
+dev.otectus.mcacrime.action.handler                  24 files
 dev.otectus.mcacrime.activity                        4 files
 dev.otectus.mcacrime.ai                              16 files
 dev.otectus.mcacrime.ai.thief                        10 files
-dev.otectus.mcacrime.api                             6 files
+dev.otectus.mcacrime.api                             7 files
 dev.otectus.mcacrime.api.event                       32 files
 dev.otectus.mcacrime.api.jurisdiction                3 files
-dev.otectus.mcacrime.api.model                       20 files
+dev.otectus.mcacrime.api.model                       23 files
 dev.otectus.mcacrime.api.result                      1 file
 dev.otectus.mcacrime.audio                           2 files
-dev.otectus.mcacrime.block                           8 files
-dev.otectus.mcacrime.block.entity                    8 files
+dev.otectus.mcacrime.block                           10 files
+dev.otectus.mcacrime.block.entity                    10 files
 dev.otectus.mcacrime.block.prison                    11 files
 dev.otectus.mcacrime.bounty                          9 files
 dev.otectus.mcacrime.captivity                       10 files
 dev.otectus.mcacrime.civic                           10 files
 dev.otectus.mcacrime.client                          24 files
 dev.otectus.mcacrime.client.hud                      4 files
-dev.otectus.mcacrime.client.render                   4 files
+dev.otectus.mcacrime.client.render                   5 files
 dev.otectus.mcacrime.client.render.mask              4 files
-dev.otectus.mcacrime.client.render.restraint         3 files
-dev.otectus.mcacrime.client.screen                   17 files
+dev.otectus.mcacrime.client.render.restraint         4 files
+dev.otectus.mcacrime.client.screen                   18 files
 dev.otectus.mcacrime.client.screen.widget            3 files
-dev.otectus.mcacrime.command                         5 files
-dev.otectus.mcacrime.compat                          53 files
+dev.otectus.mcacrime.command                         12 files
+dev.otectus.mcacrime.compat                          66 files
 dev.otectus.mcacrime.compat.capitals                 2 files
+dev.otectus.mcacrime.compat.exposure                 1 file
 dev.otectus.mcacrime.compat.inventory                1 file
 dev.otectus.mcacrime.compat.locksreforged            1 file
 dev.otectus.mcacrime.compat.mana                     1 file
@@ -58,14 +59,14 @@ dev.otectus.mcacrime.compat.mcaquests                2 files
 dev.otectus.mcacrime.compat.numismatic               1 file
 dev.otectus.mcacrime.compat.reputation               1 file
 dev.otectus.mcacrime.compat.revive                   1 file
-dev.otectus.mcacrime.compat.townstead                3 files
+dev.otectus.mcacrime.compat.townstead                8 files
 dev.otectus.mcacrime.compat.townstead.client         1 file
 dev.otectus.mcacrime.config                          5 files
 dev.otectus.mcacrime.crime                           3 files
 dev.otectus.mcacrime.crime.type                      6 files
 dev.otectus.mcacrime.decree                          10 files
-dev.otectus.mcacrime.detect                          18 files
-dev.otectus.mcacrime.detention                       6 files
+dev.otectus.mcacrime.detect                          19 files
+dev.otectus.mcacrime.detention                       8 files
 dev.otectus.mcacrime.dialogue                        7 files
 dev.otectus.mcacrime.economy                         17 files
 dev.otectus.mcacrime.economy.account                 6 files
@@ -76,44 +77,48 @@ dev.otectus.mcacrime.enforcement                     41 files
 dev.otectus.mcacrime.engine                          3 files
 dev.otectus.mcacrime.entity                          5 files
 dev.otectus.mcacrime.event                           3 files
-dev.otectus.mcacrime.facility                        7 files
+dev.otectus.mcacrime.evidence                        5 files
+dev.otectus.mcacrime.facility                        13 files
 dev.otectus.mcacrime.frisk                           18 files
-dev.otectus.mcacrime.help                            3 files
+dev.otectus.mcacrime.guard                           7 files
+dev.otectus.mcacrime.help                            7 files
 dev.otectus.mcacrime.incident                        4 files
-dev.otectus.mcacrime.integration                     9 files
-dev.otectus.mcacrime.item                            12 files
+dev.otectus.mcacrime.integration                     10 files
+dev.otectus.mcacrime.item                            14 files
 dev.otectus.mcacrime.item.contraband                 4 files
 dev.otectus.mcacrime.item.creative                   4 files
 dev.otectus.mcacrime.item.lock                       6 files
 dev.otectus.mcacrime.item.restraint                  1 file
 dev.otectus.mcacrime.item.tool                       1 file
 dev.otectus.mcacrime.item.weapon                     7 files
-dev.otectus.mcacrime.jail                            18 files
+dev.otectus.mcacrime.jail                            19 files
 dev.otectus.mcacrime.job                             27 files
-dev.otectus.mcacrime.justice                         5 files
+dev.otectus.mcacrime.justice                         6 files
 dev.otectus.mcacrime.ledger                          15 files
 dev.otectus.mcacrime.lockpick                        6 files
-dev.otectus.mcacrime.locks                           14 files
+dev.otectus.mcacrime.locks                           16 files
 dev.otectus.mcacrime.loot                            3 files
 dev.otectus.mcacrime.mask                            9 files
 dev.otectus.mcacrime.memory                          18 files
 dev.otectus.mcacrime.menu                            10 files
 dev.otectus.mcacrime.mixin                           13 files
 dev.otectus.mcacrime.mixin.client                    1 file
+dev.otectus.mcacrime.mixin.locks                     2 files
 dev.otectus.mcacrime.mixin.mca                       4 files
 dev.otectus.mcacrime.mixin.townstead                 5 files
 dev.otectus.mcacrime.mixin.townstead.client          1 file
 dev.otectus.mcacrime.mug                             1 file
 dev.otectus.mcacrime.mug.npc                         13 files
-dev.otectus.mcacrime.network                         50 files
+dev.otectus.mcacrime.network                         52 files
 dev.otectus.mcacrime.news                            2 files
+dev.otectus.mcacrime.npccrime                        4 files
 dev.otectus.mcacrime.property                        15 files
 dev.otectus.mcacrime.ransom                          8 files
 dev.otectus.mcacrime.recipe                          8 files
 dev.otectus.mcacrime.recipe.lock                     9 files
 dev.otectus.mcacrime.relationship                    6 files
 dev.otectus.mcacrime.report                          6 files
-dev.otectus.mcacrime.restraint                       42 files
+dev.otectus.mcacrime.restraint                       43 files
 dev.otectus.mcacrime.stat                            2 files
 dev.otectus.mcacrime.state                           5 files
 dev.otectus.mcacrime.state.world                     13 files
@@ -121,15 +126,17 @@ dev.otectus.mcacrime.tether                          11 files
 dev.otectus.mcacrime.util                            3 files
 ```
 
-## Registered content (77 entries)
+## Registered content (90 entries)
 
-### Blocks (14)
+### Blocks (16)
 
 | id | field | type | declared in |
 |---|---|---|---|
 | `bunk` | `BUNK` | `Block` | src/main/java/dev/otectus/mcacrime/block/CrimeBlocks.java |
 | `cell_door` | `CELL_DOOR` | `Block` | src/main/java/dev/otectus/mcacrime/block/CrimeBlocks.java |
 | `chiseled_reinforced_stone` | `CHISELED_REINFORCED_STONE` | `Block` | src/main/java/dev/otectus/mcacrime/block/CrimeBlocks.java |
+| `cord_snare` | `CORD_SNARE` | `Block` | src/main/java/dev/otectus/mcacrime/block/CrimeBlocks.java |
+| `gallows` | `GALLOWS` | `Block` | src/main/java/dev/otectus/mcacrime/block/CrimeBlocks.java |
 | `guillotine` | `GUILLOTINE` | `Block` | src/main/java/dev/otectus/mcacrime/block/CrimeBlocks.java |
 | `mask_station` | `MASK_STATION` | `Block` | src/main/java/dev/otectus/mcacrime/block/CrimeBlocks.java |
 | `pillory` | `PILLORY` | `Block` | src/main/java/dev/otectus/mcacrime/block/CrimeBlocks.java |
@@ -142,7 +149,7 @@ dev.otectus.mcacrime.util                            3 files
 | `reinforced_stone_stairs` | `REINFORCED_STONE_STAIRS` | `Block` | src/main/java/dev/otectus/mcacrime/block/CrimeBlocks.java |
 | `safe` | `SAFE` | `Block` | src/main/java/dev/otectus/mcacrime/block/CrimeBlocks.java |
 
-### Items (30)
+### Items (34)
 
 | id | field | type | declared in |
 |---|---|---|---|
@@ -150,10 +157,14 @@ dev.otectus.mcacrime.util                            3 files
 | `bunk` | `BUNK` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
 | `cell_door` | `CELL_DOOR` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
 | `chiseled_reinforced_stone` | `CHISELED_REINFORCED_STONE` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
+| `cord_snare` | `CORD_SNARE` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
 | `creative_bind_breaker` | `CREATIVE_BIND_BREAKER` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
 | `creative_key` | `CREATIVE_KEY` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
 | `creative_restraint_cutter` | `CREATIVE_RESTRAINT_CUTTER` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
 | `duck_tape` | `DUCK_TAPE` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
+| `field_guide` | `FIELD_GUIDE` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
+| `gallows` | `GALLOWS` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
+| `guard_badge` | `GUARD_BADGE` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
 | `guillotine` | `GUILLOTINE` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
 | `handcuffs_key` | `HANDCUFFS_KEY` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
 | `key` | `KEY` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
@@ -177,12 +188,14 @@ dev.otectus.mcacrime.util                            3 files
 | `sand_bottle` | `SAND_BOTTLE` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
 | `shackles_key` | `SHACKLES_KEY` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
 
-### Block entities (5)
+### Block entities (7)
 
 | id | field | type | declared in |
 |---|---|---|---|
 | `bunk` | `BUNK` | `BlockEntityType<BunkBlockEntity>` | src/main/java/dev/otectus/mcacrime/block/entity/CrimeBlockEntities.java |
 | `cell_door` | `CELL_DOOR` | `BlockEntityType<LockableBlockEntity>` | src/main/java/dev/otectus/mcacrime/block/entity/CrimeBlockEntities.java |
+| `cord_snare` | `CORD_SNARE` | `BlockEntityType<CordSnareBlockEntity>` | src/main/java/dev/otectus/mcacrime/block/entity/CrimeBlockEntities.java |
+| `gallows` | `GALLOWS` | `BlockEntityType<GallowsBlockEntity>` | src/main/java/dev/otectus/mcacrime/block/entity/CrimeBlockEntities.java |
 | `guillotine` | `GUILLOTINE` | `BlockEntityType<GuillotineBlockEntity>` | src/main/java/dev/otectus/mcacrime/block/entity/CrimeBlockEntities.java |
 | `pillory` | `PILLORY` | `BlockEntityType<PilloryBlockEntity>` | src/main/java/dev/otectus/mcacrime/block/entity/CrimeBlockEntities.java |
 | `safe` | `SAFE` | `BlockEntityType<SafeBlockEntity>` | src/main/java/dev/otectus/mcacrime/block/entity/CrimeBlockEntities.java |
@@ -209,10 +222,15 @@ dev.otectus.mcacrime.util                            3 files
 | `crime` | `TAB` | `CreativeModeTab` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
 | `masks` | `MASKS_TAB` | `CreativeModeTab` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
 
-### Sounds (7)
+### Sounds (12)
 
 | id | field | type | declared in |
 |---|---|---|---|
+| `block.cord_snare.set` | `SNARE_SET` | `SoundEvent` | src/main/java/dev/otectus/mcacrime/audio/CrimeSoundEvents.java |
+| `block.cord_snare.spring` | `SNARE_SPRING` | `SoundEvent` | src/main/java/dev/otectus/mcacrime/audio/CrimeSoundEvents.java |
+| `block.gallows.arm` | `GALLOWS_ARM` | `SoundEvent` | src/main/java/dev/otectus/mcacrime/audio/CrimeSoundEvents.java |
+| `block.gallows.trap` | `GALLOWS_TRAP` | `SoundEvent` | src/main/java/dev/otectus/mcacrime/audio/CrimeSoundEvents.java |
+| `block.gallows.use` | `GALLOWS_USE` | `SoundEvent` | src/main/java/dev/otectus/mcacrime/audio/CrimeSoundEvents.java |
 | `block.guillotine.arm` | `GUILLOTINE_ARM` | `SoundEvent` | src/main/java/dev/otectus/mcacrime/audio/CrimeSoundEvents.java |
 | `block.guillotine.use` | `GUILLOTINE_USE` | `SoundEvent` | src/main/java/dev/otectus/mcacrime/audio/CrimeSoundEvents.java |
 | `block.pillory.use` | `PILLORY_USE` | `SoundEvent` | src/main/java/dev/otectus/mcacrime/audio/CrimeSoundEvents.java |
@@ -268,31 +286,23 @@ _No datagen providers detected — assets and data JSON are hand-written._
 
 | kind | count |
 |---|---|
-| blockstates | 14 |
-| block models | 57 |
-| item models | 66 |
-| block textures | 25 |
-| item textures | 69 |
-| recipes | 39 |
-| block loot tables | 14 |
+| blockstates | 16 |
+| block models | 64 |
+| item models | 70 |
+| block textures | 27 |
+| item textures | 72 |
+| recipes | 42 |
+| block loot tables | 16 |
 | block tags | 2 |
 | item tags | 15 |
 | biome modifiers | 0 |
-| lang files | en_us.json |
+| lang files | en_us.json, es_es.json, zh_cn.json |
 
 Also: `sounds.json` present.
 
 Run `check_mod.py` for a full consistency check (missing models, lang keys, textures).
 
 <!-- MODMAP:AUTO:END — everything below is hand-maintained and preserved -->
-
-
-
-
-
-
-
-
 
 ## Current focus
 
@@ -323,10 +333,12 @@ certain way, APIs deliberately avoided, balance rules, naming rules)._
 - **The hood is an empty vanilla bundle, recognised in `CrimeItems.familyFor`**, the one method every
   application route asks. A filled bundle is not a restraint.
 - **Inert config keys are documented, not removed** (`karma.rewardWeights`, `antifarm`,
-  `npccrime.maxActiveNpcCrimesPerVillage`/`minTimeBetweenNpcCrimes`, `detection.observations.hearingWitnessRadius`,
-  `integrations.dedupeRetentionTicks`, `criminalJobs.presentThiefAsMcaProfession`): their comments say
-  RESERVED/DEPRECATED so existing files keep parsing. Trade/gift/quest Karma and NPC-initiated crime are
-  out of product scope (docs/REMAINING_WORK_REVIEW_2026-09-07.md P3); do not wire them to make a key active.
+  `detection.observations.hearingWitnessRadius`, `integrations.dedupeRetentionTicks`,
+  `criminalJobs.presentThiefAsMcaProfession`): their comments say RESERVED/DEPRECATED so existing files keep
+  parsing. Trade/gift/quest Karma is out of product scope (docs/REMAINING_WORK_REVIEW_2026-09-07.md P3); do not
+  wire it to make a key active. NPC-initiated crime was in that list until the 0.8.0 review (R12) brought it into
+  scope: `npccrime.enableNpcCrime`, `maxActiveNpcCrimesPerVillage` and `minTimeBetweenNpcCrimes` now drive
+  `npccrime/NpcCrimeDirector`.
 - **`headTapeMufflesTextChat` muffles, never cancels** (`restraint/RestraintChatMuffle`): chat is a
   `ProtectedAction`, so a gagged player's line is still sent with its words replaced by "mmph". It keys
   off the resolved policy's `voiceGag`, and runs at HIGH so `ChatNameColor`'s band marker still prefixes it.
@@ -334,8 +346,9 @@ certain way, APIs deliberately avoided, balance rules, naming rules)._
   chase leash. `ConfigSweepTest.theShippedGuardDefaultsValidateClean` pins it.
 - **Rescue village standing (`villageRepRise`) is local only** and skipped while MCA: Reputation keeps
   standing, because its mirror overwrites this store after every commit.
-- **Network protocol is `"19"`**: the self status carries `jailPaused`, and the client sentence clock
-  holds while it is set. An escaped sentence never resyncs on the jail cadence (`JailService.resyncDue`).
+- **Network protocol is `"22"`** (0.8.0 review: scoped restraint snapshots in batches, generation-aware
+  removal, the device pose and rig in the view, the guide's live rules). Since `"19"` the self status carries
+  `jailPaused`, and the client sentence clock holds while it is set. An escaped sentence never resyncs on the jail cadence (`JailService.resyncDue`).
 
 ## Known issues
 
@@ -509,3 +522,25 @@ _Bugs you know about but have not fixed, with the symptom and any lead._
 - Runtime evidence harnesses: `tools/usability` (dedicated server; targeting, guillotine, keys, masks, and
   the `upgrade` suite that seeds a world on the previous jar and reopens it), `tools/gameplay`
   `MaskScenarioChecks` (client contact sheets, two-client observation). See `docs/0.8.0/VALIDATION.md`.
+
+## 0.8.0 review notes (hand-maintained)
+
+- Spec: `docs/0.8.0/MCA_Crime_0.8.0_Comprehensive_Review_and_Implementation.md`; validation record:
+  `docs/0.8.0/VALIDATION_2026-11-11.md`.
+- World schema 19 (`CrimeDataMigrations.SCHEMA_REVIEW_080`). Four new persisted stores are hosted by
+  `CrimeWorldData` and reached only through `store(Class)` so no exported signature names them:
+  `facility/PermanentJailStore` (permanent jails, slot occupancy, the provisioning policy), `guard/GuardStore`,
+  `npccrime/NpcCrimeStore` and `evidence/EvidenceStore`. Each is writable only while the world data is not
+  frozen; `v18to19` stamps an upgraded world with the legacy jail policy and auto-commissioning off.
+- New packages: `help/` (field guide), `locks/` (lock tampering law, Locks Reforged pick hook target),
+  `guard/`, `npccrime/`, `evidence/`, `compat/exposure/`, `mixin/locks/`.
+- Four mixin configs. `mcacrime.locks.mixins.json` is a `@Pseudo` marker plus `LocksPickMixinPlugin`, which
+  instruments Locks Reforged's lock-picking menu with ASM only after verifying one of two layouts (1.7.3
+  close-commit, 1.7.5/1.8.x `commitUnlock`). `build.gradle`'s `locksProbe` passes the pinned 1.7.3 jar to the
+  tests; `-PlocksProbeJars` adds more.
+- `LockTamperingService.decide(Act, Facts)` is the pure tampering table; `ForeignPickHook` reads Locks Reforged
+  only through public members and the vanilla types the inserted calls pass.
+- Exposure (`compat/ExposureBridge` -> `compat/exposure/ExposureCaptureAdapter`) is bound by its event's dotted
+  name and verified against 1.7.7. There is no Evidence-mod adapter (no build could be verified).
+- `McaBinding.VILLAGE_GEOMETRY_CAPABILITY` (village centre and buildings) is required on every probe jar;
+  permanent jails and the NPC crime director need it.

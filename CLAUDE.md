@@ -53,6 +53,13 @@ property   explicit property law (opt-in, townstead.propertyLaw): policies, pure
 client mixin/client  client-only; common code must never import these
 mixin      narrowly scoped vanilla-only mixins (equipment capture, thief worksite/brain, sand sensing)
 mixin/townstead  five plugin-gated Townstead mixins in a second, optional mixin config
+help       the field guide: chapters, blocks, text (0.8.0); `/crime guide`, the craftable Field Guide
+locks      lock tampering law (`LockTamperingService`, pure `decide` table) and the Locks Reforged pick hook target
+justice    lawful-execution provenance (`ExecutionScope`) beside the existing judgement code
+guard      the player guard service: commissions, boards, tasks, rewards, lawful authority (0.8.0)
+npccrime   serious NPC crime: hidden profiles, episodes, the director, escrow delivery (0.8.0, off by default)
+evidence   case attachments: server facts vs. claims, bounded store; `compat/exposure` is the verified
+           Exposure 1.7.7 capture adapter, the Evidence mod has none (unverified)
 network item audio command config util  plumbing
 ```
 
@@ -84,7 +91,12 @@ checked by `ApiJarClosureTest` and `verifyApiJar`).
 - Config is hand-written `ForgeConfigSpec`, **COMMON + CLIENT only, no SERVER spec**: common is
   server-authoritative, client is presentation only. `config/ConfigValidator` runs at setup and
   on every reload.
-- Three mixin configs, all listed in the jar manifest's `MixinConfigs` (`build.gradle`).
+- Four mixin configs, all listed in the jar manifest's `MixinConfigs` (`build.gradle`; `MixinConfigTest` fails if one is missing).
+  `mcacrime.locks.mixins.json` (0.8.0) is `required: false`: one `@Pseudo` marker on Locks Reforged's lock-picking
+  menu, and `mixin/locks/LocksPickMixinPlugin` verifies the menu's layout from raw bytes (1.7.3 close-commit,
+  1.7.5/1.8.x `commitUnlock`) and inserts three static calls into `locks/ForeignPickHook`; an unverified layout is
+  refused and reported by `/crime debug`. `LocksPickMixinTargetTest` replays it on the pinned jar and on any
+  `-PlocksProbeJars=<a.jar>,<b.jar>`. The Locks Reforged package is written dotted, never in slash form.
   `mcacrime.mca.mixins.json` is an optional descriptor-gated native justice/mail layer. MCA targets are dotted strings; its plugin instruments only verified native heart/blame/standing sites, the friend test that gates MCA's guard alert, and native mailbox persistence, with exception-safe invocation scopes. Probe every supported jar when changing it. This is the explicit exception to the older vanilla-only convention.
   `mcacrime.mixins.json` is required and targets **vanilla classes only**, narrowly scoped.
   `mcacrime.townstead.mixins.json` is `required: false` with `defaultRequire 0`, gated by

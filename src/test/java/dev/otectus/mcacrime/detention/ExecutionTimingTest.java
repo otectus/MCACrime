@@ -9,6 +9,8 @@ import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -88,6 +90,12 @@ class ExecutionTimingTest {
         assertEquals(1, ConfigValidator.validateExecutionTiming(true, 5, 5).size());
         assertTrue(ConfigValidator.validateExecutionTiming(true, 5, 5).get(0).contains("kept for 8 ticks"));
         assertTrue(ConfigValidator.validateExecutionTiming(false, 5, 5).isEmpty(), "silent while the feature is off");
+        // 0.8.0 review H2: the gallows' wind-up stretches the window as the blade does, and is reported once.
+        assertTrue(ConfigValidator.validateExecutionTiming(true, 1200, 5, 40).isEmpty());
+        List<String> gallows = ConfigValidator.validateExecutionTiming(true, 40, 5, 40);
+        assertEquals(1, gallows.size());
+        assertTrue(gallows.get(0).contains("gallowsWindupTicks") && gallows.get(0).contains("kept for 43 ticks"),
+                gallows.get(0));
     }
 
     @Test

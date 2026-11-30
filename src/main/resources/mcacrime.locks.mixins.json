@@ -1,0 +1,9 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "dev.otectus.mcacrime.mixin.locks",
+  "compatibilityLevel": "JAVA_17",
+  "plugin": "dev.otectus.mcacrime.mixin.locks.LocksPickMixinPlugin",
+  "mixins": ["LockPickingMarker"],
+  "injectors": {"defaultRequire": 0}
+}

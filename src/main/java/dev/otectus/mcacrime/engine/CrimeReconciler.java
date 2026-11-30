@@ -102,6 +102,12 @@ public final class CrimeReconciler {
         // Likewise the numbers a tooltip quotes, such as the key ring's capacity (0.8.0).
         CrimeNetwork.sendServerRules(player);
         CrimeNetwork.sendCaptiveStatus(player); // restore the captive screen/indicator on re-login
+        // Once per player, ever: the field guide exists (0.8.0 review B1). Nothing is given.
+        if (readGuideNotice()) {
+            dev.otectus.mcacrime.help.GuideHints.once(player, dev.otectus.mcacrime.help.GuideHints.GUIDE,
+                    net.minecraft.network.chat.Component.translatable("mcacrime.guide.discovery",
+                            dev.otectus.mcacrime.help.GuideChapter.FIRST_STEPS.link()));
+        }
         CrimeBandSync.syncOnLogin(player);
     }
 
@@ -164,5 +170,13 @@ public final class CrimeReconciler {
         }
         if (java.util.Objects.equals(stillOwed, lot.stackTag()) && owedCurrency == lot.currency()) return lot;
         return lot.remaining(stillOwed, owedCurrency);
+    }
+
+    private static boolean readGuideNotice() {
+        try {
+            return dev.otectus.mcacrime.McaCrimeConfig.COMMON.guideDiscoveryNotice.get();
+        } catch (IllegalStateException notLoaded) {
+            return true;
+        }
     }
 }

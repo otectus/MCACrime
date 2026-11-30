@@ -2,6 +2,7 @@ package dev.otectus.mcacrime.captivity;
 
 import dev.otectus.mcacrime.McaCrime;
 import dev.otectus.mcacrime.compat.TownsteadBridge;
+import dev.otectus.mcacrime.compat.TownsteadConsumable;
 import dev.otectus.mcacrime.compat.TownsteadCapability;
 import dev.otectus.mcacrime.compat.TownsteadNeedsView;
 import dev.otectus.mcacrime.facility.CustodyCarePolicy;
@@ -106,7 +107,7 @@ public final class CustodyCareService {
         }
 
         BlockPos hold = record.getHoldPos() == null ? prisoner.blockPosition() : record.getHoldPos();
-        List<Supply> supplies = suppliesNear(level, hold);
+        List<Supply> supplies = suppliesNear(level, hold, prisoner);
         List<CustodyCarePolicy.Supply> offered = new ArrayList<>(supplies.size());
         for (int i = 0; i < supplies.size(); i++) {
             Supply supply = supplies.get(i);
@@ -131,6 +132,13 @@ public final class CustodyCareService {
             case CUSTODY_RECOVERY -> {
                 if (record.enterRecovery(decision.reason(), now)) {
                     data.setDirty();
+                    // Custody taking care of somebody it holds is a public act of the facility, and the
+                    // one Chronicles story MCA: Crime tells about it. Keyed by the transition, so one
+                    // recovery is one entry however often it is re-evaluated.
+                    dev.otectus.mcacrime.integration.TownsteadChronicles.enqueue(level.getServer(),
+                            dev.otectus.mcacrime.compat.TownsteadChronicleRouting.Family.FACILITY_RECOVERY,
+                            captive, null, dev.otectus.mcacrime.integration.TownsteadChronicles.KEY_CUSTODY_CARE,
+                            1.0f, java.util.Map.of("reason", decision.reason()), captive + ":" + now, null);
                     // Once, at the transition. An operator has to be able to find out why a sentence
                     // stopped counting down, and a line per tick would bury it.
                     McaCrime.LOGGER.info("MCA: Crime suspended confinement for {}: {}. The sentence and "
@@ -182,7 +190,8 @@ public final class CustodyCareService {
      * eats what is in their cell, not what is in the village's granary, and evidence and restitution
      * chests are somewhere else entirely by construction.
      */
-    private static List<Supply> suppliesNear(ServerLevel level, BlockPos hold) {
+    private static List<Supply> suppliesNear(ServerLevel level, BlockPos hold, LivingEntity prisoner) {
+        boolean townsteadJudges = TownsteadBridge.has(TownsteadCapability.CONSUMABLE_SELECTION);
         List<Supply> supplies = new ArrayList<>();
         for (int dx = -SUPPLY_RADIUS; dx <= SUPPLY_RADIUS; dx++) {
             for (int dz = -SUPPLY_RADIUS; dz <= SUPPLY_RADIUS; dz++) {
@@ -200,8 +209,22 @@ public final class CustodyCareService {
                         if (stack.isEmpty()) {
                             continue;
                         }
-                        boolean food = stack.isEdible();
-                        boolean drink = isDrink(stack);
+                        boolean food;
+                        boolean drink;
+                        if (townsteadJudges) {
+                            // Townstead's own tables: datapack drinks a thirst mod adds, a root's diet
+                            // foods, consumer restrictions, and never a multi-serving item custody would
+                            // have to consume whole to give one serving.
+                            TownsteadConsumable judged = TownsteadBridge.consumable(prisoner, stack).orElse(null);
+                            if (judged == null || !judged.offerable()) {
+                                continue;
+                            }
+                            food = judged.food();
+                            drink = judged.drink();
+                        } else {
+                            food = stack.isEdible();
+                            drink = isDrink(stack);
+                        }
                         if (food || drink) {
                             final int taken = slot;
                             supplies.add(new Supply(pos.immutable(), food, drink,
@@ -219,12 +242,12 @@ public final class CustodyCareService {
     }
 
     /**
-     * Whether an item restores thirst.
+     * Whether an item restores thirst, when Townstead's own consumable tables cannot be asked.
      *
-     * <p>Vanilla drinks only. MCA: Crime has no way to ask Townstead's thirst bridge what a modded
-     * bottle is worth, and guessing from an item's name would be worse than under-reporting: a
-     * prisoner offered something that turns out not to help is still a prisoner who has not drunk, and
-     * the critical branch of the policy is what catches that.
+     * <p>Vanilla drinks only. Where {@code consumable_selection} binds (Townstead 0.8.0), the cell's
+     * contents are judged by Townstead's own consumable, diet and thirst tables instead, so a modded drink
+     * a thirst mod registers is offered too; without it, guessing from an item's name would be worse than
+     * under-reporting, and the critical branch of the policy is what catches a prisoner left unfed.
      */
     private static boolean isDrink(ItemStack stack) {
         return stack.is(Items.POTION) || stack.is(Items.MILK_BUCKET) || stack.is(Items.HONEY_BOTTLE);

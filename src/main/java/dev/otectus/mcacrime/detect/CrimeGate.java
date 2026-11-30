@@ -77,6 +77,13 @@ public final class CrimeGate {
         if (playerVictim && forceLawful(OutlawResolver.resolve((ServerPlayer) victim), lethal)) {
             return Optional.empty();
         }
+        // 7. A registered combat-exemption provider may claim this act for a scoped fight it runs (a
+        //    capture). Honoured only inside the scope the decision names; see CombatExemptions.covers.
+        if (CombatExemptions.exempts(level, player, victim,
+                lethal ? dev.otectus.mcacrime.api.model.CombatActKind.LETHAL
+                        : dev.otectus.mcacrime.api.model.CombatActKind.DAMAGE)) {
+            return Optional.empty();
+        }
         // Combat provenance and limited raid grace are evaluated after damage finality.
         // An AI attack target is never evidence that its opponent did not provoke it.
         return Optional.of(player);
@@ -110,6 +117,10 @@ public final class CrimeGate {
         // Never lethal: nothing on this path can kill, so the separate lethal-force grant is not
         // consulted and a Wanted victim, or an outlaw, is simply somebody this may be done to.
         if (playerVictim && forceLawful(OutlawResolver.resolve((ServerPlayer) victim), false)) {
+            return Optional.empty();
+        }
+        // A non-damaging act is exempt only when a provider's decision names that kind explicitly.
+        if (CombatExemptions.exempts(level, player, victim, dev.otectus.mcacrime.api.model.CombatActKind.NON_DAMAGE)) {
             return Optional.empty();
         }
         return Optional.of(player);

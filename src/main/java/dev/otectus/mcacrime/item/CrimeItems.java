@@ -155,6 +155,10 @@ public final class CrimeItems {
      * A throwable bottle of sand (0.7.2 §13.1). Sixteen to a stack: it is a thrown disruption tool,
      * not a drink and not an explosive, and a stack that size is a pocketful rather than an arsenal.
      */
+    /** The field guide (0.8.0 review B1). One per stack is enough; it stores nothing. */
+    public static final RegistryObject<Item> FIELD_GUIDE = ITEMS.register("field_guide",
+            () -> new FieldGuideItem(new Item.Properties().stacksTo(1)));
+
     public static final RegistryObject<Item> SAND_BOTTLE = ITEMS.register("sand_bottle",
             () -> new SandBottleItem(new Item.Properties().stacksTo(16)));
 
@@ -184,6 +188,21 @@ public final class CrimeItems {
                     DetentionDeviceItem.Device.GUILLOTINE));
 
     /** The prison bunk's block item (0.7.5 M4.7). */
+    public static final RegistryObject<Item> GALLOWS = ITEMS.register("gallows",
+            () -> new DetentionDeviceItem(CrimeBlocks.GALLOWS.get(), new Item.Properties(),
+                    DetentionDeviceItem.Device.GALLOWS));
+
+    public static final RegistryObject<Item> CORD_SNARE = ITEMS.register("cord_snare",
+            () -> new DetentionDeviceItem(CrimeBlocks.CORD_SNARE.get(), new Item.Properties().stacksTo(16),
+                    DetentionDeviceItem.Device.SNARE));
+
+    /**
+     * The guard badge (0.8.0 review G1): issued once on enrolment, presentation only. Nothing reads it to grant
+     * anything; copying one, or its NBT, makes nobody an officer.
+     */
+    public static final RegistryObject<Item> GUARD_BADGE = ITEMS.register("guard_badge",
+            () -> new dev.otectus.mcacrime.item.GuardBadgeItem(new Item.Properties().stacksTo(1)));
+
     public static final RegistryObject<Item> BUNK = ITEMS.register("bunk",
             () -> new BlockItem(CrimeBlocks.BUNK.get(), new Item.Properties()));
 
@@ -216,6 +235,7 @@ public final class CrimeItems {
                     .icon(() -> new ItemStack(RESTRAINT_CUFFS.get()))
                     .displayItems((params, output) -> {
                         // restraint_rope is deliberately absent: it is a legacy carrier, not content.
+                        output.accept(FIELD_GUIDE.get());
                         output.accept(RESTRAINT_CUFFS.get());
                         output.accept(RESTRAINT_LOCKED_CUFFS.get());
                         output.accept(DUCK_TAPE.get());
@@ -234,6 +254,9 @@ public final class CrimeItems {
                         output.accept(SAFE.get());
                         output.accept(PILLORY.get());
                         output.accept(GUILLOTINE.get());
+                        output.accept(GALLOWS.get());
+                        output.accept(CORD_SNARE.get());
+                        output.accept(GUARD_BADGE.get());
                         output.accept(BUNK.get());
                         output.accept(REINFORCED_STONE.get());
                         output.accept(REINFORCED_SMOOTH_STONE.get());

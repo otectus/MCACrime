@@ -2,8 +2,6 @@ package dev.otectus.mcacrime.restraint;
 
 import dev.otectus.mcacrime.McaCrime;
 import dev.otectus.mcacrime.captivity.CustodyService;
-import dev.otectus.mcacrime.compat.TownsteadBridge;
-import dev.otectus.mcacrime.compat.TownsteadLifeStageView;
 import dev.otectus.mcacrime.job.CriminalJob;
 import dev.otectus.mcacrime.job.WorldCriminalJobService;
 import dev.otectus.mcacrime.network.CrimeNetwork;
@@ -56,6 +54,13 @@ public final class RestraintServerEvents {
             return;
         }
         RestraintService.serverTick(server);
+        // Rig republication: Townstead stage changes first, a bounded low-frequency slice after (0.8.0 A3).
+        RestraintSyncService.tickRigs(server);
+        // Villagers walking onto a device's standing spot (0.8.0 review C2).
+        dev.otectus.mcacrime.detention.DeviceLoading.tick(server);
+        // Serious NPC crime and the return of goods stolen from villagers (0.8.0 review F).
+        dev.otectus.mcacrime.npccrime.NpcCrimeDirector.tick(server);
+        dev.otectus.mcacrime.npccrime.NpcEscrowDelivery.tick(server);
         // Lockpick sessions drain on the server clock rather than on a client's frame rate, which is
         // the whole reinterpretation of §3.5: a slow machine must not make a lock easier.
         dev.otectus.mcacrime.lockpick.LockpickService.serverTick(server);
@@ -118,51 +123,65 @@ public final class RestraintServerEvents {
         if (server == null || target == null) {
             return;
         }
+        if (target instanceof LivingEntity) {
+            // The real visibility set the scoped snapshot is drawn from (0.8.0 review A3).
+            RestraintViewers.startTracking(viewer.getUUID(), target.getUUID());
+        }
         CrimeWorldData data = CrimeWorldData.get(server);
         PhysicalRestraintState state = data.physicalRestraint(target.getUUID());
         if (state != null && !state.vacant()) {
+            // The rig rides inside the view, so the gear and the body it sits on arrive together.
             RestraintSyncService.sendOnTrackingStart(viewer, target, data);
-            // The rig rides with the gear. It is only ever consulted to draw a restraint, so the one
-            // moment it becomes interesting is the moment one appears.
-            CrimeNetwork.sendRestraintRig(viewer, target.getUUID(), rigHumanoid(target), rigId(target));
         }
         sendCriminalJob(viewer, server, target.getUUID());
     }
 
     /**
-     * Whether this subject's settlement rig has arms a restraint can sit on.
+     * A client stopped tracking somebody: forget them there, and out of the snapshot scope (0.8.0 A3).
      *
-     * <p>Resolved here, on the server, because this is the only side where it can be: the Townstead
-     * bridge binds at {@code ServerStartedEvent}, so a multiplayer client asking the same question
-     * gets "humanoid" for everybody. Unknown answers "humanoid" for the same reason the client
-     * fallback does — a wrong yes is a cosmetic oddity on an unusual body, a wrong no replaces the
-     * cuffs with a band for every ordinary villager on the server.
+     * <p>Without this a viewer who walked away kept drawing a prisoner's gear from memory, and a release
+     * that happened while nobody tracked them never reached that client.
      */
-    private static boolean rigHumanoid(Entity subject) {
-        if (!(subject instanceof LivingEntity living)) {
-            return true;
+    @SubscribeEvent
+    public static void onStopTracking(PlayerEvent.StopTracking event) {
+        if (!(event.getEntity() instanceof ServerPlayer viewer) || event.getTarget() == null) {
+            return;
         }
-        try {
-            return TownsteadBridge.lifeStage(living).asOptional()
-                    .map(TownsteadLifeStageView::humanoidRig)
-                    .orElse(true);
-        } catch (Throwable ignored) {
-            return true;
+        RestraintViewers.stopTracking(viewer.getUUID(), event.getTarget().getUUID());
+        MinecraftServer server = viewer.getServer();
+        if (server != null) {
+            RestraintSyncService.sendOnTrackingStop(viewer, event.getTarget(), CrimeWorldData.get(server));
         }
     }
 
-    /** The rig id itself, for the client's own diagnostics. Empty when the stage overrode nothing. */
-    private static String rigId(Entity subject) {
-        if (!(subject instanceof LivingEntity living)) {
-            return "";
+    /** A dimension change is a moment the client's picture is wholly wrong: send its new scope. */
+    @SubscribeEvent
+    public static void onChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player && player.getServer() != null) {
+            RestraintSyncService.sendFullState(player, CrimeWorldData.get(player.getServer()));
         }
-        try {
-            return TownsteadBridge.lifeStage(living).asOptional()
-                    .map(TownsteadLifeStageView::rig)
-                    .orElse("");
-        } catch (Throwable ignored) {
-            return "";
+    }
+
+    /** The viewer left; what it tracked no longer matters. A villager kidnapper never holds a player who is away. */
+    @SubscribeEvent
+    public static void onLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        RestraintViewers.forget(event.getEntity().getUUID());
+        if (event.getEntity() instanceof ServerPlayer player) {
+            dev.otectus.mcacrime.npccrime.NpcCrimeDirector.onLogout(player);
         }
+    }
+
+    /** Server stop: tracking sets and published rigs belong to one world session. */
+    @SubscribeEvent
+    public static void onServerStopped(net.minecraftforge.event.server.ServerStoppedEvent event) {
+        RestraintViewers.clear();
+        RestraintSyncService.clearRuntime();
+        dev.otectus.mcacrime.detention.DeviceLoading.clear();
+        dev.otectus.mcacrime.justice.ExecutionScope.clear();
+        dev.otectus.mcacrime.locks.LockTamperingService.clear();
+        dev.otectus.mcacrime.locks.ForeignPickHook.clear();
+        dev.otectus.mcacrime.npccrime.NpcCrimeDirector.reset();
+        dev.otectus.mcacrime.detention.DeviceActions.clear();
     }
 
     /**

@@ -57,6 +57,8 @@ public final class LocksReforgedCompat implements IllicitGoodsProvider {
     private static volatile java.lang.reflect.Method intersecting;
     private static volatile boolean intersectingResolved;
     private static volatile boolean ownershipProbeReported;
+    /** What the last failed probe said, for the UNAVAILABLE reason. */
+    private static volatile String probeFailure;
 
     /**
      * Whether Locks Reforged already owns a lock covering {@code pos} (§3.16, spec §10.4).
@@ -66,30 +68,41 @@ public final class LocksReforgedCompat implements IllicitGoodsProvider {
      * lockables cover this block". Asking it is what lets {@code locks.foreignLockPolicy = REFUSE}
      * decline to be a second, contradictory access check on one chest.
      *
-     * <p>A probe that cannot resolve reports <b>once</b> and then answers false. False is the honest
-     * answer to "I could not determine this": refusing every padlock in the world because a lookup
-     * changed shape would be a worse failure than allowing one, and the report is what keeps the
-     * degradation visible instead of silent.
+     * <p>Three answers since the 0.8.0 review (R11): {@code OWNED}, {@code NOT_OWNED}, or
+     * {@code UNAVAILABLE:<reason>} when the lookup could not be reached or failed. "I could not determine
+     * this" is no longer folded into "not owned": the caller decides what an unknown answer means, and under
+     * REFUSE it refuses a new native attachment rather than risk two locks on one block. A probe failure is
+     * still reported once.
      *
-     * @param level a {@code Level}; anything else answers false
+     * @param level a {@code Level}; anything else answers UNAVAILABLE
      * @param pos   a {@code BlockPos}
      */
-    public static boolean ownsLock(Object level, Object pos) {
+    public static String ownership(Object level, Object pos) {
         if (!(level instanceof net.minecraft.world.level.Level world)
                 || !(pos instanceof net.minecraft.core.BlockPos blockPos)) {
-            return false;
+            return "UNAVAILABLE:not a level and a block position";
         }
         java.lang.reflect.Method method = resolveIntersecting();
         if (method == null) {
-            return false;
+            return "UNAVAILABLE:" + (probeFailure == null ? "lookup not found" : probeFailure);
         }
         try {
             Object result = method.invoke(null, world, blockPos);
-            return result instanceof java.util.stream.Stream<?> stream && stream.findAny().isPresent();
+            if (result instanceof java.util.stream.Stream<?> stream) {
+                return stream.findAny().isPresent() ? "OWNED" : "NOT_OWNED";
+            }
+            String shape = result == null ? "null" : result.getClass().getName();
+            reportProbeFailure("unexpected lookup result " + shape);
+            return "UNAVAILABLE:unexpected lookup result " + shape;
         } catch (Throwable t) {
             reportProbeFailure(t.toString());
-            return false;
+            return "UNAVAILABLE:" + t;
         }
+    }
+
+    /** The pre-review boolean: true only for a positive answer. */
+    public static boolean ownsLock(Object level, Object pos) {
+        return "OWNED".equals(ownership(level, pos));
     }
 
     private static java.lang.reflect.Method resolveIntersecting() {
@@ -114,13 +127,15 @@ public final class LocksReforgedCompat implements IllicitGoodsProvider {
     }
 
     private static void reportProbeFailure(String detail) {
+        probeFailure = detail;
         if (ownershipProbeReported) {
             return;
         }
         ownershipProbeReported = true;
         dev.otectus.mcacrime.McaCrime.LOGGER.warn("MCA: Crime - Locks Reforged is installed but its lock "
                 + "lookup could not be reached, so locks.foreignLockPolicy cannot tell which blocks it "
-                + "already owns. MCA: Crime locks will be allowed on every supported block. ({})", detail);
+                + "already owns. Under REFUSE, new MCA: Crime locks are refused until it can (existing locks "
+                + "keep working); IGNORE allows them. ({})", detail);
     }
 
     /** Test hook: forgets the resolved probe. */
@@ -128,6 +143,7 @@ public final class LocksReforgedCompat implements IllicitGoodsProvider {
         intersecting = null;
         intersectingResolved = false;
         ownershipProbeReported = false;
+        probeFailure = null;
     }
 
     /**

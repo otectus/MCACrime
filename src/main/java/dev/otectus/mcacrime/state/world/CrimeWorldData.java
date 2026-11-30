@@ -296,6 +296,25 @@ public final class CrimeWorldData extends SavedData {
      * a fact about a case's history and cannot be re-derived from anything else in the store.
      */
     private final Map<UUID, ServiceContract> serviceContracts = new LinkedHashMap<>();
+    /**
+     * The 0.8.0 review's persisted subsystems (schema 19), each a self-contained, bounded store hosted here: it
+     * is written only while this store may be written, and marks it dirty itself.
+     */
+    private final dev.otectus.mcacrime.facility.PermanentJailStore permanentJailStore =
+            new dev.otectus.mcacrime.facility.PermanentJailStore(() -> !frozen(), this::setDirty);
+
+    private final dev.otectus.mcacrime.guard.GuardStore guardStore =
+            new dev.otectus.mcacrime.guard.GuardStore(() -> !frozen(), this::setDirty);
+
+    private final dev.otectus.mcacrime.npccrime.NpcCrimeStore npcCrimeStore =
+            new dev.otectus.mcacrime.npccrime.NpcCrimeStore(() -> !frozen(), this::setDirty);
+    /** Case attachments (0.8.0 review I1). */
+    private final dev.otectus.mcacrime.evidence.EvidenceStore evidenceStore =
+            new dev.otectus.mcacrime.evidence.EvidenceStore(() -> !frozen(), this::setDirty);
+
+    /** How old a world may be when MCA: Crime first sees it and still count as new: one in-game day. */
+    public static final long NEW_WORLD_TICKS = 24_000L;
+
     /** Royal decrees by id (0.7.8, schema 17). Never a crime record: see {@code decree/Decree}. */
     private final Map<UUID, dev.otectus.mcacrime.decree.Decree> decrees = new LinkedHashMap<>();
     // --- 0.7.5 (schema 15): the physical-restraint half of the model (§1.5) -----------------------
@@ -382,7 +401,39 @@ public final class CrimeWorldData extends SavedData {
                 .computeIfAbsent(CrimeWorldData::load, CrimeWorldData::new, DATA_NAME);
         data.reconcilePhysicalState(overworld.getGameTime());
         data.reconcileStolenGoodsCustody(server);
+        if (!data.permanentJailStore.initialised()) {
+            // Once per world: a world MCA: Crime first meets when it is already old keeps the legacy jail
+            // behaviour; a new one prefers permanent village jails (0.8.0 review E2).
+            data.permanentJailStore.initialiseFor(overworld.getGameTime(), NEW_WORLD_TICKS);
+        }
         return data;
+    }
+
+
+    /** Every observation, read-only and in insertion order: for bounded scans that stop early. */
+    public Collection<CrimeObservation> observationsView() {
+        return java.util.Collections.unmodifiableCollection(observations.values());
+    }
+
+    /**
+     * One of the 0.8.0 review's stores, by type: {@code PermanentJailStore} (permanent jails, slot occupancy, jail
+     * provisioning policy), {@code GuardStore} (guard commissions, tasks, rewards), {@code NpcCrimeStore} (serious
+     * NPC crime) and {@code EvidenceStore} (case attachments). Keyed by class rather than one accessor each so that
+     * no exported signature of this class names a type outside the sibling API jar's read model.
+     *
+     * @throws IllegalArgumentException for a type this store does not host
+     */
+    public <T> T store(Class<T> type) {
+        for (Object store : reviewStores()) {
+            if (type.isInstance(store)) {
+                return type.cast(store);
+            }
+        }
+        throw new IllegalArgumentException("CrimeWorldData hosts no store of type " + type.getName());
+    }
+
+    private List<Object> reviewStores() {
+        return List.of(permanentJailStore, guardStore, npcCrimeStore, evidenceStore);
     }
 
     private void reconcileStolenGoodsCustody(MinecraftServer server) {
@@ -594,6 +645,24 @@ public final class CrimeWorldData extends SavedData {
             if (record != null) {
                 out.add(record);
             }
+        }
+        return out;
+    }
+
+    /**
+     * Records matching {@code filter}, newest first, at most {@code limit} (0.8.0 review I1: resolving a case by id
+     * prefix among the cases a player may see). A bounded scan; never a copy of the whole ledger.
+     */
+    public List<CrimeRecord> recordsMatching(java.util.function.Predicate<CrimeRecord> filter, int limit) {
+        List<CrimeRecord> matching = new ArrayList<>();
+        for (CrimeRecord record : ledger.values()) {
+            if (filter.test(record)) {
+                matching.add(record);
+            }
+        }
+        List<CrimeRecord> out = new ArrayList<>();
+        for (int i = matching.size() - 1; i >= 0 && out.size() < Math.max(0, limit); i--) {
+            out.add(matching.get(i));
         }
         return out;
     }
@@ -1702,6 +1771,11 @@ public final class CrimeWorldData extends SavedData {
     }
 
     /** Everything still owed to {@code owner}, oldest first. Never null. */
+    /** Every escrow lot, read-only, for bounded passes that stop early (0.8.0 review F4). */
+    public Collection<PropertyLot> propertyLotsView() {
+        return java.util.Collections.unmodifiableCollection(propertyEscrow.values());
+    }
+
     public List<PropertyLot> propertyEscrowFor(UUID owner) {
         List<PropertyLot> out = new ArrayList<>();
         if (owner == null) {
@@ -2758,6 +2832,11 @@ public final class CrimeWorldData extends SavedData {
         ListTag decreeList = new ListTag();
         decrees.values().forEach(decree -> decreeList.add(decree.save()));
         tag.put("decrees", decreeList);
+        // 0.8.0 review (schema 19). Absent in every older world; the 18->19 step writes the legacy policy.
+        permanentJailStore.save(tag);
+        guardStore.save(tag);
+        npcCrimeStore.save(tag);
+        evidenceStore.save(tag);
 
         // 0.7.5 (schema 15) physical state. Each list is skipped when a newer jar's unrecognised shape
         // for it was stashed into `reserved` on load -- that copy is re-emitted verbatim below instead,
@@ -2798,7 +2877,33 @@ public final class CrimeWorldData extends SavedData {
         for (String key : reserved.getAllKeys()) {
             tag.put(key, reserved.get(key).copy());
         }
+        // Everything above is now what goes to disk. Anything an at-most-once delivery claimed before
+        // this point is therefore durable once this save completes (integration/TownsteadChronicles).
+        saveEpoch++;
         return tag;
+    }
+
+    /** How many times this data has been serialised in this session. Never persisted. */
+    private transient long saveEpoch;
+
+    /**
+     * Incremented each time this data is written. A claim recorded at epoch {@code n} is on disk once the
+     * epoch has moved past {@code n}, which is how a delivery that must happen at most once knows it may
+     * now act without risking a replay after a crash.
+     */
+    public long saveEpoch() {
+        return saveEpoch;
+    }
+
+    /** Pending operations bound for one target, in no particular order. A short scan over a bounded map. */
+    public List<CrimeIntegrationOperation> pendingOperations(net.minecraft.resources.ResourceLocation target) {
+        List<CrimeIntegrationOperation> out = new ArrayList<>();
+        for (CrimeIntegrationOperation operation : outbox.values()) {
+            if (operation.status() == CrimeIntegrationOperation.Status.PENDING && operation.target().equals(target)) {
+                out.add(operation);
+            }
+        }
+        return out;
     }
 
     public static CrimeWorldData load(CompoundTag raw) {
@@ -3241,6 +3346,10 @@ public final class CrimeWorldData extends SavedData {
             }
         }
         warnOverflow("decree", data.decrees.size(), MAX_DECREES);
+        data.permanentJailStore.load(tag, data::quarantine);
+        data.guardStore.load(tag, data::quarantine);
+        data.npcCrimeStore.load(tag, data::quarantine);
+        data.evidenceStore.load(tag, data::quarantine);
 
         // 0.7.5 (schema 15). Absent reads as empty in every world written before this release.
         readPhysicalTable(data, tag, "physicalRestraints", PhysicalRestraintState::load,

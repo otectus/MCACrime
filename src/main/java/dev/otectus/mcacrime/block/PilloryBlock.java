@@ -203,27 +203,92 @@ public class PilloryBlock extends BaseEntityBlock implements EntityBlock {
         return dx * dx + dz * dz <= STAND_TOLERANCE * STAND_TOLERANCE;
     }
 
-    /** The restrainable subject standing in this device right now, or null. */
+    /**
+     * The one restrainable subject genuinely standing in this device right now, or null (0.8.0 review R06):
+     * on the spot's floor (a slab allowed, a roof not), with nothing solid between them and the spot, and
+     * only when exactly one qualifies. Two candidates is ambiguous and answers null rather than the nearer.
+     * Players work the boards through {@link dev.otectus.mcacrime.detention.DeviceLoading}, which prefers the
+     * subject they are leading; this is the actorless path.
+     */
     @Nullable
     public static LivingEntity subjectAt(Level level, BlockState state, BlockPos anyHalf) {
         BlockPos device = devicePos(state, anyHalf);
         Vec3 standing = standingPosition(state.getValue(FACING), device);
         var box = new net.minecraft.world.phys.AABB(standing.x - 1.0D, standing.y - 1.0D, standing.z - 1.0D,
                 standing.x + 1.0D, standing.y + 2.0D, standing.z + 1.0D);
-        LivingEntity best = null;
-        double bestDistance = Double.MAX_VALUE;
+        LivingEntity found = null;
         for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class, box,
                 RestraintService::restrainable)) {
-            if (!atStandingSpot(standing, candidate.position())) {
+            if (!candidate.isAlive() || candidate.isSpectator()
+                    || !dev.otectus.mcacrime.detention.DeviceLoading.atSpot(level, standing, candidate, STAND_TOLERANCE)) {
                 continue;
             }
-            double distance = candidate.position().distanceToSqr(standing);
-            if (distance < bestDistance) {
-                bestDistance = distance;
-                best = candidate;
+            if (found != null) {
+                return null; // ambiguous: never pick one of two
             }
+            found = candidate;
         }
-        return best;
+        return found;
+    }
+
+    /** This device as the load operation sees it (0.8.0 review C2). */
+    public dev.otectus.mcacrime.detention.DeviceLoading.Device loadTarget(Level level, BlockPos device) {
+        return new LoadTarget(this, device.immutable(), level);
+    }
+
+    /** The pillory (or guillotine-capped pillory) behind {@link dev.otectus.mcacrime.detention.DeviceLoading}. */
+    private static final class LoadTarget implements dev.otectus.mcacrime.detention.DeviceLoading.Device {
+        private final PilloryBlock block;
+        private final BlockPos pos;
+        private final Direction facing;
+        private final DetentionKind kind;
+
+        LoadTarget(PilloryBlock block, BlockPos pos, Level level) {
+            this.block = block;
+            this.pos = pos;
+            BlockState state = level.getBlockState(pos);
+            this.facing = state.is(block) ? state.getValue(FACING) : Direction.NORTH;
+            this.kind = kindAbove(level, pos);
+        }
+
+        @Override
+        public BlockPos pos() {
+            return pos;
+        }
+
+        @Override
+        public Vec3 standing() {
+            return standingPosition(facing, pos);
+        }
+
+        @Override
+        public long generation(Level level) {
+            return level.getBlockEntity(pos) instanceof PilloryBlockEntity entity ? entity.generation() : -1L;
+        }
+
+        @Override
+        public boolean ready(Level level) {
+            if (!level.isLoaded(pos)) {
+                return false;
+            }
+            BlockState state = level.getBlockState(pos);
+            if (!state.is(block) || state.getValue(HALF) != DoubleBlockHalf.LOWER || state.getValue(CLOSED)
+                    || state.getValue(FACING) != facing) {
+                return false;
+            }
+            CrimeWorldData data = data(level);
+            return data != null && !DetentionService.occupied(data, level.dimension().location(), pos);
+        }
+
+        @Override
+        public boolean close(Level level, LivingEntity subject, @Nullable net.minecraft.server.level.ServerPlayer actor) {
+            return ready(level) && block.closeOn(level, pos, level.getBlockState(pos), subject, actor);
+        }
+
+        @Override
+        public String nameKey() {
+            return kind == DetentionKind.GUILLOTINE ? "block.mcacrime.guillotine" : "block.mcacrime.pillory";
+        }
     }
 
     // --- interaction ------------------------------------------------------------------------------------
@@ -295,6 +360,18 @@ public class PilloryBlock extends BaseEntityBlock implements EntityBlock {
             }
             return true;
         }
+        if (actor instanceof net.minecraft.server.level.ServerPlayer player
+                && level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+            // A player works the boards through the one load operation (0.8.0 review C2): the subject they
+            // lead first, a choice among several, confirmation before a capture, and never a bystander.
+            var loaded = dev.otectus.mcacrime.detention.DeviceLoading.request(serverLevel,
+                    loadTarget(level, device), player, null);
+            return loaded == dev.otectus.mcacrime.detention.DeviceLoading.Refusal.NONE
+                    || loaded == dev.otectus.mcacrime.detention.DeviceLoading.Refusal.WALKING
+                    || loaded == dev.otectus.mcacrime.detention.DeviceLoading.Refusal.CHOOSE
+                    || loaded == dev.otectus.mcacrime.detention.DeviceLoading.Refusal.CONFIRM_SELF
+                    || loaded == dev.otectus.mcacrime.detention.DeviceLoading.Refusal.CONFIRM_CAPTURE;
+        }
         LivingEntity subject = subjectAt(level, state, device);
         if (subject == null) {
             // Nobody to hold; the boards stay as they are rather than clacking at air. Said rather than
@@ -305,6 +382,21 @@ public class PilloryBlock extends BaseEntityBlock implements EntityBlock {
             }
             return false;
         }
+        return closeOn(level, device, state, subject, actor);
+    }
+
+    /**
+     * Closes the boards on exactly {@code subject}: claims the occupancy once, applies the legal transition
+     * once, and says who was secured. Shared by the actorless path and the load operation.
+     */
+    public boolean closeOn(Level level, BlockPos device, BlockState state, LivingEntity subject, @Nullable Player actor) {
+        CrimeWorldData data = data(level);
+        if (data == null) {
+            return false;
+        }
+        var dimension = level.dimension().location();
+        PilloryBlockEntity entity = level.getBlockEntity(device) instanceof PilloryBlockEntity pillory ? pillory : null;
+        long now = level.getGameTime();
         DetentionKind kind = kindAbove(level, device);
         DetentionService.Refusal refusal = DetentionService.claim(data, subject, kind, dimension,
                 device, kind.id(), actor == null ? null : actor.getUUID(),

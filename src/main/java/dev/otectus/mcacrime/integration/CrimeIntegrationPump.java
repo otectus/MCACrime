@@ -84,7 +84,7 @@ public final class CrimeIntegrationPump {
         // Townstead binds beside the Reputation handshake and for the same reason: it is a read-only
         // question about an installed companion, it needs a server to be meaningful, and an operator
         // reading the log wants both answers in one place. Binding is idempotent and never throws.
-        TownsteadBridge.bind();
+        TownsteadBridge.bind(event.getServer());
         // MCA Capitals binds here too (0.7.8): its records are a per-server map, read-only questions,
         // and the operator wants this line beside the other companions' in the log.
         dev.otectus.mcacrime.compat.CapitalsBridge.bind();
@@ -120,12 +120,16 @@ public final class CrimeIntegrationPump {
         // Hand detection back before we go, so a second world in the same session does not start with
         // an authority claim nobody is honouring.
         ReputationBridge.releaseAuthority();
+        // Before the final save: a chronicle this session claimed and never emitted is released, so the
+        // next session claims it again rather than dropping it as possibly-delivered.
+        TownsteadChronicles.releaseUnemittedClaims(event.getServer());
         // Drop the Townstead binding too, so a second world in one session re-binds against whatever is
         // installed then rather than inheriting this server's answer.
         TownsteadBridge.release();
         dev.otectus.mcacrime.compat.CapitalsBridge.release();
         dev.otectus.mcacrime.decree.DecreeService.clearRuntime();
         TownsteadReactions.clearAll();
+        dev.otectus.mcacrime.detect.CombatExemptions.clearDecisions();
         tickCounter = 0;
     }
 
@@ -180,6 +184,10 @@ public final class CrimeIntegrationPump {
 
     private static void record(MinecraftServer server, CrimeWorldData data,
                                CrimeIntegrationOperation operation, DeliveryOutcome outcome, long now) {
+        if (IntegrationTargets.TOWNSTEAD_CHRONICLE.equals(operation.target())) {
+            TownsteadChronicles.record(data, operation, outcome, now);
+            return;
+        }
         if (IntegrationTargets.isTownstead(operation.target())) {
             recordTownstead(data, operation, outcome);
             return;
@@ -308,6 +316,14 @@ public final class CrimeIntegrationPump {
     }
 
     private static DeliveryOutcome deliver(MinecraftServer server, CrimeIntegrationOperation operation) {
+        if (IntegrationTargets.TOWNSTEAD_CHRONICLE.equals(operation.target())) {
+            try {
+                return TownsteadChronicles.deliver(server, CrimeWorldData.get(server), operation);
+            } catch (Throwable t) {
+                McaCrime.LOGGER.debug("MCA: Crime — a chronicle delivery threw; dropping it", t);
+                return DeliveryOutcome.INVALID;
+            }
+        }
         if (IntegrationTargets.isTownstead(operation.target())) {
             try {
                 return deliverTownsteadReaction(server, operation);

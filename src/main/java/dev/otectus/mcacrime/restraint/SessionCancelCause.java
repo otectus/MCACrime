@@ -38,5 +38,10 @@ public enum SessionCancelCause {
      * <p>Its own reason rather than {@link #CANCELLED}: nobody asked for this, and an operator
      * reading a log needs to see that their own reload is what ended somebody's work.
      */
-    CONFIG_RELOADED
+    CONFIG_RELOADED,
+    /**
+     * The actor's own restraints or detention now forbid the hand action the session needs (0.8.0 review
+     * R09): a picker cuffed or put in a device mid-session cannot finish it.
+     */
+    RESTRICTED
 }

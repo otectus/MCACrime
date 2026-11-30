@@ -65,6 +65,19 @@ public enum CrimeHelpTopic {
         return "/crime help " + id;
     }
 
+    /**
+     * The field guide chapter that now explains this topic (0.8.0 review B1). The guide is the one manual; a
+     * help topic is its short chat form, and points there.
+     */
+    public GuideChapter chapter() {
+        return switch (this) {
+            case COMMANDS, TARGETING -> GuideChapter.FIRST_STEPS;
+            case GUILLOTINE -> GuideChapter.DEVICES;
+            case KEYS, KEYRING, KEYMOLD -> GuideChapter.LOCKS;
+            case MASKS -> GuideChapter.MASKS;
+        };
+    }
+
     /** The topics a page points to at its foot. */
     public List<CrimeHelpTopic> related() {
         return switch (this) {
@@ -91,9 +104,12 @@ public enum CrimeHelpTopic {
                         Component.translatable("mcacrime.help.link.hover", Component.translatable(titleKey())))));
     }
 
-    /** The tooltip line an item uses to point at this topic: "More: /crime help keys". */
+    /**
+     * The tooltip line an item uses to point at this topic. Since the 0.8.0 review it names the field guide
+     * chapter ("Field guide: Locks (/crime guide locks)"), the one manual every surface points into.
+     */
     public MutableComponent tooltipHint() {
-        return Component.translatable("mcacrime.help.tooltip_hint", command()).withStyle(ChatFormatting.DARK_GRAY);
+        return chapter().tooltipHint();
     }
 
     /**

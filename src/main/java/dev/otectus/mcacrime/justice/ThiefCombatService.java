@@ -29,11 +29,17 @@ import java.util.UUID;
 public final class ThiefCombatService {
     private ThiefCombatService() {}
     public static ThiefCombatDecision sample(LivingEntity target, DamageSource source, String action) {
-        return CrimeGate.responsibleActor(source) instanceof ServerPlayer player ? sample(target, player, action) : null;
+        if (!(CrimeGate.responsibleActor(source) instanceof ServerPlayer player)) return null;
+        // The exact damage of a lawful execution strike, matched by source identity (0.8.0 review R08).
+        ExecutionScope.Strike strike = ExecutionScope.covering(target, source);
+        if (strike != null && player.getUUID().equals(strike.actor())) return execution(target, player, action);
+        return sample(target, player, action);
     }
     public static ThiefCombatDecision sample(LivingEntity target, ServerPlayer player, String action) {
         if (!(target.level() instanceof ServerLevel level) || player instanceof FakePlayer || player == target
                 || player.getServer() != level.getServer() || player.isSpectator()) return null;
+        // A judgement that names the actor but not the source is covered only while the strike is open.
+        if (ExecutionScope.open(target, player.getUUID()) != null) return execution(target, player, action);
         var server = level.getServer();
         var data = CrimeWorldData.get(server);
         var policy = CrimeWorldSettings.resolve(server).thiefCombatPolicy();
@@ -72,6 +78,12 @@ public final class ThiefCombatService {
                 outlaw);
         return new ThiefCombatDecision(player.getUUID(), target.getUUID(), level.dimension().location(),
                 action, policy.ruleValue(), reason, evidence == null ? null : evidence.incidentId());
+    }
+    /** The decision for the exact damage of a lawful execution: exempt, kill-exempt, never a threat answer. */
+    private static ThiefCombatDecision execution(LivingEntity target, ServerPlayer player, String action) {
+        var policy = CrimeWorldSettings.resolve(player.getServer()).thiefCombatPolicy();
+        return new ThiefCombatDecision(player.getUUID(), target.getUUID(), target.level().dimension().location(),
+                action, policy.ruleValue(), ThiefCombatPolicy.Reason.LAWFUL_EXECUTION, null);
     }
     static boolean withinEvidenceWindow(long observed, long now, long grace, boolean activeThreat) {
         return now >= observed && (activeThreat || now - observed <= Math.max(0L, grace));

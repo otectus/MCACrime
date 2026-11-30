@@ -45,6 +45,8 @@ class OptionalClassloadTest {
             // types, so the adapter names it only as a dotted string and nothing else names it at all.
             "com/majesttyx/mcacapitals/",
             "melonslise/locks/",
+            // Exposure (0.8.0 review I3): reached reflectively by its event's dotted name, never linked.
+            "io/github/mortuusars/",
             "dev/architectury/",
             "me/shedaniel/");
 
@@ -93,6 +95,9 @@ class OptionalClassloadTest {
             new String[] {"dev/otectus/mcacrime/compat/revive/",
                     "dev/otectus/mcacrime/compat/ReviveCompat.class",
                     "dev.otectus.mcacrime.compat.revive.PlayerReviveAdapter"},
+            new String[] {"dev/otectus/mcacrime/compat/exposure/",
+                    "dev/otectus/mcacrime/compat/ExposureBridge.class",
+                    "dev.otectus.mcacrime.compat.exposure.ExposureCaptureAdapter"},
             new String[] {"dev/otectus/mcacrime/compat/capitals/",
                     "dev/otectus/mcacrime/compat/CapitalsBridge.class",
                     "dev.otectus.mcacrime.compat.capitals.ReflectiveCapitalsBridge"},

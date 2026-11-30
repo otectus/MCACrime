@@ -142,7 +142,15 @@ public final class CrimeDataMigrations {
     public static final int SCHEMA_DECREES = 17;
     /** Stolen property has explicit custody; older readers would recover player inventory twice. */
     public static final int SCHEMA_STOLEN_CUSTODY = 18;
-    public static final int CURRENT_SCHEMA = SCHEMA_STOLEN_CUSTODY;
+    /**
+     * The 0.8.0 comprehensive review: permanent village jails and their slot occupancy, the per-world jail
+     * provisioning policy, serious NPC crime episodes and profiles, player guard commissions, tasks and reward
+     * receipts, and evidence attachments. Every table reads as empty when absent; the 18->19 step writes the one
+     * value that cannot be absent-as-default: an upgraded world keeps the legacy jail behaviour and is never
+     * commissioned on its own.
+     */
+    public static final int SCHEMA_REVIEW_080 = 19;
+    public static final int CURRENT_SCHEMA = SCHEMA_REVIEW_080;
 
     /** Root NBT key holding the schema integer. Absent means 0. */
     public static final String TAG_SCHEMA = "schema";
@@ -219,6 +227,9 @@ public final class CrimeDataMigrations {
         }
         if (schema < 18) {
             working = v17to18(working);
+        }
+        if (schema < 19) {
+            working = v18to19(working);
         }
         working.putInt(TAG_SCHEMA, CURRENT_SCHEMA);
         return working;
@@ -685,6 +696,24 @@ public final class CrimeDataMigrations {
     public static CompoundTag v17to18(CompoundTag in) {
         CompoundTag out = in.copy();
         out.putInt(TAG_SCHEMA, SCHEMA_STOLEN_CUSTODY);
+        return out;
+    }
+
+    /**
+     * An upgraded world keeps its jails as they were (0.8.0 review E2): the legacy temporary-cell behaviour, no
+     * automatic commissioning, and the policy marked as decided so nothing re-decides it from the world's age.
+     * Every new table is absent and reads as empty.
+     */
+    public static CompoundTag v18to19(CompoundTag in) {
+        CompoundTag out = in.copy();
+        if (!out.contains("jailProvisioning")) {
+            out.putString("jailProvisioning", "LEGACY_TEMPORARY");
+        }
+        if (!out.contains("autoCommissionJails")) {
+            out.putBoolean("autoCommissionJails", false);
+        }
+        out.putBoolean("jailPolicyInitialized", true);
+        out.putInt(TAG_SCHEMA, SCHEMA_REVIEW_080);
         return out;
     }
 

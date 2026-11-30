@@ -95,7 +95,7 @@ public final class TetherInteractHandler {
                                   InteractionHand hand, ItemStack held) {
         TetherService.Refusal refusal = TetherService.evaluate(data, subject, actor, TetherKind.CHAIN);
         if (refusal != TetherService.Refusal.NONE) {
-            explain(actor, refusal);
+            explain(actor, refusal, subject);
             return false;
         }
         // The item is spent only after the tether stands, and the tether records who supplied it, so
@@ -109,6 +109,11 @@ public final class TetherInteractHandler {
         }
         TransportArbiter.claimCustody(subject, subject.level().getGameTime());
         CrimeSounds.chainAttached(subject, true);
+        // Who is on the end of the chain, every time; the whole sequence, once (0.8.0 review C1).
+        actor.displayClientMessage(Component.translatable("mcacrime.transport.leading", subject.getDisplayName()), true);
+        dev.otectus.mcacrime.help.GuideHints.once(actor, dev.otectus.mcacrime.help.GuideHints.CHAIN,
+                Component.translatable("mcacrime.transport.first_chain", subject.getDisplayName(),
+                        dev.otectus.mcacrime.help.GuideChapter.TRANSPORT.link()));
         return true;
     }
 
@@ -217,11 +222,13 @@ public final class TetherInteractHandler {
     }
 
     /** Tells the actor why, rather than leaving a right-click that quietly did nothing. */
-    private static void explain(ServerPlayer actor, TetherService.Refusal refusal) {
+    private static void explain(ServerPlayer actor, TetherService.Refusal refusal, LivingEntity subject) {
         if (refusal == TetherService.Refusal.NOT_CHAINABLE) {
             return; // an ordinary cow or a villager nobody may lead: let the interaction through
         }
-        actor.displayClientMessage(Component.translatable(TetherService.messageKey(refusal)), true);
+        // Named (0.8.0 review C1): which subject, and what to do about it.
+        actor.displayClientMessage(Component.translatable(TetherService.messageKey(refusal), subject.getDisplayName()),
+                true);
     }
 
     /** This NORMAL-priority handler must enforce before the generic LOW backstop runs. */

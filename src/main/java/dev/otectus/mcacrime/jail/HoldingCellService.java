@@ -360,20 +360,36 @@ public final class HoldingCellService {
                 return;
             }
             if (cell.expired(now, lifetime)) {
-                // The cap fires regardless of who is where. It is the guard against the one leak this
-                // subsystem can have: a player arrested and never seen again.
-                //
-                // Occupancy, not presence, decides how it comes down. Dismantling an occupied cell
-                // restores the floor and roof courses into the space the prisoner is standing in, which
-                // is how a sweep came to suffocate the person it was tidying up after. The release path
-                // moves whoever is in there -- player or villager -- before a single block goes back.
-                if (occupied(server, cell)) {
-                    releaseAndDismantle(server, cell.prisoner());
-                } else {
-                    dismantle(server, cell.prisoner());
+                // The cap is the guard against the one leak this subsystem can have: a player arrested and
+                // never seen again. It no longer fires regardless of who is where (0.8.0 review R07): a cell
+                // serving a live sentence is never taken down by age, and an away prisoner's is kept for a
+                // retention window, then resolved administratively before the blocks come down.
+                CellExpiry.Decision decision = CellExpiry.decide(occupancy(server, data, cell),
+                        now - cell.createdGameTime(), lifetime,
+                        McaCrimeConfig.COMMON.holdingCellOfflineRetentionTicks.get());
+                switch (decision) {
+                    case KEEP, RETAIN_ACTIVE, RETAIN_AWAY -> {
+                        continue;
+                    }
+                    case RECLAIM_AWAY -> {
+                        reclaimAway(server, data, cell);
+                        budget--;
+                        continue;
+                    }
+                    case DISMANTLE -> {
+                        // Occupancy, not presence, decides how it comes down. Dismantling an occupied cell
+                        // restores the floor and roof courses into the space the prisoner is standing in,
+                        // which is how a sweep came to suffocate the person it was tidying up after. The
+                        // release path moves whoever is in there before a single block goes back.
+                        if (occupied(server, cell)) {
+                            releaseAndDismantle(server, cell.prisoner());
+                        } else {
+                            dismantle(server, cell.prisoner());
+                        }
+                        budget--;
+                        continue;
+                    }
                 }
-                budget--;
-                continue;
             }
             if (stillNeeded(server, data, cell)) {
                 continue;
@@ -411,6 +427,63 @@ public final class HoldingCellService {
             retryPending(data, remains.prisoner(), demolisher(server));
             budget--;
         }
+    }
+
+    /**
+     * Who an expired cell is serving (0.8.0 review R07): an online prisoner serving its sentence (not
+     * escaped), a prisoner in lawful custody on the way to it, or a loaded villager held in it are ACTIVE;
+     * an offline player, or an unloaded villager whose custody still stands, is AWAY; anybody else is NONE.
+     */
+    static CellExpiry.Occupancy occupancy(MinecraftServer server, CrimeWorldData data, HoldingCell cell) {
+        ServerPlayer prisoner = server.getPlayerList().getPlayer(cell.prisoner());
+        if (prisoner != null) {
+            JailState jail = dev.otectus.mcacrime.state.CrimeCapabilities.get(prisoner)
+                    .map(dev.otectus.mcacrime.state.PlayerCrimeData::getJail).orElse(null);
+            if (jail != null) {
+                return !jail.isEscaped() && matchesSentence(cell, prisoner) ? CellExpiry.Occupancy.ACTIVE
+                        : CellExpiry.Occupancy.NONE;
+            }
+            CustodyRecord custody = data.getCustody(cell.prisoner());
+            return custody != null && custody.isLawful() ? CellExpiry.Occupancy.ACTIVE : CellExpiry.Occupancy.NONE;
+        }
+        CustodyRecord custody = data.getCustody(cell.prisoner());
+        ServerLevel level = JailService.resolveLevel(server, cell.dim());
+        boolean loaded = level != null && level.getEntity(cell.prisoner()) != null;
+        if (custody != null && custody.isLawful()) {
+            return loaded ? CellExpiry.Occupancy.ACTIVE : CellExpiry.Occupancy.AWAY;
+        }
+        if (loaded) {
+            return CellExpiry.Occupancy.NONE; // a loaded villager with no custody is serving nothing
+        }
+        // An offline player's sentence cannot be read from here; a cell that names one may still be live.
+        return cell.sentenceId() != null && custody == null ? CellExpiry.Occupancy.AWAY : CellExpiry.Occupancy.NONE;
+    }
+
+    /**
+     * Resolves an away prisoner's expired cell after its retention window (0.8.0 review R07).
+     *
+     * <p>A villager's custody is ended administratively: its cases are left open, it is not marked escaped,
+     * and it is free when it next loads. A player's sentence cannot be touched while they are offline, so the
+     * cell simply comes down; at their next login {@link JailRecovery} finds the sentence without its cell and
+     * rehomes it or releases them with every case still open. Nobody is ever charged with an escape the
+     * server caused.
+     */
+    private static void reclaimAway(MinecraftServer server, CrimeWorldData data, HoldingCell cell) {
+        UUID prisoner = cell.prisoner();
+        CustodyRecord custody = data.getCustody(prisoner);
+        if (custody != null && custody.isLawful() && server.getPlayerList().getPlayer(prisoner) == null) {
+            if (custody.getSentenceId() != null) {
+                dev.otectus.mcacrime.ledger.SentenceAssignmentService.cancel(data, prisoner, custody.getSentenceId());
+            }
+            dev.otectus.mcacrime.captivity.CustodyService.release(server, prisoner,
+                    dev.otectus.mcacrime.captivity.CustodyReleaseReason.ADMIN);
+            dev.otectus.mcacrime.captivity.CustodyCareService.forget(prisoner);
+            dev.otectus.mcacrime.facility.CrimeFacilityService.releaseFor(server, prisoner);
+        }
+        McaCrime.LOGGER.info("MCA: Crime reclaimed the expired holding cell at {} in {} after its retention window; "
+                + "{} was away, so the sentence is resolved administratively with its cases left open", cell.anchor(),
+                cell.dim(), prisoner);
+        dismantle(server, prisoner);
     }
 
     /** Whether somebody is actually serving this cell's sentence inside it. */

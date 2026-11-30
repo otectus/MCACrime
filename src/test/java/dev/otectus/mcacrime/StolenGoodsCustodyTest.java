@@ -123,9 +123,11 @@ class StolenGoodsCustodyTest {
         old.putInt(CrimeDataMigrations.TAG_SCHEMA, CrimeDataMigrations.SCHEMA_DECREES);
         old.getList("stolenGoods", Tag.TAG_COMPOUND).getCompound(0).remove("custody");
         CompoundTag migrated = CrimeDataMigrations.migrate(old);
-        assertEquals(18, migrated.getInt(CrimeDataMigrations.TAG_SCHEMA));
+        assertEquals(CrimeDataMigrations.CURRENT_SCHEMA, migrated.getInt(CrimeDataMigrations.TAG_SCHEMA));
         assertEquals(CrimeDataMigrations.SCHEMA_DECREES + 1, CrimeDataMigrations.SCHEMA_STOLEN_CUSTODY);
-        assertEquals(CrimeDataMigrations.SCHEMA_STOLEN_CUSTODY, CrimeDataMigrations.CURRENT_SCHEMA);
+        // 0.8.0's review step follows the stolen-goods custody step; the migration runs through both.
+        assertEquals(CrimeDataMigrations.SCHEMA_STOLEN_CUSTODY + 1, CrimeDataMigrations.SCHEMA_REVIEW_080);
+        assertEquals(CrimeDataMigrations.SCHEMA_REVIEW_080, CrimeDataMigrations.CURRENT_SCHEMA);
         assertEquals(old.getList("stolenGoods", Tag.TAG_COMPOUND), migrated.getList("stolenGoods", Tag.TAG_COMPOUND));
         assertEquals(17, old.getInt(CrimeDataMigrations.TAG_SCHEMA), "migration changed the input");
         CrimeWorldData loaded = CrimeWorldData.load(migrated);

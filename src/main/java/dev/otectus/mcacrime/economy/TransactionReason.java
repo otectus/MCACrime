@@ -18,5 +18,9 @@ public enum TransactionReason {
     RECOVERY,
     RESTITUTION,
     COMMAND,
+    /** A guard task's reward (0.8.0 review G4). */
+    GUARD_REWARD,
+    /** A ransom paid out of a village's own treasury for a kidnapped villager (0.8.0 review F4). */
+    VILLAGE_RANSOM,
     OTHER
 }
