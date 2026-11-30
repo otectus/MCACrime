@@ -132,6 +132,24 @@ public final class McaCrimeApi {
         return CrimeState.isWanted(player);
     }
 
+    // ------------------------------------------------------------------ scoped combat exemption
+
+    /**
+     * Registers a provider that may claim specific acts for a legitimate, scoped fight it runs, such as a
+     * settlement capture. A proposed contract: MCA: Crime honours a decision only within the dimension,
+     * window, act kinds and participants it names, never for a player victim, and never for theft,
+     * kidnapping or anything outside its offender resolution. Existing Heat, warrants and cases are never
+     * touched. Additive; the API generation is unchanged.
+     */
+    public static void registerCombatExemptionProvider(net.minecraft.resources.ResourceLocation id,
+                                                       dev.otectus.mcacrime.api.CombatExemptionProvider provider) {
+        dev.otectus.mcacrime.detect.CombatExemptions.register(id, provider);
+    }
+
+    public static void unregisterCombatExemptionProvider(net.minecraft.resources.ResourceLocation id) {
+        dev.otectus.mcacrime.detect.CombatExemptions.unregister(id);
+    }
+
     // ------------------------------------------------------------------ jurisdiction policy extension
 
     /** Installs one server-scoped source of immutable sovereignty, control and treaty evidence. */

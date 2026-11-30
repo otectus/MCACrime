@@ -29,7 +29,7 @@ import org.jetbrains.annotations.Nullable;
  *                        {@link #UNKNOWN_REVISION}
  */
 public record TownsteadBuildingRef(ResourceLocation dimension, int villageId, int buildingId,
-                                   int observedRevision) {
+                                   int observedRevision, String source, String signature) {
 
     /** No revision was ever read, so this reference cannot be compared against a later one. */
     public static final int UNKNOWN_REVISION = -1;
@@ -44,6 +44,13 @@ public record TownsteadBuildingRef(ResourceLocation dimension, int villageId, in
         villageId = villageId < 0 ? NO_VILLAGE : villageId;
         buildingId = buildingId < 0 ? NO_VILLAGE : buildingId;
         observedRevision = observedRevision < 0 ? UNKNOWN_REVISION : observedRevision;
+        source = source == null ? "" : source;
+        signature = signature == null ? "" : signature;
+    }
+
+    /** The pre-0.8.0 shape: no recorded source, no signature. */
+    public TownsteadBuildingRef(ResourceLocation dimension, int villageId, int buildingId, int observedRevision) {
+        this(dimension, villageId, buildingId, observedRevision, "", "");
     }
 
     /**
@@ -59,8 +66,32 @@ public record TownsteadBuildingRef(ResourceLocation dimension, int villageId, in
 
     /** The reference for a building MCA: Crime has just read, carrying whatever revision came with it. */
     public static TownsteadBuildingRef of(ResourceLocation dimension, TownsteadBuildingView building) {
+        boolean v1 = TownsteadBuildingView.SOURCE_V1.equals(building.source());
         return new TownsteadBuildingRef(dimension, building.villageId(), building.id(),
-                building.revisionKnown() ? building.revision() : UNKNOWN_REVISION);
+                building.revisionKnown() ? building.revision() : UNKNOWN_REVISION,
+                building.source(), v1 ? building.signature() : "");
+    }
+
+    /**
+     * Whether this reference carries a geometry signature to compare against.
+     *
+     * <p>Townstead 0.8.0 publishes building geometry, tier and completion but no revision or generation,
+     * so a reference taken through its v1 API records what the building looked like instead. That is an
+     * explicitly limited check -- it catches a demolished-and-rebuilt id, a changed tier or a moved
+     * footprint, and cannot tell two identical buildings apart -- and it is never presented as a revision.
+     */
+    public boolean signed() {
+        return bound() && !signature.isEmpty();
+    }
+
+    /** The same reference, re-stamped with the signature a successful revalidation observed. */
+    public TownsteadBuildingRef signedAs(String observedSignature, String observedSource) {
+        if (observedSignature == null || observedSignature.isEmpty()
+                || (observedSignature.equals(signature) && String.valueOf(observedSource).equals(source))) {
+            return this;
+        }
+        return new TownsteadBuildingRef(dimension, villageId, buildingId, observedRevision,
+                observedSource, observedSignature);
     }
 
     /** Whether this reference names a building at all, as opposed to a bare dimension. */
@@ -95,7 +126,7 @@ public record TownsteadBuildingRef(ResourceLocation dimension, int villageId, in
     /** The same reference, re-stamped after a successful revalidation. */
     public TownsteadBuildingRef observedAt(int revision) {
         return revision == observedRevision ? this
-                : new TownsteadBuildingRef(dimension, villageId, buildingId, revision);
+                : new TownsteadBuildingRef(dimension, villageId, buildingId, revision, source, signature);
     }
 
     public CompoundTag save() {
@@ -104,6 +135,12 @@ public record TownsteadBuildingRef(ResourceLocation dimension, int villageId, in
         tag.putInt("village", villageId);
         tag.putInt("building", buildingId);
         tag.putInt("revision", observedRevision);
+        if (!source.isEmpty()) {
+            tag.putString("source", source);
+        }
+        if (!signature.isEmpty()) {
+            tag.putString("signature", signature);
+        }
         return tag;
     }
 
@@ -117,7 +154,9 @@ public record TownsteadBuildingRef(ResourceLocation dimension, int villageId, in
         return new TownsteadBuildingRef(dimension,
                 tag.contains("village") ? tag.getInt("village") : NO_VILLAGE,
                 tag.contains("building") ? tag.getInt("building") : NO_VILLAGE,
-                tag.contains("revision") ? tag.getInt("revision") : UNKNOWN_REVISION);
+                tag.contains("revision") ? tag.getInt("revision") : UNKNOWN_REVISION,
+                tag.getString("source"),
+                tag.getString("signature"));
     }
 
     public String describe() {
@@ -125,6 +164,7 @@ public record TownsteadBuildingRef(ResourceLocation dimension, int villageId, in
             return dimension + " (no recognised building)";
         }
         return dimension + " village " + villageId + " building " + buildingId
-                + (comparable() ? " @rev " + observedRevision : " @rev unknown");
+                + (comparable() ? " @rev " + observedRevision : signed() ? " @signature " + signature
+                : " @rev unknown");
     }
 }

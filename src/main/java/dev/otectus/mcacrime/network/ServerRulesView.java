@@ -26,6 +26,21 @@ public final class ServerRulesView {
     }
 
     /** The server's key ring capacity, or empty when the server has not said. */
+    /** Whether the server has told this client its rules since it connected. */
+    public static boolean available() {
+        return rules != null;
+    }
+
+    /**
+     * One effective server rule by id, or empty when the server sent none (an older server, or no rules yet).
+     * The guide says "server rules unavailable" for empty, and never substitutes this client's own config.
+     */
+    public static java.util.Optional<String> value(String key) {
+        ServerRulesS2CPacket current = rules;
+        return current == null || key == null ? java.util.Optional.empty()
+                : java.util.Optional.ofNullable(current.values().get(key));
+    }
+
     public static OptionalInt maxKeysPerRing() {
         ServerRulesS2CPacket current = rules;
         return current == null ? OptionalInt.empty() : OptionalInt.of(current.maxKeysPerRing());

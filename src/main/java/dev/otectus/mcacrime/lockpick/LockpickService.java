@@ -230,8 +230,9 @@ public final class LockpickService {
         if (session == null) {
             return LockpickSession.AttemptResult.WRONG_PHASE;
         }
-        if (!stillValid(player, session)) {
-            end(player, session, LockpickOutcome.CANCELLED, SessionCancelCause.TARGET_REMOVED);
+        Validity validity = validity(player, session);
+        if (validity != Validity.VALID) {
+            end(player, session, LockpickOutcome.CANCELLED, cause(validity));
             return LockpickSession.AttemptResult.WRONG_PHASE;
         }
         LockpickSession.AttemptResult result = session.attempt(phase,
@@ -301,8 +302,9 @@ public final class LockpickService {
                 registry.cancel(session.id(), SessionCancelCause.LOGOUT);
                 continue;
             }
-            if (!stillValid(player, session)) {
-                end(player, session, LockpickOutcome.CANCELLED, SessionCancelCause.TARGET_REMOVED);
+            Validity validity = validity(player, session);
+            if (validity != Validity.VALID) {
+                end(player, session, LockpickOutcome.CANCELLED, cause(validity));
                 continue;
             }
             if (session.drain(now, drainDivisor())) {
@@ -320,40 +322,130 @@ public final class LockpickService {
      * predecessor.
      */
     private static boolean stillValid(ServerPlayer player, LockpickSession session) {
+        return validity(player, session) == Validity.VALID;
+    }
+
+    /**
+     * Why a session may or may not continue (0.8.0 review R09). Checked at the start, on every attempt and
+     * at the commit, because starting legally does not establish permission to finish after the picker was
+     * cuffed, put in a device, or moved behind a wall.
+     */
+    public enum Validity {
+        VALID,
+        /** Dead, a spectator, in another dimension, or the pick left the main hand. */
+        ACTOR,
+        /** The picker's own restraints or detention now forbid the hand action. */
+        RESTRICTED,
+        /** The lock, padlock or worn restraint changed, went away or was rekeyed. */
+        TARGET,
+        /** Out of range, or a solid block now stands between the picker and the lock's access point. */
+        ACCESS
+    }
+
+    /** The full check behind {@link #stillValid}. */
+    public static Validity validity(ServerPlayer player, LockpickSession session) {
         if (!player.isAlive() || player.isSpectator()) {
-            return false;
+            return Validity.ACTOR;
         }
         if (!player.level().dimension().location().equals(session.dimension())) {
-            return false;
+            return Validity.ACTOR;
         }
         if (!LockInteractions.isLockpick(player.getMainHandItem())) {
-            return false;
+            return Validity.ACTOR;
         }
         LockpickTarget target = session.lockTarget();
+        boolean selfEscape = target.kind() == LockpickTarget.Kind.RESTRAINT
+                && player.getUUID().equals(target.subject());
+        if (!handsAllowed(player, target, selfEscape)) {
+            return Validity.RESTRICTED;
+        }
         CrimeWorldData data = LockService.data(player.getServer());
         return switch (target.kind()) {
             case BLOCK, PADLOCK -> {
                 LockRecord lock = data == null ? null : data.lock(target.lockId());
                 if (lock == null || !lock.locked()
                         || lock.bindingRevision() != target.bindingRevision()) {
-                    yield false;
+                    yield Validity.TARGET;
                 }
                 BlockPos pos = target.position().orElse(null);
-                yield pos != null && player.distanceToSqr(pos.getX() + 0.5D, pos.getY() + 0.5D,
-                        pos.getZ() + 0.5D) <= maxRange() * maxRange();
+                if (pos == null || player.distanceToSqr(pos.getX() + 0.5D, pos.getY() + 0.5D,
+                        pos.getZ() + 0.5D) > maxRange() * maxRange()) {
+                    yield Validity.ACCESS;
+                }
+                if (target.kind() == LockpickTarget.Kind.PADLOCK
+                        && !(subject(player, target.entityId()) instanceof PadlockEntity)) {
+                    yield Validity.TARGET; // the padlock this session was opened on was taken off or replaced
+                }
+                yield accessible(player, pos) ? Validity.VALID : Validity.ACCESS;
             }
             case RESTRAINT -> {
                 Entity subject = subject(player, target.subject());
-                if (!(subject instanceof LivingEntity living)
-                        || player.distanceToSqr(subject) > maxRange() * maxRange()) {
-                    yield false;
+                if (!(subject instanceof LivingEntity living)) {
+                    yield Validity.TARGET;
+                }
+                if (player.distanceToSqr(subject) > maxRange() * maxRange()) {
+                    yield Validity.ACCESS;
                 }
                 PhysicalRestraintState state = RestraintService.state(living);
                 AppliedRestraint worn = state == null ? null
                         : state.slot(target.slot()).orElse(null);
-                yield worn != null && worn.instanceId().equals(target.instanceId());
+                if (worn == null || !worn.instanceId().equals(target.instanceId())) {
+                    yield Validity.TARGET;
+                }
+                yield selfEscape || player.hasLineOfSight(living) ? Validity.VALID : Validity.ACCESS;
             }
         };
+    }
+
+    /**
+     * Whether the picker may use their hands on this target right now.
+     *
+     * <p>Picking one's own restraint is the restraint design's protected self-escape, decided by the same
+     * policy the right-click route uses; a generic "hands unavailable" answer would make picking one's own
+     * cuffs impossible. Anything else needs the hand actions an ordinary pick needs: a cuffed or detained
+     * picker cannot finish a session started before they were caught.
+     */
+    static boolean handsAllowed(ServerPlayer player, LockpickTarget target, boolean selfEscape) {
+        if (selfEscape) {
+            return dev.otectus.mcacrime.restraint.RestrictionResolver.allows(
+                    dev.otectus.mcacrime.enforcement.RestraintHandlers.policy(player),
+                    dev.otectus.mcacrime.restraint.ProtectedAction.SELF_ESCAPE);
+        }
+        dev.otectus.mcacrime.restraint.RestraintAction hand = target.kind() == LockpickTarget.Kind.BLOCK
+                ? dev.otectus.mcacrime.restraint.RestraintAction.INTERACT_BLOCK
+                : dev.otectus.mcacrime.restraint.RestraintAction.INTERACT_ENTITY;
+        return dev.otectus.mcacrime.enforcement.RestraintHandlers.permits(player, hand)
+                && dev.otectus.mcacrime.enforcement.RestraintHandlers.permits(player,
+                dev.otectus.mcacrime.restraint.RestraintAction.USE_ITEM);
+    }
+
+    /**
+     * Whether the lock at {@code pos} is reachable from the picker's eyes: a clip toward the block's centre
+     * either reaches the block (any face of it, or the other half of a door) or reaches nothing solid. A
+     * door handle or padlock is reached at the block, not at a point inside it, so the clip stops at the
+     * first collision and that collision must be the lock's own block.
+     */
+    static boolean accessible(ServerPlayer player, BlockPos pos) {
+        net.minecraft.world.phys.Vec3 eye = player.getEyePosition();
+        net.minecraft.world.phys.Vec3 centre = net.minecraft.world.phys.Vec3.atCenterOf(pos);
+        net.minecraft.world.phys.BlockHitResult hit = player.level().clip(new net.minecraft.world.level.ClipContext(
+                eye, centre, net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                net.minecraft.world.level.ClipContext.Fluid.NONE, player));
+        if (hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS) {
+            return true;
+        }
+        BlockPos at = hit.getBlockPos();
+        return at.equals(pos) || sameLockedBlock(player.level(), pos, at);
+    }
+
+    /** The other half of a two-block door, or the other chest of a double chest, counts as the lock. */
+    private static boolean sameLockedBlock(Level level, BlockPos lock, BlockPos hit) {
+        if (lock.distManhattan(hit) != 1) {
+            return false;
+        }
+        net.minecraft.world.level.block.state.BlockState a = level.getBlockState(lock);
+        net.minecraft.world.level.block.state.BlockState b = level.getBlockState(hit);
+        return a.getBlock() == b.getBlock();
     }
 
     @Nullable
@@ -371,18 +463,45 @@ public final class LockpickService {
         end(player, session, LockpickOutcome.FAILED, SessionCancelCause.EXPIRED);
     }
 
-    /** The meter reached forty. The outcome is resolved here, on the server, or not at all. */
+    /**
+     * The meter reached forty. The outcome is resolved here, on the server, or not at all.
+     *
+     * <p>The commit re-checks everything the session was opened against (0.8.0 review R09): the same lock,
+     * holder and revision or the same worn instance, the picker's own hands, and access. Statistics, the
+     * tampering observation and anything else that rewards success happen only after the target operation
+     * actually changed state (R10): a refused or vanished target ends as CANCELLED and awards nothing.
+     */
     private static void succeed(ServerPlayer player, LockpickSession session) {
+        Validity validity = validity(player, session);
+        if (validity != Validity.VALID) {
+            end(player, session, LockpickOutcome.CANCELLED, cause(validity));
+            return;
+        }
         LockpickTarget target = session.lockTarget();
         CrimeWorldData data = LockService.data(player.getServer());
+        LockRecord before = target.kind() == LockpickTarget.Kind.RESTRAINT || data == null ? null
+                : data.lock(target.lockId());
         boolean opened = switch (target.kind()) {
             case RESTRAINT -> openRestraint(player, target);
             case PADLOCK -> openPadlock(player, data, target);
             case BLOCK -> openBlock(player, data, target);
         };
-        CrimeStats.award(player, CrimeStats.SUCCESSFUL_LOCKPICKS);
+        if (opened) {
+            CrimeStats.award(player, CrimeStats.SUCCESSFUL_LOCKPICKS);
+            dev.otectus.mcacrime.locks.LockTamperingService.onNativePickSucceeded(player, session, before,
+                    destructiveOutcome() && target.kind() == LockpickTarget.Kind.BLOCK);
+        }
         end(player, session, opened ? LockpickOutcome.SUCCESS : LockpickOutcome.CANCELLED,
                 SessionCancelCause.TARGET_REMOVED);
+    }
+
+    /** The session-cancel cause a failed check reports. */
+    private static SessionCancelCause cause(Validity validity) {
+        return switch (validity) {
+            case RESTRICTED -> SessionCancelCause.RESTRICTED;
+            case ACCESS -> SessionCancelCause.RANGE_LOST;
+            case ACTOR, TARGET, VALID -> SessionCancelCause.TARGET_REMOVED;
+        };
     }
 
     private static boolean openRestraint(ServerPlayer player, LockpickTarget target) {
@@ -428,6 +547,12 @@ public final class LockpickService {
             return unlocked;
         }
         Level level = player.level();
+        // A denied operation must not first empty a safe or detach its lock (0.8.0 review D1): ask the
+        // protection layer (claims, spawn protection, other mods' break handlers) before anything moves.
+        if (!mayBreak(player, pos)) {
+            player.displayClientMessage(Component.translatable("mcacrime.lockpick.protected"), true);
+            return false;
+        }
         if (level.getBlockEntity(pos) instanceof SafeBlockEntity safe) {
             Containers.dropContents(level, pos, safe);
             safe.clearContent();
@@ -435,6 +560,17 @@ public final class LockpickService {
         LockService.detach(data, target.lockId());
         CrimeSounds.lockPicked(level, pos);
         return level.destroyBlock(pos, true, player);
+    }
+
+    /** Whether {@code player} may break the block at {@code pos}: build permission and the Forge break event. */
+    static boolean mayBreak(ServerPlayer player, BlockPos pos) {
+        Level level = player.level();
+        if (!level.mayInteract(player, pos) || player.blockActionRestricted(level, pos, player.gameMode.getGameModeForPlayer())) {
+            return false;
+        }
+        net.neoforged.neoforge.event.level.BlockEvent.BreakEvent event = new net.neoforged.neoforge.event.level.BlockEvent.BreakEvent(
+                level, pos, level.getBlockState(pos), player);
+        return !net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(event).isCanceled();
     }
 
     /** Lets a block entity know its lock changed, when one is there to be told. */
@@ -453,6 +589,13 @@ public final class LockpickService {
      */
     private static void end(ServerPlayer player, LockpickSession session, LockpickOutcome outcome,
                             SessionCancelCause cause) {
+        if (outcome != LockpickOutcome.SUCCESS && session.progressed()) {
+            // Real progress on a lock that held is an attempt (0.8.0 review D2); judged once, here.
+            CrimeWorldData data = LockService.data(player.getServer());
+            LockRecord lock = data == null || session.lockTarget().lockId() == null ? null
+                    : data.lock(session.lockTarget().lockId());
+            dev.otectus.mcacrime.locks.LockTamperingService.onNativePickAbandoned(player, session, lock);
+        }
         session.finish();
         SessionRegistry.server().cancel(session.id(), cause);
         if (outcome != LockpickOutcome.CANCELLED) {

@@ -53,6 +53,8 @@ public final class LockpickSession extends Session {
     private long lastAttemptTick = Long.MIN_VALUE;
     private long lastDrainTick;
     private boolean finished;
+    /** Whether any attempt has landed: the line between opening a screen and actually tampering. */
+    private boolean progressed;
 
     public LockpickSession(long id, UUID actor, LockpickTarget target, long targetRevision,
                            @Nullable ResourceLocation dimension, @Nullable ResourceLocation sourceItem,
@@ -95,6 +97,11 @@ public final class LockpickSession extends Session {
     /** How full the meter is, 0..1, for a progress bar. */
     public float fraction() {
         return Math.max(0F, Math.min(1F, (float) meter / (LockpickProfile.WIN_METER * SCALE)));
+    }
+
+    /** Whether this session made real progress on the lock (at least one accepted alignment). */
+    public boolean progressed() {
+        return progressed;
     }
 
     public boolean finished() {
@@ -164,9 +171,11 @@ public final class LockpickSession extends Session {
         meter = Math.min(LockpickProfile.WIN_METER * SCALE, meter + pick.progressIncrease() * SCALE);
         if (meter >= LockpickProfile.WIN_METER * SCALE) {
             finished = true;
+            progressed = true;
             return AttemptResult.WIN;
         }
         phase++;
+        progressed = true;
         return AttemptResult.HIT;
     }
 

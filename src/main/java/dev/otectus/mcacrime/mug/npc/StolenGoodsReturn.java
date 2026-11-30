@@ -100,6 +100,18 @@ public final class StolenGoodsReturn {
         }
 
         int returned = 0;
+        // A villager owner (0.8.0 review F4) has no online delivery: their goods go straight into durable escrow,
+        // and NpcEscrowDelivery puts them back in the villager's own inventory when it can.
+        for (UUID owner : owners) {
+            if (server.getPlayerList().getPlayer(owner) == null
+                    && dev.otectus.mcacrime.compat.McaCompat.isMcaVillager(level.getEntity(owner))) {
+                int moved = StolenGoodsLedger.escrowForOwner(CrimeWorldData.get(server), thief, owner, level.getGameTime());
+                returned += moved;
+                if (moved > 0) {
+                    attachRecovered(server, level, held, owner);
+                }
+            }
+        }
         for (UUID owner : partition(owners, distances, radius).returned()) {
             ServerPlayer player = server.getPlayerList().getPlayer(owner);
             if (player == null) {
@@ -109,6 +121,9 @@ public final class StolenGoodsReturn {
             returned += moved;
             if (moved > 0) for (StolenGoodsRecord entry : held) if (entry.owner().equals(owner) && CrimeWorldData.get(server).stolenGoods(entry.transactionId()) == null)
                 dev.otectus.mcacrime.news.CrimeNewsService.recovered(server, entry.transactionId(), thief, owner);
+            if (moved > 0) {
+                attachRecovered(server, level, held, owner);
+            }
             dev.otectus.mcacrime.engine.CrimeReconciler.deliverEscrow(player, server);
         }
         if (returned > 0) {
@@ -116,6 +131,17 @@ public final class StolenGoodsReturn {
                     thief, returned);
         }
         return returned;
+    }
+
+    /** Each entry that left the ledger for {@code owner} is recovered goods on the theft case it came from (0.8.0 I1). */
+    private static void attachRecovered(MinecraftServer server, ServerLevel level, List<StolenGoodsRecord> held,
+                                        UUID owner) {
+        CrimeWorldData data = CrimeWorldData.get(server);
+        for (StolenGoodsRecord entry : held) {
+            if (entry.owner().equals(owner) && data.stolenGoods(entry.transactionId()) == null) {
+                dev.otectus.mcacrime.evidence.EvidenceService.attachRecoveredGoods(level, entry, null);
+            }
+        }
     }
 
 }

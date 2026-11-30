@@ -117,6 +117,11 @@ public final class CrimeCommand {
                 // (0.8.0), which is read-only and open to everybody, the console included.
                 .executes(ctx -> CrimeHelpCommand.overview(ctx.getSource()))
                 .then(CrimeHelpCommand.tree())
+                .then(DeviceCommand.tree())
+                .then(GuideCommand.tree())
+                .then(GuardCommand.tree())
+                .then(NpcCrimeCommand.tree())
+                .then(EvidenceCommand.tree())
                 .then(RecoveryCommand.tree())
                 .then(DecreeCommand.tree())
                 .then(dev.otectus.mcacrime.command.CrimeRulesCommand.build())
@@ -255,7 +260,7 @@ public final class CrimeCommand {
                                 .then(Commands.argument("village", StringArgumentType.word())
                                         .executes(ctx -> dutySuggest(ctx,
                                                 StringArgumentType.getString(ctx, "village"))))))
-                .then(Commands.literal("facility")
+                .then(JailFacilityCommand.attach(Commands.literal("facility"))
                         .requires(src -> src.hasPermission(2))
                         .then(Commands.literal("list")
                                 .executes(ctx -> facilityList(ctx, null))
@@ -476,6 +481,8 @@ public final class CrimeCommand {
                 + ModList.get().isLoaded("locks")
                 + " enabled=" + McaCrimeConfig.COMMON.locksReforgedFenceTrades.get()
                 + " state=" + LocksReforgedBridge.status()), false);
+        source.sendSuccess(() -> Component.literal("  " + dev.otectus.mcacrime.compat.LocksPickHookStatus.describe(
+                ModList.get().isLoaded("locks"))), false);
         source.sendSuccess(() -> Component.literal("mca quests: installed="
                 + ModList.get().isLoaded("mcaquests")
                 + " enabled=" + McaCrimeConfig.COMMON.mcaQuestsBounties.get()
@@ -758,6 +765,16 @@ public final class CrimeCommand {
                 + "; dropped optional news=" + news.dropped), false);
         ctx.getSource().sendSuccess(() -> Component.literal("MCA Capitals: " + dev.otectus.mcacrime.compat.CapitalsBridge.status()
                 + "; royal decrees " + dev.otectus.mcacrime.compat.CapitalsDiagnostics.decreeState()), false);
+        // 0.8.0 review: where prisoners go, and why a permanent-only world might have nowhere.
+        var jailStore = dev.otectus.mcacrime.state.world.CrimeWorldData.get(server).store(dev.otectus.mcacrime.facility.PermanentJailStore.class);
+        ctx.getSource().sendSuccess(() -> Component.literal("Jails: policy=" + jailStore.policy()
+                + "; auto-commission=" + jailStore.autoCommission() + " (config "
+                + McaCrimeConfig.COMMON.autoCommissionVillageJails.get() + ", buildHoldingCell "
+                + McaCrimeConfig.COMMON.buildHoldingCell.get() + "); permanent jails=" + jailStore.jails().size()
+                + "; MCA village geometry=" + dev.otectus.mcacrime.compat.mca.McaHandles.villageGeometryAvailable()
+                + (jailStore.policy() == dev.otectus.mcacrime.facility.JailProvisioning.PERMANENT_ONLY
+                        && jailStore.jails().isEmpty() ? "; WARNING: permanent-only with no jail, arrests have no destination" : "")),
+                false);
         List<String> problems = ConfigValidator.validateCurrentConfig();
         if (problems.isEmpty()) {
             ctx.getSource().sendSuccess(() -> Component.translatable("mcacrime.command.validate.ok"), false);

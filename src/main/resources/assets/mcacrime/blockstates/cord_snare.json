@@ -1,0 +1,10 @@
+{
+  "variants": {
+    "armed=false": {
+      "model": "mcacrime:block/cord_snare"
+    },
+    "armed=true": {
+      "model": "mcacrime:block/cord_snare_armed"
+    }
+  }
+}

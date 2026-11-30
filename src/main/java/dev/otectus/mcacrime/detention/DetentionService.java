@@ -154,10 +154,11 @@ public final class DetentionService {
     /**
      * The same, naming the actor who closed the device (0.7.5 M6.3).
      *
-     * <p>The actor exists for one reason: the subject's privacy policy is a rule about <em>who</em>
-     * may do this, and a device that could not say who closed it would have to be exempt from it. A
-     * lawful closure - a guard putting an arrested prisoner in a pillory, an operator command - passes
-     * {@code lawful} and is outside the policy entirely.
+     * <p>Neither {@code actor} nor {@code lawful} is consulted here: this is the occupancy write and nothing more.
+     * The subject-privacy check this overload was added for was never applied in it, and it is not where the law
+     * is decided. What a closure means — continuing lawful custody, or capturing somebody nobody held — is decided
+     * by {@code CustodyTransitionService.onDetentionBegan}, which every device calls after a successful claim
+     * (corrected in the 0.8.0 review, R13). The parameters stay so call sites keep saying who acted.
      */
     public static Refusal claim(@Nullable CrimeWorldData data, @Nullable LivingEntity subject,
                                 DetentionKind kind, @Nullable ResourceLocation dimension,

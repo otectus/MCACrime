@@ -203,9 +203,10 @@ public final class LockInteractions {
         if (!target.present()) {
             return InteractionResult.PASS;
         }
-        if (ForeignLockPolicy.configured() == ForeignLockPolicy.REFUSE
-                && dev.otectus.mcacrime.compat.LocksReforgedBridge.ownsLock(player.level(), target)) {
-            player.displayClientMessage(Component.translatable("mcacrime.lock.foreign_owner"), true);
+        String foreign = dev.otectus.mcacrime.compat.LocksReforgedBridge.refusalForNewLock(player.level(), target);
+        if (foreign != null) {
+            // OWNED, or (0.8.0 review R11) an installed lock mod that could not say: never two locks on one block.
+            player.displayClientMessage(Component.translatable(foreign), true);
             return InteractionResult.FAIL;
         }
         Optional<LockRecord> created = LockService.getOrCreate(data, target, player.getUUID());

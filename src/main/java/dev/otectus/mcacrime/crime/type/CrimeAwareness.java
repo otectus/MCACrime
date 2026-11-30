@@ -21,6 +21,8 @@ public record CrimeAwareness(double visualRadius, double soundRadius, double sev
             case "harm_villager", "assault_guard", "assault_player" -> new CrimeAwareness(20, 22, 0.7, true, 24);
             case "kidnap", "kidnapping", "extortion" -> new CrimeAwareness(16, 8, 0.85, true, 40);
             case "mugging", "attempted_mugging" -> robbery();
+            // Seen at the lock, heard a little further than a theft: tools on metal.
+            case "lock_tampering" -> new CrimeAwareness(10, 6, 0.35, false, 5);
             default -> new CrimeAwareness(10, 2, 0.25, false, 3);
         };
     }

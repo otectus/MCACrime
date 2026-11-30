@@ -218,6 +218,32 @@ public final class ConfigValidator {
      * one combination that parses cleanly and then means nothing — the bonus and the penalty cancel,
      * so the entry silently does nothing at all.
      */
+    /**
+     * Serious NPC crime (0.8.0 review F): the combinations that parse cleanly and can never start an episode, or
+     * that ask for lethal episodes while forbidding every death.
+     */
+    public static List<String> validateNpcCrime(boolean enabled, int maxActivePerVillage, boolean theft,
+                                                boolean violence, boolean kidnapping, boolean lethal,
+                                                int maxCasualtiesPerDay) {
+        List<String> problems = new ArrayList<>();
+        if (!enabled) {
+            return problems;
+        }
+        if (maxActivePerVillage <= 0) {
+            problems.add("enableNpcCrime is on with maxActiveNpcCrimesPerVillage 0, so no serious NPC crime "
+                    + "episode can ever start.");
+        }
+        if (!theft && !violence && !kidnapping) {
+            problems.add("enableNpcCrime is on but villagerTheft, violentOffenders and kidnappers are all off, so "
+                    + "no serious NPC crime episode can ever start.");
+        }
+        if (lethal && violence && maxCasualtiesPerDay <= 0) {
+            problems.add("lethalAttacks is on with maxCasualtiesPerVillagePerDay 0, so no episode is ever allowed "
+                    + "to kill. This is legal, only likely unintended.");
+        }
+        return problems;
+    }
+
     public static List<String> validateFamilyLoyalty(boolean enabled, List<? extends String> scope,
                                                      List<? extends String> loyalPersonalities,
                                                      List<? extends String> lawfulPersonalities,
@@ -334,12 +360,9 @@ public final class ConfigValidator {
         if (bail && bailCostPerMinute <= 0) {
             problems.add("enableBail is on with bailCostPerMinute 0, so every sentence can be ended for free.");
         }
-        if (npcCrime) {
-            problems.add("enableNpcCrime is on, but NPC-initiated crime is not implemented in this release: "
-                    + "no villager decides to commit a crime of its own accord, and the setting is a declared "
-                    + "seam that changes nothing. The shipped villager-crime feature is player-initiated -- see "
-                    + "npccrime.accomplices.enableAccomplices, which is on by default and independent of this.");
-        }
+        // enableNpcCrime is wired since 0.8.0 (review F): it seeds the mcaCrimeSeriousNpcCrime world rule the
+        // serious NPC crime director reads, so turning it on is an ordinary choice. What can still be wrong with it
+        // is checked by validateNpcCrime.
         if (rescue && !kidnappingNpc) {
             problems.add("enableRescue is on but enableKidnappingNpc is off, so there will rarely be an "
                     + "NPC captive to rescue. This is legal, only likely unintended.");
@@ -805,6 +828,33 @@ public final class ConfigValidator {
      */
     public static List<String> validateExecutionTiming(boolean enabled, int executionDelayTicks,
                                                        int guillotineDelayTicks) {
+        return validateExecutionTiming(enabled, executionDelayTicks, guillotineDelayTicks, 0);
+    }
+
+    /**
+     * The same, with the gallows' wind-up (0.8.0 review H2): the order also has to outlast it, so a window no longer
+     * than the wind-up plus the margin is stretched for it too, and said so.
+     */
+    public static List<String> validateExecutionTiming(boolean enabled, int executionDelayTicks,
+                                                       int guillotineDelayTicks, int gallowsWindupTicks) {
+        List<String> problems = validateBladeTiming(enabled, executionDelayTicks, guillotineDelayTicks);
+        if (enabled && gallowsWindupTicks > guillotineDelayTicks
+                && dev.otectus.mcacrime.detention.ExecutionAuthorization.windowStretched(
+                executionDelayTicks, gallowsWindupTicks)) {
+            problems.add("sentencing.capitalPunishment.executionDelayTicks (" + executionDelayTicks
+                    + ") is not longer than the gallows' wind-up, detention.gallowsWindupTicks ("
+                    + gallowsWindupTicks + "), plus "
+                    + dev.otectus.mcacrime.detention.ExecutionAuthorization.BLADE_MARGIN_TICKS
+                    + " ticks. Execution orders are kept for "
+                    + dev.otectus.mcacrime.detention.ExecutionAuthorization.effectiveWindow(
+                            executionDelayTicks, gallowsWindupTicks)
+                    + " ticks so the trap can open.");
+        }
+        return problems;
+    }
+
+    private static List<String> validateBladeTiming(boolean enabled, int executionDelayTicks,
+                                                    int guillotineDelayTicks) {
         List<String> problems = new ArrayList<>();
         if (enabled && dev.otectus.mcacrime.detention.ExecutionAuthorization.windowStretched(
                 executionDelayTicks, guillotineDelayTicks)) {
@@ -1805,7 +1855,8 @@ public final class ConfigValidator {
                 c.guardKillingIsCapital.get(), c.npcOffendersEligible.get(),
                 c.condemnedEscortTimeoutTicks.get(), c.executionSiteSearchRadius.get()));
         problems.addAll(validateExecutionTiming(c.capitalPunishmentEnabled.get(),
-                c.executionDelayTicks.get(), c.guillotineActivationDelayTicks.get()));
+                c.executionDelayTicks.get(), c.guillotineActivationDelayTicks.get(),
+                c.gallowsEnabled.get() ? c.gallowsWindupTicks.get() : 0));
         problems.addAll(validateEnchantments(
                 c.allowedEnchantments.get(), c.imbueTransferPerLevel.get(),
                 c.imbueMaxTransferFraction.get(), c.imbueMaxRecipients.get(),
@@ -1885,6 +1936,15 @@ public final class ConfigValidator {
                 c.enableNpcCrime.get(),
                 c.enableRescue.get(),
                 c.enableKidnappingNpc.get()));
+
+        problems.addAll(validateNpcCrime(
+                c.enableNpcCrime.get(),
+                c.maxActiveNpcCrimesPerVillage.get(),
+                c.npcCrimeTheft.get(),
+                c.npcCrimeViolence.get(),
+                c.npcCrimeKidnapping.get(),
+                c.npcLethalAttacks.get(),
+                c.npcCrimeMaxCasualtiesPerDay.get()));
 
         problems.addAll(validateFamilyLoyalty(
                 c.enableFamilyLoyalty.get(),

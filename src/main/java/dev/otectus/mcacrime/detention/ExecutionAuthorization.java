@@ -40,8 +40,9 @@ import java.util.UUID;
  * the strike compares the two, so an old fall can never borrow a newer order for the same subject.
  *
  * <p><b>Timing (0.8.0).</b> An order is usable for {@link #windowTicks()}: the configured
- * {@code executionDelayTicks}, stretched when necessary to cover the blade's own fall
- * ({@code guillotineActivationDelayTicks}) plus {@link #BLADE_MARGIN_TICKS}. Before 0.8.0 a blade delay
+ * {@code executionDelayTicks}, stretched when necessary to cover the longest device act -- the guillotine blade's
+ * fall ({@code guillotineActivationDelayTicks}) or, since the 0.8.0 review, the gallows' wind-up
+ * ({@code gallowsWindupTicks}) -- plus {@link #BLADE_MARGIN_TICKS}. Before 0.8.0 a blade delay
  * at least as long as the window -- both legal settings -- let every order expire mid-fall, so neither
  * the lever nor a guard ever struck. {@code ConfigValidator} reports the stretch so the operator can see
  * the effective value.
@@ -99,7 +100,12 @@ public final class ExecutionAuthorization {
         DEVICE_DESTROYED,
         CHUNK_UNLOADED,
         CARRIED_OUT,
-        EXPIRED
+        EXPIRED,
+        /**
+         * A strike landed and did not kill (0.8.0 review H1): the attempt is complete, and only a fresh
+         * deliberate use, with a fresh order, may try again.
+         */
+        ATTEMPTED
     }
 
     /**
@@ -180,7 +186,19 @@ public final class ExecutionAuthorization {
 
     /** How long an armed order stays usable on this server. See the class documentation. */
     public static int windowTicks() {
-        return effectiveWindow(delayTicks(), bladeTicks());
+        return effectiveWindow(delayTicks(), Math.max(bladeTicks(), gallowsWindupTicks()));
+    }
+
+    /**
+     * {@code detention.gallowsWindupTicks}: how long a gallows winds up between the lever and the drop (0.8.0 review H2).
+     * The order has to outlast it as it outlasts the blade, or a gallows could never strike under a short window.
+     */
+    public static int gallowsWindupTicks() {
+        try {
+            return McaCrimeConfig.COMMON.gallowsWindupTicks.get();
+        } catch (IllegalStateException | NullPointerException notLoaded) {
+            return 40;
+        }
     }
 
     /**

@@ -66,6 +66,19 @@ public class PilloryBlockEntity extends BlockEntity {
     public void noteToggle(@Nullable java.util.UUID actor, long now) {
         lastToggleActor = actor;
         lastToggleTick = now;
+        generation++;
+        setChanged();
+    }
+
+    /**
+     * Bumped on every open and close (0.8.0 review C2), and persisted: a load that began against one
+     * generation never closes the boards of the next one, and a pending gallows or guillotine act pinned to
+     * one occupancy never acts on another.
+     */
+    private long generation;
+
+    public long generation() {
+        return generation;
     }
 
     public PilloryBlockEntity(BlockPos pos, BlockState state) {
@@ -183,11 +196,13 @@ public class PilloryBlockEntity extends BlockEntity {
     protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
         tag.putBoolean(TAG_WAS_CROUCHING, occupantWasCrouching);
+        tag.putLong("Generation", generation);
     }
 
     @Override
     protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
         occupantWasCrouching = tag != null && tag.getBoolean(TAG_WAS_CROUCHING);
+        generation = tag == null ? 0L : tag.getLong("Generation");
     }
 }

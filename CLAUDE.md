@@ -65,6 +65,16 @@ mixin      thirteen common vanilla-only mixins: equipment capture, Thief worksit
 mixin/townstead  five plugin-gated Townstead mixins in a second, optional mixin config
 mixin/mca  MCA's native heart sites (hurt, killing penalty), its guard-alert friend test and its mailbox
            (news receipts), plugin-gated, in a third optional config
+mixin/locks  the Locks Reforged pick hook (0.8.0 review D4): one @Pseudo marker and its plugin, in a fourth
+           optional config; the probe and the ASM instrumentation live in locks/LocksPickInstrumentation
+help       the field guide: chapters, blocks, text (0.8.0); `/crime guide`, the craftable Field Guide
+locks      lock tampering law (`LockTamperingService`, pure `decide` table), the pick hook target
+           (`ForeignPickHook`) and its instrumentation
+justice    lawful-execution provenance (`ExecutionScope`) beside the thief-combat judgement
+guard      the player guard service: commissions, boards, tasks, rewards, lawful authority (0.8.0)
+npccrime   serious NPC crime: hidden profiles, episodes, the director, escrow delivery (0.8.0, off by default)
+evidence   case attachments: server facts vs. claims, bounded store. No Exposure adapter on this platform:
+           no NeoForge 1.21.1 Exposure build is verified, so `compat/ExposureBridge` only reports `unverified`
 network item audio command config util  plumbing
 ```
 
@@ -87,10 +97,17 @@ network item audio command config util  plumbing
 
 - Registration is imperative on the MOD bus in the `McaCrime` constructor. DeferredRegisters for items and creative tabs are attached in `item/CrimeItems.register`; villager professions are registered in `job/CriminalProfessions.register`. Gameplay handlers are `@EventBusSubscriber` (inherits FORGE bus) or on the mod bus. NeoForge uses a different annotation system; check the imports (`net.neoforged.*`).
 - Config is hand-written `ModConfigSpec`, **COMMON + CLIENT only, no SERVER spec**: common is server-authoritative, client is presentation only. `config/ConfigValidator` runs at setup and on every reload. 0.7.2 adds the common `[maskStation]` (`enableMaskStationCrafting`, `enableMaskRestyling`) and `[sandBottle]` sections, `memory.emptyHandApologyMode`, and client `sandParticles`. Seventeen COMMON settings can be owned by the world's game rules (0.7.9): read them through `config/CrimeWorldSettings.resolve(server)`, never straight from `McaCrimeConfig`, and call `CrimeWorldSettings.invalidate()` after changing one in a test, because the answer is memoized per tick.
-- Three mixin configs, all declared by `[[mixins]]` blocks in
+- Four mixin configs, all declared by `[[mixins]]` blocks in
   `src/main/resources/META-INF/neoforge.mods.toml` (NeoForge does not honour the Forge-era
-  `MixinConfigs` manifest attribute), and `checkJarContents` asserts exactly those three and no refmap
-  in any. `mcacrime.mixins.json` is required and targets **vanilla classes only**.
+  `MixinConfigs` manifest attribute), and `checkJarContents` asserts exactly those four and no refmap
+  in any. `mcacrime.locks.mixins.json` (0.8.0 review) is `required: false`: a `@Pseudo` marker on Locks
+  Reforged's lock-picking menu and `mixin/locks/LocksPickMixinPlugin`, which verifies the menu's layout
+  (every NeoForge build commits in `commitUnlock`) before `locks/LocksPickInstrumentation` inserts three
+  static calls into `locks/ForeignPickHook`. Nothing but the marker and the plugin may live in
+  `mixin/locks`: Mixin refuses to load any other class of a declared mixin package, which
+  `MixinConfigTest.theLocksMixinPackageHoldsOnlyTheMarkerAndThePlugin` enforces.
+  `LocksPickMixinTargetTest` replays the probe and instrumentation against the sibling
+  `../Locks_Reforged_1.21.1/build/libs` jars, or `-PlocksProbeJars=<a.jar>,<b.jar>`. `mcacrime.mixins.json` is required and targets **vanilla classes only**.
   `mcacrime.mca.mixins.json` (0.7.7) is `required: false`, gated by `mixin/mca/McaJusticeMixinPlugin`,
   which matches MCA's `VillagerEntityMCA.hurt`/`die`, `Relationship.onTragedy` and (0.7.9)
   `PlayerSaveData`'s inbox, constructor, `save`, `sendMail` and `getMail` by name and exact descriptor

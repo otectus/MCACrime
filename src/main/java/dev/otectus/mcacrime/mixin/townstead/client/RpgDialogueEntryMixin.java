@@ -1,6 +1,7 @@
 package dev.otectus.mcacrime.mixin.townstead.client;
 
 import dev.otectus.mcacrime.compat.TownsteadBridge;
+import dev.otectus.mcacrime.compat.TownsteadDialogueState;
 import dev.otectus.mcacrime.compat.TownsteadMixinStatus;
 import dev.otectus.mcacrime.compat.townstead.client.TownsteadDialogueBridge;
 import net.minecraft.client.gui.components.Button;
@@ -73,6 +74,14 @@ public abstract class RpgDialogueEntryMixin extends Screen {
             TownsteadMixinStatus.injected(TownsteadMixinStatus.HOOK_DIALOGUE_INIT);
             if (!TownsteadBridge.integrationEnabled()) {
                 return;
+            }
+            // Before the first frame: Townstead hides the HUD in render(), so this is the last moment the
+            // player's own setting can be read. Only the first init of a screen counts.
+            // Through the vanilla owner rather than this screen's inherited field, so the reobfuscated jar
+            // never has to resolve a vanilla member through this mixin's own type.
+            net.minecraft.client.Minecraft client = net.minecraft.client.Minecraft.getInstance();
+            if (client != null && client.options != null) {
+                TownsteadDialogueState.rememberHud(this, client.options.hideGui);
             }
             Button law = TownsteadDialogueBridge.buildLawButton(this);
             if (law != null) {

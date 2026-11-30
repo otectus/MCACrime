@@ -25,6 +25,10 @@ public final class CrimeActionIds {
     public static final ResourceLocation FRISK = McaCrime.id("frisk");
     /** A village ruler's royal decree, handed to a guard or court officer of their capital (0.7.8). */
     public static final ResourceLocation ROYAL_DECREE = McaCrime.id("royal_decree");
+    /** 0.8.0 review G: the player guard service's actions on a village guard or a witness. */
+    public static final ResourceLocation GUARD_ENLIST = McaCrime.id("guard_enlist");
+    public static final ResourceLocation GUARD_HANDOVER = McaCrime.id("guard_handover");
+    public static final ResourceLocation GUARD_INTERVIEW = McaCrime.id("guard_interview");
 
     private CrimeActionIds() {}
 }

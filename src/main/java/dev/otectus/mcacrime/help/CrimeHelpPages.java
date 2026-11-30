@@ -80,6 +80,9 @@ public final class CrimeHelpPages {
         for (CrimeHelpTopic related : topic.related()) {
             footer.append(Component.literal(" ")).append(related.link());
         }
+        // The full chapter lives in the field guide (0.8.0 review B1).
+        footer.append(Component.literal("  ")).append(Component.translatable("mcacrime.help.in_guide",
+                topic.chapter().link()).withStyle(ChatFormatting.DARK_GRAY));
         if (page < pages) {
             String next = topic.command() + " " + (page + 1);
             footer.append(Component.literal("  ")).append(Component.translatable("mcacrime.help.next")
@@ -97,6 +100,8 @@ public final class CrimeHelpPages {
     public static List<Component> overview() {
         List<Component> out = new ArrayList<>();
         out.add(Component.translatable("mcacrime.help.overview").withStyle(ChatFormatting.GOLD));
+        out.add(Component.translatable("mcacrime.help.overview.guide", GuideChapter.FIRST_STEPS.link())
+                .withStyle(ChatFormatting.GRAY));
         for (CrimeHelpTopic topic : CrimeHelpTopic.values()) {
             out.add(topic.link().append(Component.literal(" ").withStyle(ChatFormatting.RESET))
                     .append(Component.translatable(topic.summaryKey()).withStyle(ChatFormatting.GRAY)));

@@ -50,22 +50,47 @@ class PacketBoundsTest {
     @Test void anOverLimitPhysicalSnapshotIsRejected() {
         var buf = buffer();
         try {
+            buf.writeVarInt(7);      // snapshot id
+            buf.writeVarInt(0);      // batch index
+            buf.writeBoolean(true);  // last
             buf.writeVarInt(PacketBounds.MAX_PHYSICAL_SUBJECTS + 1);
             assertThrows(DecoderException.class, () -> PhysicalStateS2CPacket.STREAM_CODEC.decode(buf));
         } finally { buf.release(); }
     }
 
-    @Test void anOversizedSnapshotIsTruncatedOnTheWriteSideRatherThanMadeUndecodable() {
+    /**
+     * 0.8.0 review R04: a scope larger than one packet is split into batches sharing one snapshot id, never
+     * truncated; and a single batch can never be built over the bound.
+     */
+    @Test void anOversizedSnapshotIsBatchedRatherThanTruncated() {
         var views = new java.util.ArrayList<PhysicalRestraintView>();
         for (int i = 0; i < PacketBounds.MAX_PHYSICAL_SUBJECTS + 10; i++)
             views.add(PhysicalRestraintView.empty(UUID.randomUUID(), 1L, 1L));
-        var buf = buffer();
-        try {
-            PhysicalStateS2CPacket.STREAM_CODEC.encode(buf, new PhysicalStateS2CPacket(views));
-            assertEquals(PacketBounds.MAX_PHYSICAL_SUBJECTS,
-                    PhysicalStateS2CPacket.STREAM_CODEC.decode(buf).subjects().size());
-            assertEquals(0, buf.readableBytes());
-        } finally { buf.release(); }
+        var batches = PhysicalStateS2CPacket.batches(42, views);
+        assertEquals(2, batches.size());
+        assertTrue(batches.get(0).reset());
+        assertFalse(batches.get(0).last());
+        assertFalse(batches.get(1).reset());
+        assertTrue(batches.get(1).last());
+        int carried = 0;
+        for (PhysicalStateS2CPacket batch : batches) {
+            assertEquals(42, batch.snapshotId());
+            var buf = buffer();
+            try {
+                PhysicalStateS2CPacket.STREAM_CODEC.encode(buf, batch);
+                carried += PhysicalStateS2CPacket.STREAM_CODEC.decode(buf).subjects().size();
+                assertEquals(0, buf.readableBytes());
+            } finally { buf.release(); }
+        }
+        assertEquals(views.size(), carried, "every subject travels; none is dropped");
+        assertThrows(IllegalArgumentException.class, () -> new PhysicalStateS2CPacket(views));
+    }
+
+    @Test void anEmptyScopeIsOneClosingResetBatch() {
+        var batches = PhysicalStateS2CPacket.batches(1, java.util.List.of());
+        assertEquals(1, batches.size());
+        assertTrue(batches.get(0).reset());
+        assertTrue(batches.get(0).last());
     }
 
     @Test void aDurabilityFractionOutsideZeroToOneIsRejected() {

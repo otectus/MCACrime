@@ -1,0 +1,28 @@
+{
+  "type": "minecraft:block",
+  "random_sequence": "mcacrime:blocks/gallows",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "mcacrime:gallows"
+        }
+      ],
+      "conditions": [
+        {
+          "condition": "minecraft:survives_explosion"
+        },
+        {
+          "condition": "minecraft:block_state_property",
+          "block": "mcacrime:gallows",
+          "properties": {
+            "part": "lower"
+          }
+        }
+      ],
+      "bonus_rolls": 0
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "schema": "townstead:chronicle_event/v1",
+  "category": "crime.deed",
+  "weight": 10,
+  "rarity": "uncommon",
+  "keep": true,
+  "contexts": [
+    "live"
+  ],
+  "trigger": {
+    "type": "external",
+    "key": "mcacrime:deed"
+  },
+  "reach": "village",
+  "news_value": 3.0,
+  "roles": [
+    {
+      "id": "offender",
+      "kind": "player"
+    }
+  ],
+  "display": {
+    "headline": {
+      "translate": "chronicle.mcacrime.deed"
+    },
+    "params": [
+      "offender"
+    ]
+  }
+}

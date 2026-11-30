@@ -1,0 +1,854 @@
+package dev.otectus.mcacrime.npccrime;
+
+import dev.otectus.mcacrime.McaCrime;
+import dev.otectus.mcacrime.McaCrimeConfig;
+import dev.otectus.mcacrime.activity.CrimeActivityRegistry;
+import dev.otectus.mcacrime.activity.CrimeActivityView;
+import dev.otectus.mcacrime.ai.CrimeNavigation;
+import dev.otectus.mcacrime.ai.NpcAwareness;
+import dev.otectus.mcacrime.captivity.CaptureCommitResult;
+import dev.otectus.mcacrime.captivity.CustodyOwnerType;
+import dev.otectus.mcacrime.captivity.CustodyRecord;
+import dev.otectus.mcacrime.captivity.CustodyReleaseReason;
+import dev.otectus.mcacrime.captivity.CustodyService;
+import dev.otectus.mcacrime.compat.McaCompat;
+import dev.otectus.mcacrime.compat.mca.McaHandles;
+import dev.otectus.mcacrime.config.CrimeWorldSettings;
+import dev.otectus.mcacrime.crime.type.CrimeIds;
+import dev.otectus.mcacrime.detect.EntitySelectors;
+import dev.otectus.mcacrime.detention.DetentionService;
+import dev.otectus.mcacrime.enforcement.ActiveIncidentRegistry;
+import dev.otectus.mcacrime.incident.IncidentService;
+import dev.otectus.mcacrime.jail.JailService;
+import dev.otectus.mcacrime.jail.SafeCustodyDestination;
+import dev.otectus.mcacrime.ledger.CrimeFlag;
+import dev.otectus.mcacrime.mug.npc.MuggingThreats;
+import dev.otectus.mcacrime.mug.npc.StolenGoodsLedger;
+import dev.otectus.mcacrime.mug.npc.TheftExecutor;
+import dev.otectus.mcacrime.restraint.AppliedRestraint;
+import dev.otectus.mcacrime.restraint.RestraintDefinitions;
+import dev.otectus.mcacrime.restraint.RestraintService;
+import dev.otectus.mcacrime.restraint.RestraintSlot;
+import dev.otectus.mcacrime.state.world.CrimeWorldData;
+import dev.otectus.mcacrime.state.world.ServerMutationGate;
+import dev.otectus.mcacrime.tether.TetherService;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.Container;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * Serious NPC crime (0.8.0 review F3/F4): a bounded scheduler and the three activity loops it runs.
+ *
+ * <h2>Scheduling</h2>
+ * Only while the world's effective serious-crime switch is on, and only in loaded villages: one village considered per
+ * {@code npccrime.directorIntervalTicks}, on a rotating cursor, never more than
+ * {@code npccrime.maxActiveNpcCrimesPerVillage} episodes in it at once and never sooner than
+ * {@code npccrime.minTimeBetweenNpcCrimes} after its last. Actor and victim cool down separately. The existing thief
+ * mugging loop is untouched and keeps its own switches.
+ *
+ * <h2>The loops</h2>
+ * <ul>
+ *   <li>Theft: an opportunist (a profiled villager or a Thief) takes one real stack from an adult villager's own
+ *       inventory into its own, recorded in the stolen-goods ledger with the owner's identity, and walks off. Arrest
+ *       returns it through the ordinary paths; a villager owner gets it back in their inventory, or in durable
+ *       escrow until they can.</li>
+ *   <li>Assault: a violent offender walks up, makes a visible threat, and strikes with ordinary attributed melee
+ *       damage. Never lethal unless the server switched lethal attacks on and the village is under its daily
+ *       casualty limit; otherwise it stops short of killing. The victim may fight back under the self-defence rule.</li>
+ *   <li>Kidnapping: a kidnapper restrains its victim (system-issued tape, which returns nothing), holds them in its own
+ *       typed custody on an escort tether, and walks them to a nearby holding place, where it waits. Rescue, escape,
+ *       the captor's arrest or death, the victim's logout and the captivity limit all end it, once.</li>
+ * </ul>
+ *
+ * <h2>Consequences</h2>
+ * Each act commits an ordinary NPC incident (theft, harming a villager, assaulting a player, a killing, a kidnapping)
+ * under an id derived from the episode, with live witnesses; guards see an open incident and pursue as they do a
+ * mugger. Nobody's Karma or Heat moves, because villagers have neither.
+ *
+ * <h2>Stopping</h2>
+ * Switching serious crime off interrupts every episode cleanly and releases anybody held; cases are kept. An episode
+ * found mid-act after a restart ends there, and nothing is replayed.
+ */
+public final class NpcCrimeDirector {
+
+    private static final String OWNER = "npccrime/NpcCrimeDirector";
+    /** How far an actor looks for a victim. */
+    static final double VICTIM_RADIUS = 24.0D;
+    /** How close the visible threat begins. */
+    static final double THREAT_RANGE = 6.0D;
+    /** How long the threat is visible before the act. */
+    static final long THREAT_TICKS = 40L;
+    /** How long an approach may take before it is abandoned. */
+    static final long APPROACH_TICKS = 600L;
+    /** How long the act may take. */
+    static final long ACTION_TICKS = 400L;
+    /** How long an offender runs before the episode is over. */
+    static final long FLEE_TICKS = 200L;
+    /** Blows a violent offender lands before it runs. */
+    static final int MAX_HITS = 4;
+    static final float BLOW_DAMAGE = 3.0F;
+
+    private static int counter;
+    private static int advanceCounter;
+    private static int levelCursor;
+    private static int villageCursor;
+    private static long sessionStart = Long.MIN_VALUE;
+
+    private NpcCrimeDirector() {
+    }
+
+    static NpcCrimeStore store(MinecraftServer server) {
+        return CrimeWorldData.get(server).store(NpcCrimeStore.class);
+    }
+
+    // --- the tick ------------------------------------------------------------------------------------------------
+
+    public static void tick(@Nullable MinecraftServer server) {
+        if (server == null || !ServerMutationGate.allows(server)) {
+            return;
+        }
+        long now = server.overworld().getGameTime();
+        NpcCrimeStore store = store(server);
+        if (sessionStart == Long.MIN_VALUE) {
+            sessionStart = now;
+            recoverAfterRestart(server, store, now);
+        }
+        boolean on = enabled(server);
+        if (++advanceCounter >= 10) {
+            advanceCounter = 0;
+            if (!on) {
+                settleAll(server, store, now, "disabled");
+            } else {
+                advanceAll(server, store, now);
+            }
+        }
+        if (!on || ++counter < directorInterval()) {
+            return;
+        }
+        counter = 0;
+        store.prune(now);
+        try {
+            schedule(server, store, now);
+        } catch (RuntimeException failure) {
+            McaCrime.LOGGER.debug("MCA: Crime NPC crime director skipped a pass", failure);
+        }
+    }
+
+    /** Server stop. */
+    public static void reset() {
+        sessionStart = Long.MIN_VALUE;
+        counter = 0;
+        advanceCounter = 0;
+    }
+
+    static boolean enabled(MinecraftServer server) {
+        try {
+            return CrimeWorldSettings.resolve(server).seriousNpcCrime() && McaHandles.villageGeometryAvailable();
+        } catch (RuntimeException notReady) {
+            return false;
+        }
+    }
+
+    // --- scheduling ------------------------------------------------------------------------------------------------
+
+    static void schedule(MinecraftServer server, NpcCrimeStore store, long now) {
+        List<ServerLevel> levels = new ArrayList<>();
+        server.getAllLevels().forEach(levels::add);
+        if (levels.isEmpty()) {
+            return;
+        }
+        ServerLevel level = levels.get(Math.floorMod(levelCursor++, levels.size()));
+        List<Object> villages = new ArrayList<>();
+        for (Object village : McaHandles.villagesIn(level)) {
+            if (McaHandles.isRealVillage(village)) {
+                villages.add(village);
+            }
+        }
+        if (villages.isEmpty()) {
+            return;
+        }
+        Object village = villages.get(Math.floorMod(villageCursor++, villages.size()));
+        int villageId = McaHandles.villageIdOf(village);
+        String key = level.dimension().location() + "/" + villageId;
+        long active = store.live().stream().filter(e -> e.villageId() == villageId
+                && e.dimension().equals(level.dimension().location())).count();
+        if (active >= maxActive() || now - store.lastStart(key) < minBetween()) {
+            return;
+        }
+        List<LivingEntity> residents = new ArrayList<>();
+        for (Object resident : McaHandles.villageResidents(village, level)) {
+            if (resident instanceof LivingEntity living && living.isAlive() && living.level() == level) {
+                residents.add(living);
+            }
+        }
+        if (residents.isEmpty()) {
+            return;
+        }
+        RandomSource random = level.getRandom();
+        assignProfiles(store, residents, now, random);
+        List<NpcCrimeEpisode.Kind> kinds = new ArrayList<>();
+        if (theftOn()) {
+            kinds.add(NpcCrimeEpisode.Kind.THEFT);
+        }
+        if (violenceOn()) {
+            kinds.add(NpcCrimeEpisode.Kind.ASSAULT);
+        }
+        if (kidnappingOn()) {
+            kinds.add(NpcCrimeEpisode.Kind.KIDNAP);
+        }
+        if (kinds.isEmpty()) {
+            return;
+        }
+        NpcCrimeEpisode.Kind kind = kinds.get(random.nextInt(kinds.size()));
+        LivingEntity actor = chooseActor(server, store, residents, kind, now, random);
+        if (actor == null) {
+            return;
+        }
+        LivingEntity victim = chooseVictim(server, store, level, actor, kind, now);
+        if (victim == null) {
+            return;
+        }
+        boolean lethal = kind == NpcCrimeEpisode.Kind.ASSAULT && lethalOn()
+                && store.casualties(key, now / 24_000L) < maxCasualties();
+        long claim = CrimeActivityRegistry.claim(actor.getUUID(), level.dimension().location(),
+                CrimeActivityView.Kind.NPC_CRIME, OWNER, now, 200);
+        if (claim == CrimeActivityRegistry.REFUSED) {
+            return;
+        }
+        NpcCrimeEpisode episode = new NpcCrimeEpisode(UUID.randomUUID(), kind, actor.getUUID(), victim.getUUID(),
+                victim instanceof ServerPlayer, level.dimension().location(), villageId,
+                NpcCrimeEpisode.Stage.RESERVED, now, now, null, lethal, 0, "");
+        if (!store.put(episode)) {
+            CrimeActivityRegistry.releaseOwned(actor.getUUID(), CrimeActivityView.Kind.NPC_CRIME, OWNER);
+            return;
+        }
+        store.noteStart(key, now);
+        store.cooldown(actor.getUUID(), now + actorCooldown());
+        store.cooldown(victim.getUUID(), now + victimCooldown());
+        dev.otectus.mcacrime.util.CrimeDebug.crime("npc crime episode {} ({}) {} -> {}", episode.id(), kind,
+                actor.getUUID(), victim.getUUID());
+    }
+
+    /** At most one violent offender and one kidnapper per village, chosen among eligible adults, and kept. */
+    static void assignProfiles(NpcCrimeStore store, List<LivingEntity> residents, long now, RandomSource random) {
+        for (NpcCrimeStore.Archetype archetype : List.of(NpcCrimeStore.Archetype.VIOLENT, NpcCrimeStore.Archetype.KIDNAPPER)) {
+            if (archetype == NpcCrimeStore.Archetype.VIOLENT && !violenceOn()
+                    || archetype == NpcCrimeStore.Archetype.KIDNAPPER && !kidnappingOn()) {
+                continue;
+            }
+            boolean present = false;
+            List<LivingEntity> eligible = new ArrayList<>();
+            for (LivingEntity resident : residents) {
+                NpcCrimeStore.Profile profile = store.profile(resident.getUUID());
+                if (profile != null && profile.archetype() == archetype) {
+                    present = true;
+                    break;
+                }
+                if (profile == null && eligibleOffender(resident)) {
+                    eligible.add(resident);
+                }
+            }
+            if (!present && !eligible.isEmpty() && random.nextInt(4) == 0) {
+                store.setProfile(eligible.get(random.nextInt(eligible.size())).getUUID(), archetype, "director", now);
+            }
+        }
+    }
+
+    @Nullable
+    static LivingEntity chooseActor(MinecraftServer server, NpcCrimeStore store, List<LivingEntity> residents,
+                                    NpcCrimeEpisode.Kind kind, long now, RandomSource random) {
+        List<LivingEntity> out = new ArrayList<>();
+        for (LivingEntity resident : residents) {
+            if (!eligibleOffender(resident) || store.cooling(resident.getUUID(), now)
+                    || store.involving(resident.getUUID()) != null || busy(server, resident)) {
+                continue;
+            }
+            NpcCrimeStore.Profile profile = store.profile(resident.getUUID());
+            NpcCrimeStore.Archetype archetype = profile == null ? null : profile.archetype();
+            boolean fits = switch (kind) {
+                case THEFT -> archetype == NpcCrimeStore.Archetype.OPPORTUNIST
+                        || dev.otectus.mcacrime.job.CriminalProfessions.THIEF_ID.equals(
+                        McaCompat.getProfessionId(resident).orElse(null));
+                case ASSAULT -> archetype == NpcCrimeStore.Archetype.VIOLENT;
+                case KIDNAP -> archetype == NpcCrimeStore.Archetype.KIDNAPPER;
+            };
+            if (fits) {
+                out.add(resident);
+            }
+        }
+        return out.isEmpty() ? null : out.get(random.nextInt(out.size()));
+    }
+
+    /** An adult MCA villager, not a guard, awake, free and able to walk. */
+    static boolean eligibleOffender(LivingEntity entity) {
+        return McaCompat.isMcaVillager(entity) && McaCompat.isAdult(entity) && !McaCompat.isGuard(entity)
+                && !EntitySelectors.isResponder(entity) && !McaCompat.isVillagerSleeping(entity)
+                && NpcAwareness.canNavigate(entity) && entity instanceof Mob;
+    }
+
+    /** Held, detained, restrained, or claimed by somebody with authority. */
+    static boolean busy(MinecraftServer server, LivingEntity entity) {
+        CrimeWorldData data = CrimeWorldData.get(server);
+        var physical = data.physicalRestraint(entity.getUUID());
+        return data.getCustody(entity.getUUID()) != null || physical != null && physical.restrained()
+                || DetentionService.forSubject(data, entity.getUUID()).isPresent()
+                || CrimeActivityRegistry.activeFor(entity.getUUID(), entity.level().getGameTime()).isPresent();
+    }
+
+    @Nullable
+    static LivingEntity chooseVictim(MinecraftServer server, NpcCrimeStore store, ServerLevel level, LivingEntity actor,
+                                     NpcCrimeEpisode.Kind kind, long now) {
+        LivingEntity best = null;
+        double bestDistance = Double.MAX_VALUE;
+        AABB box = actor.getBoundingBox().inflate(VICTIM_RADIUS);
+        for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class, box, LivingEntity::isAlive)) {
+            if (candidate == actor || store.cooling(candidate.getUUID(), now) || store.involving(candidate.getUUID()) != null
+                    || !eligibleVictim(server, candidate, kind)) {
+                continue;
+            }
+            double distance = candidate.distanceToSqr(actor);
+            if (distance >= bestDistance) {
+                continue;
+            }
+            Path path = ((Mob) actor).getNavigation().createPath(candidate, 1);
+            if (path == null || !path.canReach()) {
+                continue;
+            }
+            best = candidate;
+            bestDistance = distance;
+        }
+        return best;
+    }
+
+    static boolean eligibleVictim(MinecraftServer server, LivingEntity candidate, NpcCrimeEpisode.Kind kind) {
+        if (candidate instanceof ServerPlayer player) {
+            if (player.isCreative() || player.isSpectator() || JailService.isJailed(player) || busy(server, player)) {
+                return false;
+            }
+            return kind == NpcCrimeEpisode.Kind.ASSAULT || kind == NpcCrimeEpisode.Kind.KIDNAP && kidnapPlayersOn();
+        }
+        if (!McaCompat.isMcaVillager(candidate) || !McaCompat.isAdult(candidate) || McaCompat.isGuard(candidate)
+                || EntitySelectors.isResponder(candidate) || busy(server, candidate)) {
+            return false;
+        }
+        if (kind == NpcCrimeEpisode.Kind.THEFT) {
+            return McaCompat.villagerInventory(candidate).map(NpcCrimeDirector::hasValuable).orElse(false);
+        }
+        return true;
+    }
+
+    static boolean hasValuable(Container container) {
+        for (int i = 0; i < container.getContainerSize(); i++) {
+            if (!container.getItem(i).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // --- advancing -----------------------------------------------------------------------------------------------
+
+    static void advanceAll(MinecraftServer server, NpcCrimeStore store, long now) {
+        int budget = 32;
+        for (NpcCrimeEpisode episode : store.live()) {
+            if (budget-- <= 0) {
+                return;
+            }
+            try {
+                advance(server, store, episode, now);
+            } catch (RuntimeException failure) {
+                McaCrime.LOGGER.warn("MCA: Crime ended NPC crime episode {} after an error", episode.id(), failure);
+                end(server, store, episode, NpcCrimeEpisode.Stage.INTERRUPTED, now, "error");
+            }
+        }
+    }
+
+    static void advance(MinecraftServer server, NpcCrimeStore store, NpcCrimeEpisode episode, long now) {
+        ServerLevel level = JailService.resolveLevel(server, episode.dimension());
+        Entity actorEntity = level == null ? null : level.getEntity(episode.actor());
+        Entity victimEntity = level == null ? null : server.getPlayerList().getPlayer(episode.victim()) != null
+                ? server.getPlayerList().getPlayer(episode.victim()) : level.getEntity(episode.victim());
+        if (!(actorEntity instanceof Mob actor) || !actor.isAlive()) {
+            // The offender is gone or dead: whatever they held is let go, once, and the cases stand.
+            end(server, store, episode, NpcCrimeEpisode.Stage.RECOVERED, now, "actor_gone");
+            return;
+        }
+        if (!(victimEntity instanceof LivingEntity victim) || victim.level() != level) {
+            end(server, store, episode, NpcCrimeEpisode.Stage.INTERRUPTED, now, "victim_gone");
+            return;
+        }
+        CrimeWorldData data = CrimeWorldData.get(server);
+        CustodyRecord actorHeld = data.getCustody(actor.getUUID());
+        if (actorHeld != null || DetentionService.forSubject(data, actor.getUUID()).isPresent()) {
+            // Arrested, detained or held: the law has taken over.
+            end(server, store, episode, NpcCrimeEpisode.Stage.INTERRUPTED, now, "stopped");
+            return;
+        }
+        CrimeActivityRegistry.claim(actor.getUUID(), level.dimension().location(), CrimeActivityView.Kind.NPC_CRIME,
+                OWNER, now, 200);
+        switch (episode.stage()) {
+            case RESERVED -> {
+                walk(actor, victim.blockPosition());
+                store.put(episode.to(NpcCrimeEpisode.Stage.APPROACHING, now));
+            }
+            case APPROACHING -> {
+                if (actor.distanceToSqr(victim) <= THREAT_RANGE * THREAT_RANGE && actor.hasLineOfSight(victim)) {
+                    threaten(level, episode, actor, victim, now);
+                    store.put(episode.to(NpcCrimeEpisode.Stage.THREAT, now));
+                } else if (now - episode.stageAt() > APPROACH_TICKS) {
+                    end(server, store, episode, NpcCrimeEpisode.Stage.INTERRUPTED, now, "no_approach");
+                } else if (now % 20L < 10L) {
+                    walk(actor, victim.blockPosition());
+                }
+            }
+            case THREAT -> {
+                walk(actor, victim.blockPosition());
+                if (now - episode.stageAt() >= THREAT_TICKS) {
+                    store.put(episode.to(NpcCrimeEpisode.Stage.ACTION, now));
+                }
+            }
+            case ACTION -> act(server, store, level, episode, actor, victim, now);
+            case FLEEING -> {
+                if (now - episode.stageAt() >= FLEE_TICKS) {
+                    end(server, store, episode, NpcCrimeEpisode.Stage.COMPLETED, now, "");
+                }
+            }
+            case HOLDING -> hold(server, store, level, episode, actor, victim, now);
+            default -> {
+            }
+        }
+    }
+
+    /** The visible threat: the victim (a player) is told, nearby players see it, guards may respond. */
+    static void threaten(ServerLevel level, NpcCrimeEpisode episode, Mob actor, LivingEntity victim, long now) {
+        MuggingThreats.opened(episode.id(), actor.getUUID(), victim.getUUID(), now);
+        String act = switch (episode.kind()) {
+            case THEFT -> "theft";
+            case ASSAULT -> "assault";
+            case KIDNAP -> "kidnap";
+        };
+        ActiveIncidentRegistry.open(new ActiveIncidentRegistry.ActiveIncident(episode.incident(act), actor.getUUID(),
+                victim.getUUID(), level.dimension(), now, EnumSet.of(CrimeFlag.NPC_OFFENDER),
+                ActiveIncidentRegistry.Phase.THREAT));
+        if (episode.kind() == NpcCrimeEpisode.Kind.THEFT) {
+            return; // a pickpocket does not announce itself; only the act is visible
+        }
+        Component warning = Component.translatable("mcacrime.npccrime.threat." + act, actor.getDisplayName(),
+                victim.getDisplayName());
+        if (victim instanceof ServerPlayer player) {
+            player.sendSystemMessage(warning);
+        }
+        for (ServerPlayer near : level.getEntitiesOfClass(ServerPlayer.class, actor.getBoundingBox().inflate(16.0D))) {
+            if (near != victim && near.hasLineOfSight(actor)) {
+                near.displayClientMessage(warning, true);
+            }
+        }
+    }
+
+    static void act(MinecraftServer server, NpcCrimeStore store, ServerLevel level, NpcCrimeEpisode episode, Mob actor,
+                    LivingEntity victim, long now) {
+        if (now - episode.stageAt() > ACTION_TICKS) {
+            flee(store, episode, actor, victim, now, "timeout");
+            return;
+        }
+        double reach = episode.kind() == NpcCrimeEpisode.Kind.ASSAULT ? 2.5D : 2.0D;
+        if (actor.distanceToSqr(victim) > reach * reach || !actor.hasLineOfSight(victim)) {
+            walk(actor, victim.blockPosition());
+            if (episode.kind() == NpcCrimeEpisode.Kind.ASSAULT && actor.distanceToSqr(victim) > 144.0D && episode.hits() > 0) {
+                flee(store, episode, actor, victim, now, "victim_fled");
+            }
+            return;
+        }
+        switch (episode.kind()) {
+            case THEFT -> steal(server, store, level, episode, actor, victim, now);
+            case ASSAULT -> strike(server, store, level, episode, actor, victim, now);
+            case KIDNAP -> seize(server, store, level, episode, actor, victim, now);
+        }
+    }
+
+    /** One real stack from the villager's own inventory into the thief's. Nothing is invented. */
+    static void steal(MinecraftServer server, NpcCrimeStore store, ServerLevel level, NpcCrimeEpisode episode, Mob actor,
+                      LivingEntity victim, long now) {
+        Container from = McaCompat.villagerInventory(victim).orElse(null);
+        Container into = McaCompat.villagerInventory(actor).orElse(null);
+        if (from == null || into == null) {
+            flee(store, episode, actor, victim, now, "nothing");
+            return;
+        }
+        int slot = valuableSlot(from);
+        if (slot < 0) {
+            flee(store, episode, actor, victim, now, "nothing");
+            return;
+        }
+        ItemStack taken = from.getItem(slot).copy();
+        int room = roomFor(into, taken);
+        if (room <= 0) {
+            flee(store, episode, actor, victim, now, "full");
+            return;
+        }
+        taken.setCount(Math.min(room, taken.getCount()));
+        from.removeItem(slot, taken.getCount());
+        insert(into, taken.copy());
+        from.setChanged();
+        into.setChanged();
+        actor.swing(InteractionHand.MAIN_HAND);
+        UUID incident = episode.incident("theft");
+        CrimeWorldData data = CrimeWorldData.get(server);
+        StolenGoodsLedger.record(data, server.registryAccess(), incident, actor.getUUID(), victim.getUUID(),
+                new TheftExecutor.TheftResult(taken, 0L), now);
+        commit(level, incident, actor, CrimeIds.THEFT, victim);
+        ActiveIncidentRegistry.advance(actor.getUUID(), ActiveIncidentRegistry.Phase.COMMITTED);
+        flee(store, episode.withOutcome("stole"), actor, victim, now, "");
+    }
+
+    static int valuableSlot(Container container) {
+        int any = -1;
+        for (int i = 0; i < container.getContainerSize(); i++) {
+            ItemStack stack = container.getItem(i);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            if (stack.is(Items.EMERALD) || stack.is(Items.GOLD_INGOT) || stack.is(Items.DIAMOND)) {
+                return i;
+            }
+            if (any < 0) {
+                any = i;
+            }
+        }
+        return any;
+    }
+
+    static int roomFor(Container container, ItemStack stack) {
+        int room = 0;
+        for (int i = 0; i < container.getContainerSize(); i++) {
+            ItemStack held = container.getItem(i);
+            if (held.isEmpty()) {
+                room += stack.getMaxStackSize();
+            } else if (ItemStack.isSameItemSameComponents(held, stack)) {
+                room += held.getMaxStackSize() - held.getCount();
+            }
+        }
+        return room;
+    }
+
+    static void insert(Container container, ItemStack stack) {
+        for (int i = 0; i < container.getContainerSize() && !stack.isEmpty(); i++) {
+            ItemStack held = container.getItem(i);
+            if (!held.isEmpty() && ItemStack.isSameItemSameComponents(held, stack)) {
+                int move = Math.min(stack.getCount(), held.getMaxStackSize() - held.getCount());
+                held.grow(move);
+                stack.shrink(move);
+            }
+        }
+        for (int i = 0; i < container.getContainerSize() && !stack.isEmpty(); i++) {
+            if (container.getItem(i).isEmpty()) {
+                container.setItem(i, stack.split(stack.getMaxStackSize()));
+            }
+        }
+    }
+
+    /** One blow, every second, attributed to the offender. Stops short of killing unless lethal. */
+    static void strike(MinecraftServer server, NpcCrimeStore store, ServerLevel level, NpcCrimeEpisode episode, Mob actor,
+                       LivingEntity victim, long now) {
+        if (now % 20L >= 10L) {
+            return;
+        }
+        float damage = BLOW_DAMAGE;
+        if (!episode.lethal()) {
+            damage = Math.min(damage, victim.getHealth() - 1.0F);
+            if (damage <= 0.0F) {
+                flee(store, episode, actor, victim, now, "spared");
+                return;
+            }
+        }
+        actor.swing(InteractionHand.MAIN_HAND);
+        boolean landed = victim.hurt(level.damageSources().mobAttack(actor), damage);
+        if (!landed) {
+            return; // shields, invulnerability, protection: nothing happened, and nothing is charged
+        }
+        NpcCrimeEpisode next = episode.hit().withOutcome("harmed");
+        store.put(next);
+        commit(level, episode.incident("assault"), actor,
+                victim instanceof ServerPlayer ? CrimeIds.ASSAULT_PLAYER : CrimeIds.HARM_VILLAGER, victim);
+        ActiveIncidentRegistry.advance(actor.getUUID(), ActiveIncidentRegistry.Phase.COMMITTED);
+        if (!victim.isAlive()) {
+            // A confirmed death: the killing is its own act, committed once.
+            commit(level, episode.incident("kill"), actor,
+                    victim instanceof ServerPlayer ? CrimeIds.MURDER_PLAYER : CrimeIds.KILL_VILLAGER, victim);
+            if (!(victim instanceof ServerPlayer)) {
+                store.noteCasualty(episode.dimension() + "/" + episode.villageId(), now / 24_000L);
+            }
+            flee(store, next.withOutcome("killed"), actor, victim, now, "");
+            return;
+        }
+        if (next.hits() >= MAX_HITS) {
+            flee(store, next, actor, victim, now, "");
+        }
+    }
+
+    /** Restrains and takes the victim, then heads for a holding place. */
+    static void seize(MinecraftServer server, NpcCrimeStore store, ServerLevel level, NpcCrimeEpisode episode, Mob actor,
+                      LivingEntity victim, long now) {
+        if (!RestraintService.restrainable(victim)) {
+            flee(store, episode, actor, victim, now, "not_restrainable");
+            return;
+        }
+        if (CustodyService.captureByNpc(server, actor, victim) != CaptureCommitResult.CAPTURED) {
+            flee(store, episode, actor, victim, now, "held_elsewhere");
+            return;
+        }
+        CustodyRecord custody = CrimeWorldData.get(server).getCustody(victim.getUUID());
+        RestraintService.applySystemIssued(victim, RestraintDefinitions.DUCK_TAPE_ARMS, RestraintSlot.ARMS,
+                AppliedRestraint.ApplicationContext.UNLAWFUL, custody == null ? null : custody.getCustodyId());
+        TetherService.escort(actor, victim);
+        actor.swing(InteractionHand.MAIN_HAND);
+        commit(level, episode.incident("kidnap"), actor, CrimeIds.KIDNAP, victim);
+        ActiveIncidentRegistry.advance(actor.getUUID(), ActiveIncidentRegistry.Phase.COMMITTED);
+        BlockPos hideout = hideout(level, actor, victim).orElse(actor.blockPosition());
+        walk(actor, hideout);
+        store.put(episode.withDestination(hideout).withOutcome("held").to(NpcCrimeEpisode.Stage.HOLDING, now));
+        if (victim instanceof ServerPlayer player) {
+            player.sendSystemMessage(Component.translatable("mcacrime.npccrime.taken", actor.getDisplayName()));
+        }
+    }
+
+    /** A loaded, safe, reachable place 12 to 24 blocks away from where the victim was taken. */
+    static Optional<BlockPos> hideout(ServerLevel level, Mob actor, LivingEntity victim) {
+        RandomSource random = level.getRandom();
+        for (int attempt = 0; attempt < 8; attempt++) {
+            double angle = random.nextDouble() * Math.PI * 2.0D;
+            int distance = 12 + random.nextInt(13);
+            BlockPos probe = BlockPos.containing(victim.getX() + Math.cos(angle) * distance, victim.getY(),
+                    victim.getZ() + Math.sin(angle) * distance);
+            if (!level.isLoaded(probe)) {
+                continue;
+            }
+            BlockPos stand = SafeCustodyDestination.validate(level, probe, 4).orElse(null);
+            if (stand == null) {
+                continue;
+            }
+            Path path = actor.getNavigation().createPath(stand, 1);
+            if (path != null && path.canReach()) {
+                return Optional.of(stand);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Waits at the holding place until rescue, escape or the captivity limit. */
+    static void hold(MinecraftServer server, NpcCrimeStore store, ServerLevel level, NpcCrimeEpisode episode, Mob actor,
+                     LivingEntity victim, long now) {
+        CustodyRecord custody = CrimeWorldData.get(server).getCustody(victim.getUUID());
+        if (custody == null || custody.getOwner().type() != CustodyOwnerType.NPC_CAPTOR
+                || !custody.getOwner().ownerUuid().map(actor.getUUID()::equals).orElse(false)) {
+            // Rescued, escaped, or taken by the law: nothing of ours is left to release.
+            end(server, store, episode, NpcCrimeEpisode.Stage.COMPLETED, now, "freed");
+            return;
+        }
+        long limit = episode.victimIsPlayer() ? playerCaptivityMax() : villagerCaptivityMax();
+        if (now - episode.stageAt() >= limit) {
+            end(server, store, episode, NpcCrimeEpisode.Stage.COMPLETED, now, "limit");
+            return;
+        }
+        if (episode.destination() != null && actor.blockPosition().distSqr(episode.destination()) > 4.0D
+                && now % 40L < 10L) {
+            walk(actor, episode.destination());
+        }
+    }
+
+    static void flee(NpcCrimeStore store, NpcCrimeEpisode episode, Mob actor, LivingEntity victim, long now,
+                     String reason) {
+        Vec3 away = actor.position().subtract(victim.position());
+        if (away.lengthSqr() < 1.0E-4D) {
+            away = new Vec3(1.0D, 0.0D, 0.0D);
+        }
+        Vec3 target = actor.position().add(away.normalize().scale(16.0D));
+        walk(actor, BlockPos.containing(target));
+        NpcCrimeEpisode next = reason.isEmpty() ? episode : episode.withOutcome(reason);
+        store.put(next.to(NpcCrimeEpisode.Stage.FLEEING, now));
+    }
+
+    /** Ends an episode once: threats closed, a held victim released, the offender's claim given back. */
+    static void end(MinecraftServer server, NpcCrimeStore store, NpcCrimeEpisode episode, NpcCrimeEpisode.Stage stage,
+                    long now, String reason) {
+        MuggingThreats.closed(episode.id(), episode.actor(), episode.victim(), now);
+        ActiveIncidentRegistry.get(episode.actor()).ifPresent(open -> {
+            if (open.victimId().equals(episode.victim())) {
+                ActiveIncidentRegistry.close(episode.actor());
+            }
+        });
+        CustodyRecord custody = CrimeWorldData.get(server).getCustody(episode.victim());
+        if (custody != null && custody.getOwner().type() == CustodyOwnerType.NPC_CAPTOR
+                && custody.getOwner().ownerUuid().map(episode.actor()::equals).orElse(false)) {
+            CustodyService.release(server, episode.victim(), stage == NpcCrimeEpisode.Stage.RECOVERED
+                    ? CustodyReleaseReason.CAPTOR_GONE : CustodyReleaseReason.RELEASED_BY_CAPTOR);
+            TetherService.endEscort(server, episode.victim(), TetherService.DetachReason.ADMINISTRATIVE);
+            ServerPlayer player = server.getPlayerList().getPlayer(episode.victim());
+            if (player != null) {
+                player.sendSystemMessage(Component.translatable("mcacrime.npccrime.released"));
+            }
+        }
+        CrimeActivityRegistry.releaseOwned(episode.actor(), CrimeActivityView.Kind.NPC_CRIME, OWNER);
+        NpcCrimeEpisode ended = reason.isEmpty() ? episode : episode.withOutcome(reason);
+        store.put(ended.to(stage, now));
+    }
+
+    /** Switching serious crime off: every live episode ends, cleanly, and anybody held is let go. */
+    static void settleAll(MinecraftServer server, NpcCrimeStore store, long now, String reason) {
+        for (NpcCrimeEpisode episode : store.live()) {
+            end(server, store, episode, NpcCrimeEpisode.Stage.INTERRUPTED, now, reason);
+        }
+    }
+
+    /** After a restart nothing is replayed: every episode that was running ends, and its captive is freed. */
+    static void recoverAfterRestart(MinecraftServer server, NpcCrimeStore store, long now) {
+        for (NpcCrimeEpisode episode : store.live()) {
+            end(server, store, episode, NpcCrimeEpisode.Stage.RECOVERED, now, "restart");
+        }
+    }
+
+    /** A player victim logged out: their captivity ends at once. Never held while away. */
+    public static void onLogout(ServerPlayer player) {
+        MinecraftServer server = player.getServer();
+        if (server == null || !ServerMutationGate.allows(server)) {
+            return;
+        }
+        NpcCrimeStore store = store(server);
+        NpcCrimeEpisode episode = store.involving(player.getUUID());
+        if (episode != null) {
+            end(server, store, episode, NpcCrimeEpisode.Stage.INTERRUPTED, server.overworld().getGameTime(), "logout");
+        }
+    }
+
+    static void commit(ServerLevel level, UUID incident, LivingEntity offender, ResourceLocation crime, LivingEntity victim) {
+        IncidentService.commitNpc(incident, offender, crime, victim, level, "npc_episode",
+                Set.of(CrimeFlag.NPC_OFFENDER));
+    }
+
+    static void walk(Mob actor, BlockPos to) {
+        Path path = actor.getNavigation().createPath(to, 1);
+        if (path != null) {
+            CrimeNavigation.start(actor, path, to, 1.0D, McaCompat.isMcaVillager(actor));
+        }
+    }
+
+    // --- operator ------------------------------------------------------------------------------------------------
+
+    /** Sets or clears one villager's profile. */
+    public static boolean setProfile(MinecraftServer server, UUID villager, @Nullable NpcCrimeStore.Archetype archetype) {
+        return store(server).setProfile(villager, archetype, "operator", server.overworld().getGameTime());
+    }
+
+    /** Ends one episode by id prefix, cleanly. */
+    public static boolean stop(MinecraftServer server, String idPrefix) {
+        NpcCrimeStore store = store(server);
+        for (NpcCrimeEpisode episode : store.live()) {
+            if (episode.id().toString().startsWith(idPrefix)) {
+                end(server, store, episode, NpcCrimeEpisode.Stage.INTERRUPTED, server.overworld().getGameTime(),
+                        "operator");
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // --- settings ------------------------------------------------------------------------------------------------
+
+    static boolean theftOn() {
+        return read(() -> McaCrimeConfig.COMMON.npcCrimeTheft.get(), true);
+    }
+
+    static boolean violenceOn() {
+        return read(() -> McaCrimeConfig.COMMON.npcCrimeViolence.get(), true);
+    }
+
+    static boolean kidnappingOn() {
+        return read(() -> McaCrimeConfig.COMMON.npcCrimeKidnapping.get(), true);
+    }
+
+    static boolean lethalOn() {
+        return read(() -> McaCrimeConfig.COMMON.npcLethalAttacks.get(), false);
+    }
+
+    static boolean kidnapPlayersOn() {
+        return read(() -> McaCrimeConfig.COMMON.npcKidnapPlayers.get(), false);
+    }
+
+    static int maxActive() {
+        return readInt(() -> McaCrimeConfig.COMMON.maxActiveNpcCrimesPerVillage.get(), 2);
+    }
+
+    static long minBetween() {
+        return readInt(() -> McaCrimeConfig.COMMON.minTimeBetweenNpcCrimes.get(), 6000);
+    }
+
+    static int directorInterval() {
+        return Math.max(20, readInt(() -> McaCrimeConfig.COMMON.npcCrimeDirectorIntervalTicks.get(), 200));
+    }
+
+    static long actorCooldown() {
+        return readInt(() -> McaCrimeConfig.COMMON.npcCrimeActorCooldownTicks.get(), 12000);
+    }
+
+    static long victimCooldown() {
+        return readInt(() -> McaCrimeConfig.COMMON.npcCrimeVictimCooldownTicks.get(), 24000);
+    }
+
+    static int maxCasualties() {
+        return readInt(() -> McaCrimeConfig.COMMON.npcCrimeMaxCasualtiesPerDay.get(), 1);
+    }
+
+    static long playerCaptivityMax() {
+        return readInt(() -> McaCrimeConfig.COMMON.npcPlayerCaptivityMaxTicks.get(), 6000);
+    }
+
+    static long villagerCaptivityMax() {
+        return readInt(() -> McaCrimeConfig.COMMON.npcVillagerCaptivityMaxTicks.get(), 24000);
+    }
+
+    private static boolean read(java.util.function.Supplier<Boolean> value, boolean fallback) {
+        try {
+            Boolean read = value.get();
+            return read == null ? fallback : read;
+        } catch (IllegalStateException notLoaded) {
+            return fallback;
+        }
+    }
+
+    private static int readInt(java.util.function.Supplier<Integer> value, int fallback) {
+        try {
+            Integer read = value.get();
+            return read == null ? fallback : read;
+        } catch (IllegalStateException notLoaded) {
+            return fallback;
+        }
+    }
+
+    /** For diagnostics. */
+    public static OptionalInt activeEpisodes(MinecraftServer server) {
+        return OptionalInt.of(store(server).live().size());
+    }
+}

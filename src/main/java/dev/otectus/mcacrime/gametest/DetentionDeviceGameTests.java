@@ -178,8 +178,9 @@ public final class DetentionDeviceGameTests {
      *
      * <p>Invulnerability stands in for the totem, the revive mod and the other mod's damage handler:
      * the blow is refused, the subject lives, and the head, the bounty and the custody closure that
-     * only a confirmed death may trigger do not happen. The order survives, because none of its seven
-     * clearing rules has fired.
+     * only a confirmed death may trigger do not happen. The order is spent all the same (0.8.0 review H1): a
+     * strike that did not kill is a completed attempt, cleared as {@code ATTEMPTED}, and a second blow needs a
+     * fresh order and a fresh deliberate use rather than an automatic retry.
      */
     @GameTest(template = "platform", timeoutTicks = 300, batch = "detention_devices")
     public static void aCancelledDeathResolvesNothing(GameTestHelper helper) {
@@ -200,8 +201,8 @@ public final class DetentionDeviceGameTests {
             helper.assertTrue(occupant.isAlive(), "an invulnerable subject was executed anyway");
             helper.assertTrue(DetentionService.forSubject(data, condemned).isPresent(),
                     "a cancelled death released the condemned from the device");
-            helper.assertTrue(!ExecutionAuthorization.all().isEmpty(),
-                    "a cancelled death cleared the order, which none of the seven rules says it may");
+            helper.assertTrue(ExecutionAuthorization.all().isEmpty(),
+                    "a strike that did not kill left its order armed for an automatic retry");
         } finally {
             ExecutionAuthorization.bind(null);
             ExecutionAuthorization.clearAll();

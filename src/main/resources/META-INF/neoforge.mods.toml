@@ -39,6 +39,13 @@ description='''${mod_description}'''
 [[mixins]]
     config="mcacrime.mca.mixins.json"
 
+# The Locks Reforged pick hook (0.8.0 review D4), the fourth config and optional like the others. One @Pseudo
+# marker on Locks Reforged's lock-picking menu; its plugin verifies the menu's layout from the class bytes before
+# inserting three calls into MCA: Crime, and refuses (reporting why in /crime debug integrations) any layout it was
+# not verified against.
+[[mixins]]
+    config="mcacrime.locks.mixins.json"
+
 [[dependencies.${mod_id}]]
     modId="neoforge"
     type="required"

@@ -44,8 +44,11 @@ public final class CrimeNetwork {
     // status; 18 (0.7.8) adds the royal decree menu and its answer. 20 (0.7.9) adds the player-report
     // menu, submission, receipt request and receipt projection, and is the number the Forge 1.20.1 build
     // uses for the same payload set (it never used 19 here). 21 (0.8.0) adds the server-rules payload the
-    // key ring tooltip quotes its capacity from, as on Forge. Update clients and server together.
-    private static final String PROTOCOL_VERSION = "21";
+    // key ring tooltip quotes its capacity from, as on Forge. 22 (the 0.8.0 review, as on Forge) carries the
+    // device descriptor and rig in every physical-state view, batches scoped snapshots under one snapshot id,
+    // names a generation on removals, widens the server-rules snapshot, and adds the field guide payload.
+    // Update clients and server together.
+    private static final String PROTOCOL_VERSION = "22";
 
     private CrimeNetwork() {
     }
@@ -157,6 +160,20 @@ public final class CrimeNetwork {
                 RequestPlayerReportsC2SPacket::handle);
         registrar.playToClient(PlayerReportsS2CPacket.TYPE, PlayerReportsS2CPacket.STREAM_CODEC,
                 CrimeClientPayloadRouter::handlePlayerReports);
+        // 0.8.0 review, protocol 22: the field guide.
+        registrar.playToClient(OpenGuideS2CPacket.TYPE, OpenGuideS2CPacket.STREAM_CODEC,
+                CrimeClientPayloadRouter::handleOpenGuide);
+    }
+
+    /**
+     * Opens the field guide for one player at a chapter, with the server's rules as they stand now (0.8.0 B1).
+     */
+    public static void openGuide(ServerPlayer player, @javax.annotation.Nullable String chapter) {
+        if (player == null) {
+            return;
+        }
+        sendServerRules(player);
+        PacketDistributor.sendToPlayer(player, new OpenGuideS2CPacket(chapter));
     }
 
     /** The report picker, to the reporter alone. */
@@ -437,7 +454,7 @@ public final class CrimeNetwork {
 
     /** Tells one client the server settings its tooltips quote (0.8.0). Login, beside the weapon policy. */
     public static void sendServerRules(ServerPlayer player) {
-        PacketDistributor.sendToPlayer(player, ServerRulesS2CPacket.fromConfig());
+        PacketDistributor.sendToPlayer(player, ServerRulesS2CPacket.of(player.getServer()));
     }
 
     /** Re-sends them to everybody after a config reload. */
@@ -445,7 +462,7 @@ public final class CrimeNetwork {
         if (server == null) {
             return;
         }
-        PacketDistributor.sendToAllPlayers(ServerRulesS2CPacket.fromConfig());
+        PacketDistributor.sendToAllPlayers(ServerRulesS2CPacket.of(server));
     }
 
     /** Re-sends the policy to everybody after a config reload, rather than at their next login. */

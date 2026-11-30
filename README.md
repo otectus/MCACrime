@@ -53,9 +53,9 @@ what the **law** does about you, on two separate axes that never read each other
 - **Heat** is short-term law-enforcement pressure. At 50 you are **Wanted** and guards come for
   you. It bleeds off per online minute, so lying low genuinely works — and lying logged out does
   not, because every clock in this mod counts online time only.
-- **Crimes are data.** Fourteen ship as JSON — theft, harming a villager, assaulting a guard,
-  jailbreak, kidnapping, killing a villager, murder during a robbery, among others — each with its
-  own karma and Heat cost. A datapack can retune any of them or add its own.
+- **Crimes are data.** Sixteen ship as JSON — theft, harming a villager, assaulting a guard,
+  jailbreak, kidnapping, killing a villager, murder during a robbery and lock tampering — each with
+  its own karma and Heat cost, among others. A datapack can retune any of them or add its own.
 - **Witnesses** see or hear crimes within offense-specific ranges. Walls block sight; sound alone
   identifies no suspect. Civilians carry their information to guards, and only sufficiently confident
   reports create public consequences. Local family conversations can spread uncertain accounts.
@@ -148,20 +148,24 @@ what the **law** does about you, on two separate axes that never read each other
 
 ## What it deliberately does not do
 
-No hearts replacement. No trials. Villagers still never decide to commit a crime on their own — a
-villager with the Thief occupation robs players, never another villager. A player can recruit an
-eligible relative as an accomplice, though: that villager is then individually wanted, arrestable,
-and bailable by family for what they did. No positive karma for trading, gifting, or clicking
-through dialogue; those are farmable and belong to systems that already own them. Mixins stay narrow
-and are all either vanilla-targeted or optional: the required config touches vanilla classes only
-(thirteen common hooks and the client-only `RestraintPoseMixin`, which poses restrained arms); a
-second, plugin-gated config applies five small hooks into Townstead and is skipped entirely when
-Townstead is not installed; and a third, plugin-gated config touches MCA's own heart, guard-alert and
-mailbox sites only after matching each by exact descriptor, degrading that one capability on an MCA
-build whose shape differs. No per-tick village scans, no AI text
-generation, no telemetry, no outbound network calls. Turning a subsystem off changes behaviour only,
-and deletes nothing; time-based retention does — stale criminal-villager records, expired bounty
-contracts, and claims past their retention window are dropped on a timer.
+No hearts replacement. No trials. No villager turns to crime unless the server asks for it: out of
+the box the only villagers who commit crimes are Thieves, and a villager with the Thief occupation robs
+players, never another villager. Serious NPC crime — villagers stealing from each other, attacking,
+abducting — is off until `npccrime.enableNpcCrime` turns it on, and then goes through the same
+witnesses, reports and cases as a player's crime. A player can recruit an eligible relative as an
+accomplice, though: that villager is then individually wanted, arrestable, and bailable by family for
+what they did. No positive karma for trading, gifting, or clicking through dialogue; those are farmable
+and belong to systems that already own them. Mixins stay narrow and are all either vanilla-targeted or
+optional: the required config touches vanilla classes only (thirteen common hooks and the client-only
+`RestraintPoseMixin`, which poses restrained arms); a second, plugin-gated config applies five small
+hooks into Townstead and is skipped entirely when Townstead is not installed; a third, plugin-gated
+config touches MCA's own heart, guard-alert and mailbox sites only after matching each by exact
+descriptor, degrading that one capability on an MCA build whose shape differs; and a fourth instruments
+Locks Reforged's lock-picking menu only after verifying its layout, and is skipped without it. No
+per-tick village scans, no AI text generation, no telemetry, no outbound network calls. Turning a
+subsystem off changes behaviour only, and deletes nothing; time-based retention does — stale
+criminal-villager records, expired bounty contracts, and claims past their retention window are
+dropped on a timer.
 
 ## Installing
 
@@ -193,7 +197,7 @@ Each add-on works alone, and any combination works.
 
 | Installed | What you get |
 |---|---|
-| **Crime** alone | Karma and Heat, the fourteen shipped crimes, witnesses, guards, jail, kidnapping, ransom, mugging, fines, the ledger, and a built-in per-village standing store |
+| **Crime** alone | Karma and Heat, the sixteen built-in crimes, witnesses, guards, jail, kidnapping, ransom, mugging, fines, the ledger, and a built-in per-village standing store |
 | **+ MCA: Reputation** | Crime becomes the single producer for villager assault and killing; every case becomes a public incident the village can gossip about, and paying a fine or serving a sentence reads publicly as making good |
 | **+ Townstead** | Crime reads the settlement: a collapsed or immobile villager stops being treated as a witness or a suspect, villagers on shift are passed over when guards are drafted, temporary cells are never dug inside a registered building, a display tool is no longer dropped as duplicate loot, and Townstead plays its own reactions when a crime, an arrest or a release becomes public |
 | **+ MCA Capitals** | The player who rules a capital can issue a **royal decree**: a player below Noble status is wanted in that village alone, and its guards stop them there to pay a fine or surrender. A decree is not a crime and touches no Heat, Karma, bounty or case |
@@ -244,9 +248,17 @@ Crime's blocks alike. See [docs/0.7.8/BLUEPRINT_PRISON.md](docs/0.7.8/BLUEPRINT_
 
 ## Help in the game (0.8.0)
 
-`/crime help` lists the topics and `/crime help <topic>` opens one: `commands`, `targeting`, `guillotine`,
-`keys`, `keyring`, `keymold` and `masks`. Help is read-only, works for every player and from the console,
-and `/crime` on its own shows the overview. Tooltips give one line of guidance; hold Shift for the rest and
+**The field guide.** Craft a **Field Guide** from a book and an iron nugget, or type `/crime guide`, for a
+fifteen-chapter book: first steps, law and identity, crime and defence, restraints, moving a prisoner, the
+pillory, jail, execution devices and traps, locks, masks, property and reporting, kidnapping and rescue, the
+guard service, other mods, and server administration. Every chapter shows numbered steps (what to do, what it
+needs, what you will see, why it can be refused, what to try next) and ends with the rules this server is
+actually using. `/crime guide <chapter> chat` reads a chapter in chat instead; tooltips name the chapter that
+explains an item.
+
+`/crime help` lists the older quick topics and `/crime help <topic>` opens one: `commands`, `targeting`,
+`guillotine`, `keys`, `keyring`, `keymold` and `masks`. Help is read-only, works for every player and from the
+console, and `/crime` on its own shows the overview. Tooltips give one line of guidance; hold Shift for the rest and
 the matching topic. The Mask Station's **?** button prints `/crime help masks`. The short versions:
 
 **Pointing a command at a villager.** `/crime mug` and `/crime report` use the villager or guard under your
@@ -263,8 +275,11 @@ kind of entity, a wall in the way, several candidates, or MCA villager recogniti
 1. Place a **Pillory** on solid ground. It is two blocks tall.
 2. Place the **Guillotine** on top of its upper half (three blocks of height in all); it faces the way the
    pillory does. Crouch while holding a block to place it against the device instead of using the device.
-3. Have the subject stand at the pillory's spot, just behind the boards on the side you placed it from
-   (or escort them there), and right-click the boards to secure them. The action bar names who was secured.
+3. Lead the restrained subject on a chain to within a few blocks of the pillory and right-click its boards:
+   a villager walks onto the spot, a player must be brought to it, and the action bar names who was secured.
+   Leading several people, you pick one from a list in chat; with nobody led, the boards take only the one
+   person actually standing at the spot, never a bystander. Putting somebody nobody holds in lawful custody
+   into the pillory is capturing them, and you are asked to confirm first.
 4. Use the frame to drop the blade, and again to raise it. The blow only lands on a subject under a capital
    sentence (the only capital offence is killing a guard) while capital punishment and the guillotine are
    enabled; otherwise the blade falls harmlessly and the action bar says why.
@@ -302,7 +317,8 @@ gameplay commands below are accessibility fallbacks and use identical validation
 cooldowns, and finite accounts.
 
 ```
-/crime help [topic]                          the in-game guide (commands, targeting, guillotine,
+/crime guide [chapter] [chat [page]]         the field guide, or one chapter (in chat with `chat`)
+/crime help [topic]                          the quick topics (commands, targeting, guillotine,
                                              keys, keyring, keymold, masks)
 /crime karma                                 your karma and band
 /crime status                                karma, band, Heat, Wanted, sentence, charges, options
@@ -317,6 +333,13 @@ cooldowns, and finite accounts.
 /crime decree withdraw <player>              as its ruler, withdraw a decree standing here
 /crime decree pay                            pay the decree standing against you here
 /crime decree list                           decrees against you; for a ruler, those standing here
+/crime guard status|join|duty [on|off]|board|accept <task>|abandon|handover|collect|leave
+                                             the player guard service (see the guide's Guard chapter)
+/crime evidence status|cases                 what can be attached here; the cases you may look into
+/crime evidence view|attach <case>           a case's attachments; describe your held item on it
+/crime evidence note <case> <text>           add a note to a case, kept as a claim
+/crime device load <pos> <subject>           load the prisoner you lead (what the boards' list runs)
+/crime rules status                          the rules in force and where they come from
 
 /crime query <player>                        another player's full status           (level 2)
 /crime ledger <player>                       another player's every crime record    (level 2)
@@ -328,6 +351,9 @@ cooldowns, and finite accounts.
 /crime debug outbox [dead]                   queued or dead-lettered cross-mod work (level 2)
 /crime debug thief [villager]                why a villager may or may not mug now   (level 2)
 /crime debug capitals                        the MCA Capitals binding and this village (level 2)
+/crime guard list                            every guard commission                 (level 2)
+/crime npccrime status                       serious NPC crime episodes running now  (level 2)
+/crime facility jails                        permanent jails and their cells        (level 2)
 
 /crime validate                              run config validation                  (level 3)
 /crime reload                                reload datapack crime definitions       (level 3)
@@ -341,6 +367,15 @@ cooldowns, and finite accounts.
 /crime decree void <player>                  clear every decree against a player    (level 3)
 /crime job assign thief|fence [target]       give the aimed or named villager a criminal job (level 3)
 /crime job clear [target]                    clear the aimed or named villager's job (level 3)
+/crime guard appoint <player> [village]      commission a guard                     (level 3)
+/crime guard revoke <player>                 end a commission                       (level 3)
+/crime facility policy [policy]              how this world provisions jails        (level 3 to change)
+/crime facility autocommission on|off        build jails for new villages           (level 3)
+/crime facility commission <name>            build a permanent jail in this village (level 3)
+/crime facility register <from> <to> <name>  register a jail you built             (level 3)
+/crime facility retire <id>                  retire a permanent jail                (level 3)
+/crime npccrime profile <villager> <archetype>  give a villager a hidden propensity  (level 3)
+/crime npccrime stop <episode>               end a running episode                  (level 3)
 ```
 
 `/crime debug integrations` deliberately emits no player UUIDs, so its output can be pasted

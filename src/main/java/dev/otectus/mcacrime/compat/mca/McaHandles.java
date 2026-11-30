@@ -81,6 +81,11 @@ public final class McaHandles {
     private static final MethodHandle H_VILLAGE_ID = R.handle(McaBinding.VILLAGE_GET_ID);
     private static final MethodHandle H_VILLAGE_NAME = R.handle(McaBinding.VILLAGE_GET_NAME);
     private static final MethodHandle H_VILLAGE_MANAGER = R.handle(McaBinding.VILLAGE_MANAGER_GET);
+    private static final MethodHandle H_VILLAGE_CENTER = R.handle(McaBinding.VILLAGE_GET_CENTER);
+    private static final MethodHandle H_VILLAGE_BUILDINGS = R.handle(McaBinding.VILLAGE_GET_BUILDINGS);
+    private static final MethodHandle H_BUILDING_POS0 = R.handle(McaBinding.BUILDING_GET_POS0);
+    private static final MethodHandle H_BUILDING_POS1 = R.handle(McaBinding.BUILDING_GET_POS1);
+    private static final MethodHandle H_BUILDING_TYPE = R.handle(McaBinding.BUILDING_GET_TYPE);
     private static final MethodHandle H_VILLAGE_AT = R.handle(McaBinding.VILLAGE_MANAGER_AT_POSITION);
     private static final MethodHandle H_VILLAGE_BY_ID = R.handle(McaBinding.VILLAGE_MANAGER_GET_OR_EMPTY);
     private static final MethodHandle H_VILLAGE_RESIDENTS = R.handle(McaBinding.VILLAGE_GET_RESIDENTS);
@@ -230,6 +235,70 @@ public final class McaHandles {
         } catch (Throwable unavailable) {
             return OptionalInt.empty();
         }
+    }
+
+    // --- village geometry (0.8.0 review) -------------------------------------------------------------
+
+    /** One MCA building as plain values: its type and its inclusive box. */
+    public record BuildingView(int id, String type, net.minecraft.core.BlockPos min, net.minecraft.core.BlockPos max) {
+        public boolean contains(net.minecraft.core.BlockPos pos) {
+            return pos.getX() >= min.getX() && pos.getX() <= max.getX() && pos.getY() >= min.getY()
+                    && pos.getY() <= max.getY() && pos.getZ() >= min.getZ() && pos.getZ() <= max.getZ();
+        }
+    }
+
+    /** Whether everything a village's geometry needs bound, as a unit. */
+    public static boolean villageGeometryAvailable() {
+        return available() && R.capabilityMissing(McaBinding.VILLAGE_GEOMETRY_CAPABILITY).isEmpty();
+    }
+
+    /** The MCA village with this id in {@code serverLevel}, or null. */
+    @javax.annotation.Nullable
+    public static Object village(Object serverLevel, int villageId) {
+        if (serverLevel == null || villageId < 0) {
+            return null;
+        }
+        try {
+            return unwrap(ref(H_VILLAGE_BY_ID, H_VILLAGE_MANAGER.invoke(serverLevel), villageId));
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** A village's centre, or empty. */
+    public static java.util.Optional<net.minecraft.core.BlockPos> villageCenter(Object village) {
+        Object center = village == null ? null : ref(H_VILLAGE_CENTER, village);
+        return center instanceof net.minecraft.core.Vec3i vec
+                ? java.util.Optional.of(new net.minecraft.core.BlockPos(vec)) : java.util.Optional.empty();
+    }
+
+    /** A village's buildings, each as a box and a type. Empty when any part cannot be read. */
+    public static List<BuildingView> villageBuildings(Object village) {
+        Object buildings = village == null ? null : ref(H_VILLAGE_BUILDINGS, village);
+        if (!(buildings instanceof java.util.Map<?, ?> map)) {
+            return List.of();
+        }
+        List<BuildingView> out = new ArrayList<>();
+        try {
+            for (java.util.Map.Entry<?, ?> entry : map.entrySet()) {
+                Object building = entry.getValue();
+                Object type = ref(H_BUILDING_TYPE, building);
+                Object a = ref(H_BUILDING_POS0, building);
+                Object b = ref(H_BUILDING_POS1, building);
+                if (!(entry.getKey() instanceof Integer id) || !(type instanceof String name)
+                        || !(a instanceof net.minecraft.core.BlockPos p0) || !(b instanceof net.minecraft.core.BlockPos p1)) {
+                    continue;
+                }
+                out.add(new BuildingView(id, name,
+                        new net.minecraft.core.BlockPos(Math.min(p0.getX(), p1.getX()), Math.min(p0.getY(), p1.getY()),
+                                Math.min(p0.getZ(), p1.getZ())),
+                        new net.minecraft.core.BlockPos(Math.max(p0.getX(), p1.getX()), Math.max(p0.getY(), p1.getY()),
+                                Math.max(p0.getZ(), p1.getZ()))));
+            }
+        } catch (RuntimeException concurrentChange) {
+            return List.copyOf(out);
+        }
+        return out;
     }
 
     // --- village population (guard top-up) ------------------------------------------------------

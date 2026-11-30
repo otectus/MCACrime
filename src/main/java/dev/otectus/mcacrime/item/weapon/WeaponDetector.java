@@ -77,8 +77,13 @@ public final class WeaponDetector {
         if (entity == null) {
             return Optional.empty();
         }
+        // A Townstead display prop (a work tool or a training weapon shown in a villager's hand) is a
+        // copy for the look of the thing; the villager holding it is not armed with it. Players never
+        // carry props, so they are not asked.
+        boolean npc = !(entity instanceof net.minecraft.world.entity.player.Player);
         ItemStack main = entity.getItemInHand(InteractionHand.MAIN_HAND);
-        WeaponMatch mainMatch = classify(main);
+        WeaponMatch mainMatch = npc && dev.otectus.mcacrime.compat.TownsteadProps.isDisplayProp(main)
+                ? WeaponMatch.none("display prop") : classify(main);
         if (mainMatch.isWeapon()) {
             return Optional.of(new DrawnWeapon(InteractionHand.MAIN_HAND, main, mainMatch));
         }
@@ -86,7 +91,8 @@ public final class WeaponDetector {
             return Optional.empty();
         }
         ItemStack off = entity.getItemInHand(InteractionHand.OFF_HAND);
-        WeaponMatch offMatch = classify(off);
+        WeaponMatch offMatch = npc && dev.otectus.mcacrime.compat.TownsteadProps.isDisplayProp(off)
+                ? WeaponMatch.none("display prop") : classify(off);
         return offMatch.isWeapon()
                 ? Optional.of(new DrawnWeapon(InteractionHand.OFF_HAND, off, offMatch))
                 : Optional.empty();

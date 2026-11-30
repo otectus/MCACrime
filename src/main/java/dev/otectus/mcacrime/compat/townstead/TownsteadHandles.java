@@ -381,8 +381,8 @@ final class TownsteadHandles {
      * reference must not be declared fresh because the village it named has vanished.
      */
     static TownsteadQueryResult<Integer> villageRevision(@Nullable ServerLevel level, int villageId) {
-        if (!R.has(TownsteadCapability.BUILDING_ENUMERATION)) {
-            return TownsteadQueryResult.missing(TownsteadCapability.BUILDING_ENUMERATION);
+        if (!R.has(TownsteadCapability.BUILDING_ENUMERATION) || !R.has(TownsteadCapability.BUILDING_FRESHNESS)) {
+            return TownsteadQueryResult.missing(TownsteadCapability.BUILDING_FRESHNESS);
         }
         if (level == null || villageId < 0) {
             return TownsteadQueryResult.unavailable("no village");
@@ -451,7 +451,9 @@ final class TownsteadHandles {
         if (record == null) {
             return List.of();
         }
-        int revision = integer(H_VR_REVISION, record);
+        // Zero is a real revision, so an unbound freshness capability must not hand one out by default.
+        int revision = R.has(TownsteadCapability.BUILDING_FRESHNESS)
+                ? integer(H_VR_REVISION, record) : TownsteadBuildingView.UNKNOWN_REVISION;
         Object buildings = ref(H_VR_BUILDINGS, record);
         if (!(buildings instanceof Map<?, ?> overlays)) {
             return List.of();
@@ -475,7 +477,8 @@ final class TownsteadHandles {
                     0, // an overlay carries no size of its own; zero rather than a derived guess
                     (minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2,
                     minX, minY, minZ, maxX, maxY, maxZ,
-                    str(H_BO_KIND, overlay), revision));
+                    str(H_BO_KIND, overlay), revision,
+                    str(H_BO_TYPE, overlay), 1, true, TownsteadBuildingView.SOURCE_OVERLAY));
         }
         return List.copyOf(out);
     }
@@ -617,6 +620,7 @@ final class TownsteadHandles {
         if (!stageFlags(rootId, stageId).needs()) {
             return TownsteadNeedsView.untracked();
         }
+        boolean gateKnown = R.has(TownsteadCapability.NEEDS_RECOVERY_GATE);
         return new TownsteadNeedsView(
                 true,
                 integer(H_N_HUNGER, snapshot),
@@ -627,7 +631,39 @@ final class TownsteadHandles {
                 flt(H_N_THIRST_EXH, snapshot),
                 integer(H_N_FATIGUE, snapshot),
                 bool(H_N_COLLAPSED, snapshot),
-                bool(H_N_GATED, snapshot));
+                gateKnown && bool(H_N_GATED, snapshot),
+                java.util.Map.of(), true, TownsteadNeedsView.NO_TEMPERATURE, 0, gateKnown);
+    }
+
+    /**
+     * Only the fatigue recovery gate, for a villager whose needs come from the v1 API, which does not
+     * carry it. Unavailable when the legacy capability did not bind; never a guessed false.
+     */
+    static TownsteadQueryResult<Boolean> recoveryGate(@Nullable Entity entity) {
+        if (!R.has(TownsteadCapability.NEEDS_RECOVERY_GATE)) {
+            return TownsteadQueryResult.missing(TownsteadCapability.NEEDS_RECOVERY_GATE);
+        }
+        if (entity == null) {
+            return TownsteadQueryResult.unavailable("no entity");
+        }
+        Object needs = ref(H_V_NEEDS, statik(H_ENTITY, entity));
+        if (needs == null) {
+            return TownsteadQueryResult.unavailable("Townstead has no needs for this entity");
+        }
+        return TownsteadQueryResult.available(bool(H_N_GATED, needs));
+    }
+
+    /**
+     * The three stage behaviour flags and the rig, for a stage named by the v1 API. The legacy internal
+     * read is the only source for them: v1's life-stage record does not carry mobile, needs or talkable.
+     */
+    static StageFlagsView stageFlagsFor(String rootId, String stageId) {
+        StageFlags flags = stageFlags(rootId, stageId);
+        return new StageFlagsView(flags.known(), flags.mobile(), flags.needs(), flags.talkable(), flags.rig());
+    }
+
+    /** {@link StageFlags}, visible to the composing bridge. */
+    record StageFlagsView(boolean known, boolean mobile, boolean needs, boolean talkable, String rig) {
     }
 
     private static TownsteadScheduleView schedule(@Nullable Object snapshot) {

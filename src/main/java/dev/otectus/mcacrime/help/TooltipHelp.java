@@ -43,6 +43,26 @@ public final class TooltipHelp {
      * @param details   the lines shown while Shift is held
      * @param topic     the help topic the item points to, or null
      */
+    /** The same, pointing at a field guide chapter directly (0.8.0 review B1). */
+    public static void append(List<Component> tooltip, Component shortLine, List<Component> details,
+                              @Nullable GuideChapter chapter) {
+        tooltip.add(shortLine.copy().withStyle(ChatFormatting.GRAY));
+        if (details.isEmpty() && chapter == null) {
+            return;
+        }
+        if (!expanded()) {
+            tooltip.add(Component.translatable("mcacrime.tooltip.hold_shift",
+                    Component.translatable("mcacrime.tooltip.shift_key")).withStyle(ChatFormatting.DARK_GRAY));
+            return;
+        }
+        for (Component line : details) {
+            tooltip.add(line.copy().withStyle(ChatFormatting.GRAY));
+        }
+        if (chapter != null) {
+            tooltip.add(chapter.tooltipHint());
+        }
+    }
+
     public static void append(List<Component> tooltip, Component shortLine, List<Component> details,
                               @Nullable CrimeHelpTopic topic) {
         tooltip.add(shortLine.copy().withStyle(ChatFormatting.GRAY));

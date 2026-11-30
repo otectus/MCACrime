@@ -5,6 +5,155 @@ All notable changes to MCA: Crime.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — 0.8.0 comprehensive review
+
+Implements `docs/0.8.0/MCA_Crime_0.8.0_Comprehensive_Review_and_Implementation.md`: the thirteen findings R01–R13, a
+craftable field guide, exact device loading, a shared lock-tampering crime with a verified Locks Reforged hook,
+permanent village jails, opt-in serious NPC crime, a player guard service, a gallows and a cord snare, and case
+evidence. The version stays 0.8.0. **World schema 19** (`SCHEMA_REVIEW_080`; an older world is stamped with the
+legacy jail policy on load, so nothing it already has changes) and **network protocol 22** (client and server must
+both run this build). Every new setting is in `CONFIG.md`. Saved positions in the new stores keep the 1.20.1 compound
+`X/Y/Z` shape, as observations do, so a store means the same thing in both trees.
+
+### Fixed
+- **Restraint poses on MCA villagers (R01–R03).** Arms bound behind, ankles, hoods and device poses (pillory,
+  guillotine, gallows) now pose MCA's own sleeves and trouser overlays as well as vanilla's, offset from the animated
+  pose instead of overwriting it, and every touched part is restored after the frame, so the next model drawn with the
+  same parts is not left bent. An unrecognised custom rig is left alone and logged once.
+- **Restraint sync was the whole world (R04, R05).** A client is now sent only the subjects it is tracking, in bounded
+  batches, plus its own state; a subject leaving view is removed by generation, so a late packet cannot resurrect it.
+  A Townstead life-stage change refreshes the rig other clients draw.
+- **The pillory took the nearest person (R06).** It now loads the prisoner you are leading, after checking reach, the
+  floor, a clear path and who else is at the spot; see *Added*.
+- **A holding cell could be demolished under a live sentence (R07).** Age never takes down a cell somebody is serving.
+  An offline prisoner's cell is kept for `jail.holdingCellOfflineRetentionTicks`, then their sentence goes to
+  administrative recovery: released at their next login with their cases still open, never charged with an escape the
+  server caused. A sentence whose cell is missing pauses its clock and is repaired, not silently served.
+- **A lawful execution could be charged as a crime (R08).** The blow is bound to its exact damage source, victim and
+  order, so the thief combat policy, crime detection and MCA's own blame see an execution for what it is, and only
+  that blow.
+- **Lockpicking (R09, R10).** A pick is revalidated to the end: the lock still in reach and in sight, the picker's
+  hands still free (picking your own cuffs follows the restraint removal rules rather than a blanket refusal), the
+  same lock and revision. Statistics and the tampering record are awarded only once the target really opened, and a
+  destructive pick checks protection before anything leaves a safe.
+- **A failed ownership query read as "not owned" (R11).** Locks Reforged ownership is now OWNED, NOT_OWNED or
+  UNAVAILABLE; under `REFUSE`, an unavailable answer refuses a new native lock with a reason and never disables an
+  existing one.
+- **Serious NPC crime was a switch that did nothing (R12).** It is implemented; see *Added*. `/crime validate` no longer
+  says it is unimplemented, and warns instead when it is on but no episode can start.
+- **Documentation drift (R13).** The README counts sixteen built-in crimes (it said fourteen while fifteen shipped) and
+  no longer says villagers never commit crimes; DATAPACK.md lists all sixteen crimes, nine incidents and eight profiles;
+  stale comments in `DetentionService` and `LocksReforgedBridge` are corrected.
+
+### Added
+- **The field guide.** A Field Guide (a book and an iron nugget), `/crime guide [chapter]` and
+  `/crime guide <chapter> chat`: fifteen chapters of numbered steps, each ending with the rules this server is using,
+  sent live from the server. A new player is told once where to find it (`guide.discoveryNotice`).
+- **Loading a device.** Lead a restrained prisoner on a chain and use a pillory's, guillotine's or gallows' boards: a
+  villager walks onto the standing spot, a player must be brought to it, and nothing is spent until the boards close.
+  Leading several people, you choose one from a list; putting somebody nobody lawfully holds into a device is a
+  capture, and asks you to confirm first.
+- **Lock tampering** (`mcacrime:lock_tampering`, −6 Karma, 10 Heat): picking somebody else's lock without their key or
+  a lawful reason, charged once per session and seen and heard at the lock. Owners, key holders, an officer whose task
+  names the lock and an escaping captive are authorised; a prisoner breaking out is charged by the jailbreak rules
+  only. `locks.tamperingLaw`, `locks.wildernessTamperingIsCrime`, `locks.villageOwnsUnownedLocks`.
+- **The Locks Reforged pick hook** (`mcacrime.locks.mixins.json`, optional): a pick is observed at Locks Reforged's own
+  server-side unlock, never inferred from a screen or a packet. Verified against the NeoForge 1.21.1 builds 1.7.5,
+  1.8.0, 1.8.1 and 1.8.2; any other
+  layout is refused and reported by `/crime debug integrations`. Locks Reforged records no owner, so picking its locks
+  is charged only where property law names one.
+- **Permanent village jails.** A world created by this version prefers permanent jails: a village gets one small
+  two-cell jail in a bounded commissioning pass, cells are reserved per prisoner, and a temporary cell is the
+  fallback. An upgraded world keeps its temporary cells until an operator changes the policy. `/crime facility
+  jails|policy|autocommission|commission|register|retire`.
+- **Serious NPC crime** (off by default, `npccrime.enableNpcCrime`): villagers with a hidden propensity steal from other
+  villagers, threaten and attack (non-lethal unless `lethalAttacks`), or abduct (players only with `kidnapPlayers`),
+  through the same incidents, witnesses, reports and cases as a player's crime. Bounded per village, cooled down per
+  actor and victim, never replayed after an unload; stolen goods go back to their villager owners. `/crime npccrime`.
+- **The guard service.** Enlist in a village (`/crime guard join`, or the Crime menu on one of its guards), go on duty,
+  take a task from its board (patrol, arrest, interview, recovery, rescue) and act within it: lawful capture, search,
+  escort and handover, paid once per verified outcome. A guard's own crime suspends or revokes the commission. A Guard
+  Badge is presentation only.
+- **The gallows** (three parts: the post loads and releases, the crossbeam is the lever; an execution order is always
+  kept long enough for its wind-up, as for the guillotine's blade) and the **cord snare**, which
+  restrains whoever springs it, only while its owner is online, and never harms anybody. Devices can optionally be used
+  unlawfully, with a two-step confirmation (`detention.allowUnlawfulDeviceUse`, off), which is then an ordinary attack.
+- **Case evidence.** `/crime evidence cases|view|note|attach`: witness accounts from interviews, goods returned at an
+  arrest, capture, handover and rescue scenes, and photographs are attached to their cases, marked as server facts or
+  as claims. A note or an item handed in is always a claim and never names or charges anybody; a copy of a photograph
+  is not a second piece of evidence. No Exposure build for NeoForge 1.21.1 has been verified, so a photograph is attached
+  as an item (a claim) like any other; there is no Evidence-mod adapter.
+
+### Changed
+- `npccrime.enableNpcCrime`, `maxActiveNpcCrimesPerVillage` and `minTimeBetweenNpcCrimes` now do what they say.
+- Tooltip hints name the field guide chapter that explains an item.
+
+### Known limits
+- The Evidence mod could not be verified (no build was available), so its samples are attachable only as items, which
+  are claims. No Exposure build for NeoForge 1.21.1 has been verified: Exposure reports `unverified` and photographs
+  are items (the Forge 1.20.1 build verifies Exposure 1.7.7 captures).
+- Locks Reforged picks are charged only where property law (`townstead.propertyLaw`) names the protected block's
+  owner; elsewhere they are reported as unattributable.
+
+## [Unreleased] — Townstead 0.8.0 compatibility
+
+The NeoForge 1.21.1 port of the same work on the Forge tree. Adopts Townstead 0.8.0's versioned API while keeping every older Townstead working, repairs the equipment, needs
+and facility paths 0.8.0 changed underneath MCA: Crime, and reports precisely what still depends on upstream work.
+No world-schema step, no network-protocol change; two new `[townstead]` keys, both off by default. The support matrix
+is `docs/townstead-0.8.0/TOWNSTEAD.md`; the runtime evidence is `docs/townstead-0.8.0/VALIDATION.md`.
+
+### Added
+- A Townstead **v1 API adapter** (`api.v1`, generation 1, revision 2): bound by exact descriptor, negotiated at server
+  start, members added by a later revision gated on it, an unknown generation degraded explicitly. Each capability now
+  has exactly one source — v1, the legacy facade, a named internal, a mixin or MCA: Crime — and
+  `/crime debug townstead` prints it, with the API generation and revision, the MCA version, the world's Townstead
+  system switches, the open event subscriptions and the Chronicle routing table.
+- Townstead **event subscriptions** that invalidate cached readings for exactly the villager, village or building they
+  name; opened once a server exists, closed at stop and before every reload, never duplicated.
+- `townstead.chronicleConsequences` (off): MCA: Crime records completed restitution, completed civic service and
+  custody care in Townstead's Chronicles, and fills the one player-deed gap Townstead's own bridge leaves (MCA:
+  Reputation installed but not receiving MCA: Crime's deeds) for public, witnessed, unmasked deeds only. Delivered at
+  most once through a durable claim; four `external` templates ship in `data/mcacrime/chronicle_event/`.
+- `townstead.politicalContext` (off): the faction holding a settlement, its form, its head and how many
+  offices it fills, in `/crime debug townstead village`; display only.
+- `McaCrimeApi.registerCombatExemptionProvider`: a structured, scoped combat-exemption decision per act, the proposed
+  replacement for Townstead's capture-amnesty mixin. Honoured only within its dimension, window, act kinds and listed
+  participants; never for a player victim or for theft or kidnapping.
+- `townsteadProbeTest` takes explicit Townstead/MCA pairs (`-Ptownstead076Jar`, `-PtownsteadJar` with
+  `-PtownsteadMca`, or `-Ptownstead080Jar`, which pairs with the MCA 7.7.37 Townstead's build names and which has not
+  been published yet) and `-PrequireTownsteadProbe=true`, which fails a run with no jar or with every test skipped.
+
+### Fixed
+- **Townstead 0.8.0 display props became real items.** A work-tool or serving prop could be dropped as death loot (in
+  addition to the real tool, which MCA drops), seized by a search, or count as a drawn weapon. Props are now never
+  transferred, whatever the switches say, and the obsolete copy-ordinal work-tool mixin is refused by structure on 0.8.0
+  (it matched nothing there while reporting itself installed). On 1.21.1 a prop carries a `townstead:prop` custom-data
+  key, plus MCA's `mca:temporary` component on MCA builds that register it (7.7.36-beta.3 does not); MCA's own
+  generated equipment carries that component too (uniforms and mourning flowers, by Townstead's account), and is
+  likewise never dropped, seized or counted as a weapon by MCA: Crime.
+- **Every facility assigned to a recognised building read as missing on Townstead 0.8.0**, which migrates its old
+  building overlays back into MCA and clears them. Buildings are now enumerated through v1; with no upstream revision, stored references are revalidated
+  by a geometry signature, an empty answer is only ever "unverified", and an id Townstead removed and re-established is
+  stale rather than silently re-attached.
+- **Disabled needs counted against villagers.** A prisoner whose thirst was not being simulated (a thirst mod removed
+  after thirst had drained, for instance) still read as "parched" and could be sent into custody recovery. Needs are now read on Townstead's own scales; disabled and missing needs decide nothing, energy is no
+  longer inverted, and temperature asks for shelter rather than food.
+- Custody feeding offers what Townstead would let the prisoner eat or drink (datapack drinks, diet foods, consumer
+  restrictions), never a multi-serving item.
+- Closing a Townstead conversation for a Crime menu restores the player's own HUD setting instead of always showing
+  the HUD, and a refused menu request no longer turns the next ordinary close into a second cleanup.
+- A world with Townstead's `reactions` system switched off is no longer sent reactions.
+
+### Changed
+- `townstead.equipmentProvenance` now governs only the pre-0.8.0 work-tool record; prop recognition is unconditional.
+- A recognised building is suggested for a facility role only when Townstead reports it complete.
+
+### Known limits
+- No Townstead 0.8.0 NeoForge jar has been published, so this build is verified against the v1 API compiled from the
+  reviewed source, by unit tests over a generated v1 surface, and at runtime only against the published Townstead 0.7.6.
+- Work suspension stays start-gate only, Townstead's capture amnesty stays broad and native, and storage receipts and
+  building revisions do not exist upstream; `docs/TOWNSTEAD_API_REQUESTS.md` lists what would close each.
+
 ## [0.8.0] — 2026-10-21
 
 The NeoForge 1.21.1 port of Forge 0.8.0: commands find the villager you mean, the guillotine says what it is

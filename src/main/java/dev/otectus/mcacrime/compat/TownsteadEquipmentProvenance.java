@@ -34,6 +34,17 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>Both are answered by knowing which of the two a stack is, which is what this class records.
  *
+ * <h2>Townstead 0.8.0</h2>
+ *
+ * <p>Townstead 0.8.0 replaced the copy-and-stash model with display props that mark themselves
+ * ({@link TownsteadProps}) and inventory displacement: the hand item a tool replaces goes back into the
+ * inventory first. On that layout {@code TownsteadMixinPlugin} refuses the legacy mixin by structure, so
+ * nothing below is ever recorded, the stash is never replayed, and a marked prop classifies as a display
+ * copy on its own. The record was only ever held in memory, so no save carries a legacy entry that would
+ * need migrating; a display copy a pre-0.8.0 world saved into a villager's hand is, after a reload, an
+ * unmarked stack nobody can tell from a real one, and it is treated as real ({@link Origin#UNKNOWN}),
+ * which can only ever add a drop, never delete an item.
+ *
  * <h2>How it is populated</h2>
  *
  * <p>{@code mixin/townstead/WorkToolProvenanceMixin} redirects the two {@code ItemStack.copy()} calls
@@ -191,6 +202,11 @@ public final class TownsteadEquipmentProvenance {
             return Origin.UNKNOWN;
         }
         boolean inventoryOwned = inventoryOwns(entity, stack);
+        if (!inventoryOwned && TownsteadProps.isDisplayProp(stack)) {
+            // Townstead 0.8.0+ marks its own props, so this needs no record and no switch: a marked copy
+            // is never anyone's item, whatever the legacy record says or whether it exists.
+            return Origin.TEMPORARY_DISPLAY;
+        }
         if (!active()) {
             // Without the switch, the only thing this class is allowed to say is what the inventory
             // says -- which is precisely MCA: Crime's pre-Townstead rule.
@@ -254,6 +270,12 @@ public final class TownsteadEquipmentProvenance {
      */
     public static ItemStack unclaimedStash(@Nullable LivingEntity entity) {
         if (entity == null || !active()) {
+            return ItemStack.EMPTY;
+        }
+        if (TownsteadBridge.has(TownsteadCapability.PROP_DETECTION)) {
+            // Townstead 0.8.0 replaced the in-memory stash with inventory displacement: the original hand
+            // item is already back in the inventory, which MCA drops. Replaying a legacy stash here would
+            // drop it a second time, so the legacy model is never consulted beside the prop model.
             return ItemStack.EMPTY;
         }
         ItemStack stashed = stashedOriginal(entity.getUUID());

@@ -49,6 +49,11 @@ public final class CrimeSoundEvents {
     /** Arming a guillotine for an authorised execution (§3.19, M4.10). Original audio when it lands. */
     public static final DeferredHolder<SoundEvent, SoundEvent> GUILLOTINE_ARM =
             register("block.guillotine.arm");
+    public static final DeferredHolder<SoundEvent, SoundEvent> GALLOWS_USE = register("block.gallows.use");
+    public static final DeferredHolder<SoundEvent, SoundEvent> GALLOWS_ARM = register("block.gallows.arm");
+    public static final DeferredHolder<SoundEvent, SoundEvent> GALLOWS_TRAP = register("block.gallows.trap");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SNARE_SET = register("block.cord_snare.set");
+    public static final DeferredHolder<SoundEvent, SoundEvent> SNARE_SPRING = register("block.cord_snare.spring");
     public static final DeferredHolder<SoundEvent, SoundEvent> SAFE_OPEN = register("block.safe.open");
     public static final DeferredHolder<SoundEvent, SoundEvent> SAFE_CLOSE = register("block.safe.close");
 

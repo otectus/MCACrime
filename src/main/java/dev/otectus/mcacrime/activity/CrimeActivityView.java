@@ -64,7 +64,12 @@ public record CrimeActivityView(UUID entity,
          * settlement work shift may not start while the villager is on civic duty, which is the
          * start-gate MCA: Crime already owns.
          */
-        CIVIC_SERVICE(Authority.ROUTINE);
+        CIVIC_SERVICE(Authority.ROUTINE),
+        /**
+         * A serious NPC crime episode owns this offender's movement (0.8.0 review F3). Routine: an arrest, a pursuit
+         * or a custody transfer takes the villager straight out of it.
+         */
+        NPC_CRIME(Authority.ROUTINE);
 
         private final Authority authority;
 

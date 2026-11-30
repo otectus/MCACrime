@@ -259,6 +259,8 @@ public final class RestraintMigrationReconciler {
         return switch (type) {
             case KIDNAPPER -> owner.map(RestraintApplier::player).orElseGet(RestraintApplier::none);
             case GUARD, BOUNTY_HUNTER -> owner.map(RestraintApplier::npc).orElseGet(RestraintApplier::system);
+            case OFFICER -> owner.map(RestraintApplier::player).orElseGet(RestraintApplier::system);
+            case NPC_CAPTOR -> owner.map(RestraintApplier::npc).orElseGet(RestraintApplier::none);
             case JAIL, AUTHORITY -> RestraintApplier.system();
             case NONE -> RestraintApplier.none();
         };

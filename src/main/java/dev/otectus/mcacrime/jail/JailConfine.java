@@ -121,6 +121,8 @@ public final class JailConfine {
         Outside found = outside(mode(jail), breached, jail.isEscaped());
         if (found == Outside.ESCAPE) {
             jail.setEscaped(true); // becomes a Legal Target (escaped prisoner)
+            // The permanent cell they walked out of is free for the next prisoner (0.8.0 review E4).
+            dev.otectus.mcacrime.facility.PermanentJails.releaseFor(server, player.getUUID());
             if (player.level() instanceof ServerLevel here) {
                 // Mark the cases this sentence was being served for as ESCAPED. That is a status,
                 // not a resolution: an escaped case stays fully actionable and can still be fined

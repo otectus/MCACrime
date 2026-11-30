@@ -60,9 +60,30 @@ public final class NpcArrestService {
         if (basis != null && basis.phase() == ActiveIncidentRegistry.Phase.THREAT) {
             basis = observeIntervention(level, guard, basis).orElse(null);
         }
-        CrimeWorldData data = CrimeWorldData.get(server);
         CrimeRecord charge = admissibleCase(level, guard, basis).orElse(null);
         if (charge == null || !charge.offender().equals(thiefId)) return false;
+        return commitArrest(level, thief, guard, charge);
+    }
+
+    /**
+     * A player officer hands over a villager they lawfully captured on an arrest task (0.8.0 review G2): the same
+     * arrest a guard makes, against the case the task named, which must still be a case this guard's village knows.
+     */
+    public static boolean arrestFor(ServerLevel level, LivingEntity suspect, LivingEntity guard, CrimeRecord charge) {
+        MinecraftServer server = level == null ? null : level.getServer();
+        if (server == null || suspect == null || !suspect.isAlive() || !validGuard(level, guard) || charge == null
+                || !charge.offender().equals(suspect.getUUID()) || !arrestableSuspect(server, suspect)
+                || CustodyRegistry.isCaptive(server, suspect.getUUID()) || !ServerMutationGate.allows(server)
+                || !ReportService.knownCase(server, charge, ReportService.jurisdictionOf(level, guard),
+                level.getGameTime())) return false;
+        return commitArrest(level, suspect, guard, charge);
+    }
+
+    private static boolean commitArrest(ServerLevel level, LivingEntity thief, LivingEntity guard, CrimeRecord charge) {
+        MinecraftServer server = level.getServer();
+        UUID thiefId = thief.getUUID();
+        UUID guardId = guard.getUUID();
+        CrimeWorldData data = CrimeWorldData.get(server);
         if (!CustodyService.captureNpcLawful(server, thief, CustodyOwner.guard(guardId),
                 thief.blockPosition(), level.dimension().location()).ok()) return false;
         // The cuffs a guard puts on are the law's, not an item anybody paid for: system-issued, so

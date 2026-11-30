@@ -40,6 +40,8 @@ class MixinConfigTest {
     private static final Path TOWNSTEAD_CONFIG = TestPaths.resources("mcacrime.townstead.mixins.json");
     /** The optional MCA heart-hook layer (0.7.7), plugin-gated like the Townstead one. */
     private static final Path MCA_CONFIG = TestPaths.resources("mcacrime.mca.mixins.json");
+    /** The Locks Reforged pick hook (0.8.0 review D4): optional, plugin-gated, one marker. */
+    private static final Path LOCKS_CONFIG = TestPaths.resources("mcacrime.locks.mixins.json");
     private static final Path MIXIN_SOURCE_ROOT =
             TestPaths.sources("dev", "otectus", "mcacrime", "mixin");
 
@@ -197,6 +199,13 @@ class MixinConfigTest {
                         name + " is an MCA hook and must not be in another config");
                 continue;
             }
+            if (name.startsWith("locks.")) {
+                assertTrue(allMixins(LOCKS_CONFIG).contains(name.substring("locks.".length())),
+                        name + " lives under mixin/locks but is not named in " + LOCKS_CONFIG.getFileName());
+                assertFalse(main.contains(name.substring("locks.".length())),
+                        name + " is a Locks Reforged marker and must not be in the required vanilla config");
+                continue;
+            }
             if (name.startsWith(TOWNSTEAD_PREFIX)) {
                 String relative = name.substring(TOWNSTEAD_PREFIX.length());
                 assertTrue(townstead.contains(relative),
@@ -296,7 +305,49 @@ class MixinConfigTest {
     }
 
     /**
-     * Both configs are declared in {@code neoforge.mods.toml}.
+     * The Locks Reforged config (0.8.0 review D4): optional, gated by a plugin that verifies the menu's layout
+     * from its bytes, and merging nothing itself. Its one marker names the menu as a dotted string that is the
+     * plugin's own constant, so the probe and the target cannot drift apart.
+     */
+    /**
+     * Mixin refuses to load any class of a declared mixin package other than the config plugin
+     * ({@code IllegalClassLoadError}). So {@code mixin/locks} holds exactly the marker and the plugin, and the plugin
+     * declares no nested type: the probe's answer types live in {@code locks/LocksPickInstrumentation}.
+     */
+    @Test
+    void theLocksMixinPackageHoldsOnlyTheMarkerAndThePlugin() throws IOException {
+        Path dir = MIXIN_SOURCE_ROOT.resolve("locks");
+        try (Stream<Path> files = Files.list(dir)) {
+            List<String> names = files.map(f -> f.getFileName().toString()).sorted().toList();
+            assertEquals(List.of("LockPickingMarker.java", "LocksPickMixinPlugin.java"), names);
+        }
+        String plugin = read(dir.resolve("LocksPickMixinPlugin.java"));
+        Matcher nested = Pattern.compile("(?m)^\\s+(public |private |protected |static |final )*(record|enum|class|interface) ")
+                .matcher(plugin);
+        assertFalse(nested.find(), "LocksPickMixinPlugin declares a nested type, which Mixin would refuse to load");
+    }
+
+    @Test
+    void theLocksConfigIsOptionalAndPluginGated() {
+        JsonObject config = config(LOCKS_CONFIG);
+        assertEquals("dev.otectus.mcacrime.mixin.locks", config.get("package").getAsString());
+        assertEquals("JAVA_21", config.get("compatibilityLevel").getAsString());
+        assertFalse(config.get("required").getAsBoolean(),
+                "a Locks Reforged build with another menu layout must not stop the game from starting");
+        assertEquals("dev.otectus.mcacrime.mixin.locks.LocksPickMixinPlugin", config.get("plugin").getAsString());
+        assertFalse(config.has("refmap"), "NeoForge 1.21.1 runs on Mojang names; there is nothing to remap");
+        assertEquals(List.of("LockPickingMarker"), allMixins(LOCKS_CONFIG));
+        String marker = read(MIXIN_SOURCE_ROOT.resolve("locks").resolve("LockPickingMarker.java"));
+        Matcher target = STRING_TARGET.matcher(marker);
+        assertTrue(target.find(), "the marker must name its target as a dotted string");
+        assertEquals(dev.otectus.mcacrime.mixin.locks.LocksPickMixinPlugin.CONTAINER, target.group(1));
+        assertTrue(marker.contains("@Pseudo"), "an install without Locks Reforged must not even look for the menu");
+        assertFalse(marker.contains("@Inject") || marker.contains("@Redirect"),
+                "the marker merges nothing; the plugin instruments only a verified layout");
+    }
+
+    /**
+     * Every config is declared in {@code neoforge.mods.toml}.
      *
      * <p>On NeoForge there is no {@code MixinConfigs} manifest attribute to fall back on: a config the
      * mod metadata does not name is simply never read, and the mixins in it never apply. That failure
@@ -305,7 +356,7 @@ class MixinConfigTest {
     @Test
     void bothConfigsAreDeclaredInTheModMetadata() {
         String toml = read(TestPaths.resources("META-INF", "neoforge.mods.toml"));
-        for (Path config : List.of(CONFIG, TOWNSTEAD_CONFIG, MCA_CONFIG)) {
+        for (Path config : List.of(CONFIG, TOWNSTEAD_CONFIG, MCA_CONFIG, LOCKS_CONFIG)) {
             String name = config.getFileName().toString();
             assertTrue(toml.contains("config=\"" + name + "\""),
                     name + " has no [[mixins]] block in neoforge.mods.toml, so it would never be read");
@@ -334,7 +385,7 @@ class MixinConfigTest {
         List<String> offenders = new ArrayList<>();
         for (Path source : sourceFiles()) {
             String relative = MIXIN_SOURCE_ROOT.relativize(source).toString().replace('\\', '/');
-            if (relative.startsWith("townstead/") || relative.startsWith("mca/")) {
+            if (relative.startsWith("townstead/") || relative.startsWith("mca/") || relative.startsWith("locks/")) {
                 continue;
             }
             String text = read(source);

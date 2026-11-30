@@ -135,7 +135,10 @@ public final class ArrestService {
             // against the law, and the answer to that is a rescue, not a second set of chains.
             return Outcome.REFUSED;
         }
+        // A bounty hunter's or a player officer's lawful hold is handed to the guard; any other lawful custody
+        // already belongs to the law (0.8.0 review G2 adds the officer).
         if (held != null && held.getOwner().type() != CustodyOwnerType.BOUNTY_HUNTER
+                && held.getOwner().type() != CustodyOwnerType.OFFICER
                 && !JailService.isJailed(player)) return Outcome.REFUSED;
 
         List<CrimeRecord> assessed = CrimeWorldData.get(server).actionableFor(player.getUUID());
@@ -296,6 +299,8 @@ public final class ArrestService {
         // reservation nobody is coming to spend would hold a village's cell until its lease ran out.
         CrimeFacilityService.releaseFor(player == null ? null : player.getServer(),
                 player == null ? null : player.getUUID());
+        dev.otectus.mcacrime.facility.PermanentJails.releaseFor(player == null ? null : player.getServer(),
+                player == null ? null : player.getUUID());
         if (ArrestStates.isRestrained(player)) {
             GuardChallengeService.standDownAndRecover(player, reasonKey);
         } else if (reasonKey != null) {
@@ -339,15 +344,25 @@ public final class ArrestService {
                 return manual;
             }
         }
+        // A free cell in this village's permanent jail (0.8.0 review E2/E4), reserved now so two arrests cannot
+        // walk to one cell. Under the legacy policy this answers nothing and the old order applies unchanged.
+        var permanent = dev.otectus.mcacrime.facility.PermanentJails.reserve(level, player.getUUID(), sentenceId,
+                responder == null ? player.blockPosition() : responder.blockPosition());
+        if (permanent.isPresent()) {
+            return permanent.get().anchor();
+        }
         HoldingCell existing = HoldingCellService.existingFor(server, player.getUUID());
         if (existing != null) {
             return existing.toAnchor();
         }
         // The sentence id is threaded through rather than minted here, so the cell and the sentence it
         // was built for finally carry the same one and an orphan is detectable across a restart.
-        HoldingCell built = HoldingCellService.provision(level,
-                responder == null ? player.blockPosition() : responder.blockPosition(),
-                player.getUUID(), sentenceId);
+        // PERMANENT_ONLY never builds an arrest-time cage, and PREFER_PERMANENT only as its emergency fallback.
+        HoldingCell built = dev.otectus.mcacrime.facility.PermanentJails.temporaryCellsAllowed(server)
+                ? HoldingCellService.provision(level,
+                        responder == null ? player.blockPosition() : responder.blockPosition(),
+                        player.getUUID(), sentenceId)
+                : null;
         if (built != null) {
             return built.toAnchor();
         }

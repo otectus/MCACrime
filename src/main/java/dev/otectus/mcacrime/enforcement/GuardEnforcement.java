@@ -84,6 +84,10 @@ public final class GuardEnforcement {
         // Lapsed cell reservations ride along on the same throttled scan: a lease that ran out is a
         // slot a village is not using, and nothing else would ever collect it.
         dev.otectus.mcacrime.facility.CrimeFacilityService.sweep(server);
+        // Permanent jails (0.8.0 review E): lapsed reservations, interrupted builds, one jail's cells re-checked,
+        // and at most one village considered for commissioning. All bounded; none of it scans the world.
+        dev.otectus.mcacrime.facility.PermanentJails.tick(server);
+        dev.otectus.mcacrime.facility.JailCommissioning.tick(server);
         // Rides this scan for the same reason everything else does: it is already throttled and already
         // holds the server, and a fifth ticker for a pass that examines one village a minute would be
         // four more than the work needs.
@@ -107,6 +111,9 @@ public final class GuardEnforcement {
         // Derived Townstead readings are bounded by their own interval on read; this only stops the
         // map growing for villagers that have since unloaded. Rides the scan because it walks entries.
         dev.otectus.mcacrime.compat.TownsteadSnapshotCache.sweep(serverTime);
+        // The building index re-reads a village's buildings after a bounded interval whether or not an
+        // event named it, which is the reconciliation for structural changes no event reports.
+        dev.otectus.mcacrime.compat.TownsteadBuildingIndex.sweep(serverTime);
         ALERTS.entrySet().removeIf(entry -> entry.getValue().until() < serverTime);
         double radius = McaCrimeConfig.COMMON.guardAggroRadius.get();
 

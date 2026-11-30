@@ -78,14 +78,26 @@ public final class CrimeFacilityService {
      * @param reason          one line for an operator; never empty
      * @param currentRevision the revision actually observed, or {@link TownsteadBuildingRef#UNKNOWN_REVISION}
      */
-    public record Validation(Status status, String reason, int currentRevision) {
+    public record Validation(Status status, String reason, int currentRevision, String currentSignature,
+                             String currentSource) {
 
         public Validation {
             reason = reason == null || reason.isBlank() ? status.name().toLowerCase(Locale.ROOT) : reason;
+            currentSignature = currentSignature == null ? "" : currentSignature;
+            currentSource = currentSource == null ? "" : currentSource;
+        }
+
+        public Validation(Status status, String reason, int currentRevision) {
+            this(status, reason, currentRevision, "", "");
         }
 
         static Validation of(Status status, String reason) {
             return new Validation(status, reason, TownsteadBuildingRef.UNKNOWN_REVISION);
+        }
+
+        static Validation signed(Status status, String reason, TownsteadBuildingView building) {
+            return new Validation(status, reason, TownsteadBuildingRef.UNKNOWN_REVISION, building.signature(),
+                    building.source());
         }
 
         public boolean usable() {
@@ -118,6 +130,20 @@ public final class CrimeFacilityService {
     public static Validation validate(@Nullable TownsteadBuildingRef ref,
                                       @Nullable List<TownsteadBuildingView> here,
                                       boolean enumerationAvailable, boolean loaded) {
+        return validate(ref, here, enumerationAvailable, loaded, null);
+    }
+
+    /**
+     * The same, with what Townstead last reported about this building in this session.
+     *
+     * <p>A reported removal is positive evidence, unlike an empty read; an id Townstead reported removed
+     * and then established again is the id-reuse case, and a reference to the old building must not
+     * quietly attach itself to the new one.
+     */
+    public static Validation validate(@Nullable TownsteadBuildingRef ref,
+                                      @Nullable List<TownsteadBuildingView> here,
+                                      boolean enumerationAvailable, boolean loaded,
+                                      @Nullable dev.otectus.mcacrime.compat.TownsteadInvalidation.Lifecycle lifecycle) {
         if (ref == null) {
             return Validation.of(Status.MISSING, "the assignment has no building reference at all");
         }
@@ -141,6 +167,9 @@ public final class CrimeFacilityService {
             if (!ref.names(building)) {
                 continue;
             }
+            if (TownsteadBuildingView.SOURCE_V1.equals(building.source())) {
+                return validateSigned(ref, building, lifecycle);
+            }
             if (!building.revisionKnown()) {
                 return new Validation(Status.UNVERIFIED,
                         "the building is registered but carries no revision to compare",
@@ -155,8 +184,45 @@ public final class CrimeFacilityService {
             return new Validation(Status.VALID, "the building is registered and unchanged",
                     building.revision());
         }
+        if (lifecycle != null && "removed".equals(lifecycle.kind())) {
+            return Validation.of(Status.MISSING, "Townstead reported this building removed");
+        }
+        if (here.isEmpty()) {
+            // An empty answer is not proof of demolition: Townstead turns its own failures into empty
+            // results, so nothing recognised here suspends routing without declaring the building gone.
+            return Validation.of(Status.UNVERIFIED,
+                    "nothing is recognised at this anchor right now; an empty answer is not proof of demolition");
+        }
         return Validation.of(Status.MISSING,
                 "no registered building at this anchor matches the one this facility was assigned to");
+    }
+
+    /**
+     * Revalidation against Townstead's v1 building record, which has geometry, tier and completion but no
+     * revision. Explicitly limited: a signature match confirms the same footprint, family and tier, which
+     * catches a rebuilt, re-tiered or moved building under a reused id, and cannot tell two identical
+     * buildings apart. It is never reported as a revision.
+     */
+    private static Validation validateSigned(TownsteadBuildingRef ref, TownsteadBuildingView building,
+                                             @Nullable dev.otectus.mcacrime.compat.TownsteadInvalidation.Lifecycle lifecycle) {
+        if (lifecycle != null && lifecycle.reused()) {
+            return Validation.signed(Status.STALE, "Townstead reported this building id removed and established "
+                    + "again; the assignment may now name a different building", building);
+        }
+        if (!building.complete()) {
+            return Validation.signed(Status.STALE, "the building is no longer complete", building);
+        }
+        if (!ref.signed()) {
+            return Validation.signed(Status.UNVERIFIED, "the building is registered and complete; this assignment "
+                    + "predates signature revalidation and is stamped with the building's current signature now",
+                    building);
+        }
+        if (!ref.signature().equals(building.signature())) {
+            return Validation.signed(Status.STALE, "the building's family, tier or bounds changed since it was "
+                    + "assigned (" + ref.signature() + " -> " + building.signature() + ")", building);
+        }
+        return Validation.signed(Status.VALID, "the building is registered, complete and unchanged by its geometry "
+                + "signature (Townstead publishes no building revision)", building);
     }
 
     /** The same, against a live level. */
@@ -173,7 +239,11 @@ public final class CrimeFacilityService {
         if (enumeration && loaded) {
             here = TownsteadBridge.buildingsAt(level, facility.anchor()).orElse(null);
         }
-        return validate(facility.ref(), here, enumeration, loaded);
+        TownsteadBuildingRef ref = facility.ref();
+        return validate(ref, here, enumeration, loaded, ref.bound()
+                ? dev.otectus.mcacrime.compat.TownsteadInvalidation.lifecycle(ref.dimension(), ref.villageId(),
+                        ref.buildingId()).orElse(null)
+                : null);
     }
 
     // --- assignment -------------------------------------------------------------------------------
@@ -223,6 +293,9 @@ public final class CrimeFacilityService {
             return Optional.empty();
         }
         return TownsteadBridge.buildingAt(level, pos).asOptional()
+                // A building Townstead reports incomplete is not suggested for anything: a half-built
+                // guardhouse has no reason to hold a prisoner, and a suggestion is where that starts.
+                .filter(TownsteadBuildingView::complete)
                 .flatMap(building ->
                         dev.otectus.mcacrime.compat.TownsteadBuildingRoles.recognise(building.type()));
     }
@@ -495,6 +568,8 @@ public final class CrimeFacilityService {
         // what was actually seen rather than against a reading from an older session.
         if (validation.currentRevision() >= 0) {
             data.putFacility(facility.revalidatedAt(validation.currentRevision()));
+        } else if (!validation.currentSignature().isEmpty()) {
+            data.putFacility(facility.signedAs(validation.currentSignature(), validation.currentSource()));
         }
         data.removeCellReservation(reservation.token());
         return Arrival.CONSUMED;

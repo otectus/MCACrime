@@ -75,7 +75,10 @@ public final class CrimeActionService {
             CrimeActionIds.ASK_ESCAPE_HELP,
             CrimeActionIds.PAY_BAIL,
             CrimeActionIds.REPORT_CRIME,
-            CrimeActionIds.ROYAL_DECREE);
+            CrimeActionIds.ROYAL_DECREE,
+            CrimeActionIds.GUARD_ENLIST,
+            CrimeActionIds.GUARD_HANDOVER,
+            CrimeActionIds.GUARD_INTERVIEW);
 
     /** Actions offered to a player about their own situation — the captive panel and the player card. */
     private static final List<ResourceLocation> SELF_MENU = List.of(
@@ -109,6 +112,12 @@ public final class CrimeActionService {
         ActionHandlerRegistry.register(CrimeActionIds.CIVIC_SERVICE, new CivicServiceActionHandler());
         ActionHandlerRegistry.register(CrimeActionIds.REPORT_CRIME, new ReportCrimeActionHandler());
         ActionHandlerRegistry.register(CrimeActionIds.FRISK, new FriskActionHandler());
+        ActionHandlerRegistry.register(CrimeActionIds.GUARD_ENLIST,
+                new dev.otectus.mcacrime.action.handler.GuardEnlistActionHandler());
+        ActionHandlerRegistry.register(CrimeActionIds.GUARD_HANDOVER,
+                new dev.otectus.mcacrime.action.handler.GuardHandoverActionHandler());
+        ActionHandlerRegistry.register(CrimeActionIds.GUARD_INTERVIEW,
+                new dev.otectus.mcacrime.action.handler.GuardInterviewActionHandler());
         ActionHandlerRegistry.register(CrimeActionIds.ROYAL_DECREE,
                 new dev.otectus.mcacrime.action.handler.RoyalDecreeActionHandler());
         bootstrapped = true;

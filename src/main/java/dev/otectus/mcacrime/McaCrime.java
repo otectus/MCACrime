@@ -241,6 +241,8 @@ public final class McaCrime {
             // And one more: open bounties become guard-offered contracts when MCA: Quests is present.
             // MCA: Quests asks add-ons to register objective types from setup, which is where this is.
             McaQuestsBridge.init();
+            // 0.8.0 review I3: a verified Exposure capture can support a case. Reached by name, after ModList.
+            dev.otectus.mcacrime.compat.ExposureBridge.init();
             // The third-party registration window closes here, after every other mod's own setup has
             // run (M6.4): a definition that arrived later would be absent from every row already
             // written and present in every row written next.

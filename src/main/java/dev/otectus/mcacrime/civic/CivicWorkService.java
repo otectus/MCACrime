@@ -491,6 +491,16 @@ public final class CivicWorkService {
         siteOf(server, contract).ifPresent(site -> TownsteadReactions.enqueue(server,
                 TownsteadReactionEvent.RESTITUTION_COMPLETED, contract.community(), site.level(),
                 site.pos(), contract.contractId()));
+        // The narrative half, published only where no other bridge publishes it (TownsteadChronicleRouting),
+        // keyed by the contract so a replayed completion records nothing new. A completed contract is a
+        // settled debt, not an accusation, which is why it may be told.
+        java.util.Map<String, String> params = new java.util.LinkedHashMap<>();
+        params.put("task", contract.task().id());
+        params.put("village", contract.community().asString());
+        dev.otectus.mcacrime.integration.TownsteadChronicles.enqueue(server,
+                dev.otectus.mcacrime.compat.TownsteadChronicleRouting.Family.CIVIC_SERVICE, contract.offender(),
+                null, dev.otectus.mcacrime.integration.TownsteadChronicles.KEY_CIVIC_SERVICE, 1.0f, params,
+                contract.contractId(), contract.caseId());
     }
 
     /** Where the settlement should be seen to happen: the offender, or the facility they worked at. */

@@ -34,6 +34,13 @@ public final class CrimeRulesCommand {
             source.sendSuccess(() -> Component.literal(setting.name() + "=" + setting.value()
                     + " [" + effective.sourceName() + "]"), false);
         }
+        // The world's own jail policy (0.8.0 review E2): world state, not a game rule or a config key.
+        var jails = dev.otectus.mcacrime.state.world.CrimeWorldData.get(source.getServer()).store(dev.otectus.mcacrime.facility.PermanentJailStore.class);
+        source.sendSuccess(() -> Component.literal("jailProvisioning=" + jails.policy().name()
+                + "; autoCommissionJails=" + jails.autoCommission() + "; permanentJails=" + jails.jails().size()
+                + "; temporaryCellsAllowed="
+                + dev.otectus.mcacrime.facility.PermanentJails.temporaryCellsAllowed(source.getServer())
+                + " [world]"), false);
         return effective.settings().size();
     }
 

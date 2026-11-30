@@ -311,8 +311,16 @@ public final class NpcCustodyService {
             CrimeDebug.crime("the facility {} was being escorted to no longer validates; "
                     + "the cell is provisioned at the destination instead", captiveId);
         }
-        dev.otectus.mcacrime.jail.CellBuilder.Outcome provisioning =
-                HoldingCellService.provisionChecked(level, near, captiveId, sentenceId);
+        // A free cell in the village's permanent jail first (0.8.0 review E4); a temporary cell only where the
+        // policy still allows one.
+        var permanent = dev.otectus.mcacrime.facility.PermanentJails.reserve(level, captiveId, sentenceId, near);
+        if (permanent.isPresent()) {
+            near = permanent.get().slot().stand();
+        }
+        dev.otectus.mcacrime.jail.CellBuilder.Outcome provisioning = permanent.isPresent()
+                || !dev.otectus.mcacrime.facility.PermanentJails.temporaryCellsAllowed(server)
+                ? new dev.otectus.mcacrime.jail.CellBuilder.Outcome(null, dev.otectus.mcacrime.jail.CellBuilder.Refusal.NONE)
+                : HoldingCellService.provisionChecked(level, near, captiveId, sentenceId);
         HoldingCell cell = provisioning.cell();
         if (cell == null && provisioning.refusal() != dev.otectus.mcacrime.jail.CellBuilder.Refusal.NONE) {
             // Never silent: a settlement-aware refusal cannot be fixed by walking somewhere else, and an
@@ -322,6 +330,7 @@ public final class NpcCustodyService {
         BlockPos hold = SafeCustodyDestination.validate(level, cell == null ? near : cell.anchor(), 4)
                 .orElseGet(() -> SafeCustodyDestination.validate(level, thief.blockPosition(), 4).orElse(null));
         if (hold == null) {
+            dev.otectus.mcacrime.facility.PermanentJails.releaseFor(server, captiveId);
             CrimeFacilityService.releaseFor(server, captiveId);
             CustodyService.release(server, captiveId, CustodyReleaseReason.ADMIN);
             HoldingCellService.releaseAndDismantle(server, captiveId);
@@ -352,6 +361,9 @@ public final class NpcCustodyService {
         thief.teleportTo(hold.getX() + 0.5D, hold.getY(), hold.getZ() + 0.5D);
         record.setHoldPos(hold);
         data.setDirty();
+        if (permanent.isPresent()) {
+            dev.otectus.mcacrime.facility.PermanentJails.onArrived(server, captiveId, sentenceId);
+        }
         dev.otectus.mcacrime.restraint.RestraintSyncService.broadcastDelta(thief, data);
         ESCORTS.remove(captiveId);
         JailEscortNavigation.forget(captiveId);
@@ -387,6 +399,7 @@ public final class NpcCustodyService {
         CustodyService.release(server, captiveId, CustodyReleaseReason.SENTENCE_SERVED);
         dev.otectus.mcacrime.captivity.CustodyCareService.forget(captiveId);
         CrimeFacilityService.releaseFor(server, captiveId);
+        dev.otectus.mcacrime.facility.PermanentJails.releaseFor(server, captiveId);
         HoldingCellService.releaseAndDismantle(server, captiveId);
         CrimeReactionService.endCaptive(level, captiveId);
         // The criminal job survives the sentence (spec §"Guards and thief arrests"): a thief comes out
@@ -420,6 +433,17 @@ public final class NpcCustodyService {
                                        CustodyRecord record) {
         UUID captiveId = record.getCaptive();
         HoldingCell cell = HoldingCellService.existingFor(server, captiveId);
+        if (cell == null && level.getEntity(captiveId) instanceof LivingEntity inPermanent && inPermanent.isAlive()) {
+            // A permanent cell (0.8.0 review E4): the same rule, against the cell's own space and door.
+            var verdict = dev.otectus.mcacrime.facility.PermanentJails.confine(server, level, captiveId, inPermanent);
+            if (verdict == dev.otectus.mcacrime.facility.PermanentJails.Confinement.ESCAPED) {
+                escape(server, data, level, record, inPermanent);
+                return Confinement.ESCAPED;
+            }
+            if (verdict == dev.otectus.mcacrime.facility.PermanentJails.Confinement.RETURNED) {
+                return Confinement.RETURNED;
+            }
+        }
         if (cell == null || !(level.getEntity(captiveId) instanceof LivingEntity held) || !held.isAlive()) {
             return Confinement.HELD;
         }
@@ -460,6 +484,7 @@ public final class NpcCustodyService {
         CustodyService.release(server, captiveId, CustodyReleaseReason.ESCAPED);
         dev.otectus.mcacrime.captivity.CustodyCareService.forget(captiveId);
         CrimeFacilityService.releaseFor(server, captiveId);
+        dev.otectus.mcacrime.facility.PermanentJails.releaseFor(server, captiveId);
         HoldingCellService.dismantle(server, captiveId);
         CrimeReactionService.endCaptive(level, captiveId);
         ThiefBehaviorService.markReleased(server, captiveId);

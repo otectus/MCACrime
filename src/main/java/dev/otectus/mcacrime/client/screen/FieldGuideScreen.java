@@ -1,0 +1,702 @@
+package dev.otectus.mcacrime.client.screen;
+
+import dev.otectus.mcacrime.help.GuideBlock;
+import dev.otectus.mcacrime.help.GuideChapter;
+import dev.otectus.mcacrime.help.GuideText;
+import dev.otectus.mcacrime.network.ServerRulesView;
+import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.narration.NarratedElementType;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.language.I18n;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.AbstractCookingRecipe;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.SingleItemRecipe;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.ShapedRecipe;
+import org.lwjgl.glfw.GLFW;
+
+import javax.annotation.Nullable;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * The field guide (0.8.0 review B1). Contents and search on the left, the chapter on the right.
+ *
+ * <p>Everything it says comes from {@link GuideChapter} (the same registry {@code /crime guide} prints), from
+ * the recipes this client was sent by the server (so a datapack that changes a recipe changes the picture), and
+ * from {@link ServerRulesView} (the server's effective rules; "server rules unavailable" without them, never this
+ * client's own COMMON config). It decides nothing and sends nothing.
+ *
+ * <p>Keyboard: Up/Down, Page Up/Down, Home/End scroll; Alt+Left/Right go back and forward; [ and ] move between
+ * chapters; Ctrl+F searches; Enter in the search box opens the first match; Esc closes. The Read aloud button
+ * speaks the chapter through the game narrator.
+ */
+public final class FieldGuideScreen extends Screen {
+
+    private static final int MARGIN = 8;
+    private static final int ROW = 11;
+    private static final int SLOT = 18;
+    private static final int PANEL = 0xE0101418;
+    private static final int PANEL_EDGE = 0xFF3A4048;
+    private static final int TEXT = 0xFFE0E0E0;
+    private static final int MUTED = 0xFFA0A8B0;
+    private static final int HEADING = 0xFFFFC857;
+    private static final int LINK = 0xFF6FC3FF;
+
+    /** Where the reader left off this session. Presentation state only; nothing is stored on the server. */
+    @Nullable
+    private static GuideChapter lastRead;
+
+    @Nullable
+    private final Screen parent;
+    private GuideChapter chapter;
+    private final Deque<GuideChapter> back = new ArrayDeque<>();
+    private final Deque<GuideChapter> forward = new ArrayDeque<>();
+    private final Map<GuideChapter, String> searchText = new EnumMap<>(GuideChapter.class);
+
+    private EditBox search;
+    private Button backButton;
+    private Button forwardButton;
+    private List<GuideChapter> listed = List.of(GuideChapter.values());
+    private final List<Row> rows = new ArrayList<>();
+    private int contentHeight;
+    private double scroll;
+
+    private int listX;
+    private int listY;
+    private int listW;
+    private int listH;
+    private int bodyX;
+    private int bodyY;
+    private int bodyW;
+    private int bodyH;
+
+    public FieldGuideScreen(@Nullable GuideChapter chapter, @Nullable Screen parent) {
+        super(Component.translatable("mcacrime.guide.title"));
+        this.parent = parent;
+        this.chapter = chapter != null ? chapter : lastRead != null ? lastRead : GuideChapter.FIRST_STEPS;
+    }
+
+    // --- layout --------------------------------------------------------------------------------------------
+
+    @Override
+    protected void init() {
+        listW = Math.max(110, Math.min(170, width / 4));
+        listX = MARGIN;
+        listY = MARGIN + 22;
+        listH = height - listY - MARGIN - 24;
+        bodyX = listX + listW + MARGIN;
+        bodyY = MARGIN + 14;
+        bodyW = width - bodyX - MARGIN;
+        bodyH = height - bodyY - MARGIN - 24;
+
+        String query = search == null ? "" : search.getValue();
+        search = new EditBox(font, listX, MARGIN, listW, 16, Component.translatable("mcacrime.guide.search"));
+        search.setHint(Component.translatable("mcacrime.guide.search").withStyle(ChatFormatting.DARK_GRAY));
+        search.setMaxLength(64);
+        search.setValue(query);
+        search.setResponder(this::filter);
+        addRenderableWidget(search);
+
+        int y = height - MARGIN - 20;
+        int x = bodyX;
+        backButton = addRenderableWidget(Button.builder(Component.translatable("mcacrime.guide.back"), b -> goBack())
+                .bounds(x, y, 60, 20).build());
+        forwardButton = addRenderableWidget(Button.builder(Component.translatable("mcacrime.guide.forward"),
+                b -> goForward()).bounds(x + 64, y, 60, 20).build());
+        addRenderableWidget(Button.builder(Component.translatable("mcacrime.guide.read_aloud"), b -> readAloud())
+                .bounds(x + 128, y, 80, 20).build());
+        addRenderableWidget(Button.builder(Component.translatable("mcacrime.guide.next_button"),
+                b -> open(chapter.next(), true)).bounds(x + 212, y, 80, 20).build());
+        addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
+                .bounds(width - MARGIN - 60, y, 60, 20).build());
+        filter(search.getValue());
+        layout();
+    }
+
+    /** Lays the chapter out as rows for the current width. */
+    private void layout() {
+        rows.clear();
+        int wrap = Math.max(60, bodyW - 12);
+        boolean operator = minecraft != null && minecraft.player != null;
+        for (GuideBlock block : chapter.blocks()) {
+            if (block instanceof GuideBlock.Heading heading) {
+                gap(4);
+                text(Component.translatable(heading.key()), HEADING, 0, wrap);
+            } else if (block instanceof GuideBlock.Text text) {
+                text(Component.translatable(text.key(), GuideText.keybinds(text.keybinds())), TEXT, 0, wrap);
+                gap(2);
+            } else if (block instanceof GuideBlock.Step step) {
+                List<Component> lines = GuideText.step(step);
+                text(lines.get(0), TEXT, 0, wrap);
+                for (int i = 1; i < lines.size(); i++) {
+                    text(lines.get(i), MUTED, 8, wrap - 8);
+                }
+                gap(3);
+            } else if (block instanceof GuideBlock.Items items) {
+                List<ItemStack> stacks = new ArrayList<>();
+                for (String id : items.itemIds()) {
+                    ItemStack stack = GuideText.stack(id);
+                    if (!stack.isEmpty()) {
+                        stacks.add(stack);
+                    }
+                }
+                if (!stacks.isEmpty()) {
+                    rows.add(new ItemsRow(stacks));
+                }
+            } else if (block instanceof GuideBlock.Recipe recipe) {
+                rows.add(new RecipeRow(recipe.recipeId()));
+            } else if (block instanceof GuideBlock.Diagram diagram) {
+                rows.add(diagramRow(diagram, wrap));
+            } else if (block instanceof GuideBlock.Command command) {
+                if (command.permission() <= 0 || operator && minecraft.player.hasPermissions(command.permission())) {
+                    text(Component.literal(command.command()).withStyle(ChatFormatting.YELLOW).append(" ")
+                            .append(Component.translatable(command.key()).withStyle(ChatFormatting.GRAY)), TEXT, 0, wrap);
+                }
+            } else if (block instanceof GuideBlock.Live) {
+                gap(4);
+                text(Component.translatable("mcacrime.guide.rules.header"), HEADING, 0, wrap);
+                if (!ServerRulesView.available()) {
+                    text(Component.translatable("mcacrime.guide.rules.unavailable"), MUTED, 8, wrap - 8);
+                } else {
+                    for (String rule : GuideText.rules(chapter)) {
+                        text(Component.translatable(GuideText.ruleKey(rule),
+                                GuideText.ruleValue(ServerRulesView.value(rule).orElse(null))), MUTED, 8, wrap - 8);
+                    }
+                }
+            }
+        }
+        gap(6);
+        rows.add(new LinkRow(Component.translatable("mcacrime.guide.related"), chapter.related()));
+        rows.add(new LinkRow(Component.translatable("mcacrime.guide.next_label"), List.of(chapter.next())));
+        contentHeight = 0;
+        for (Row row : rows) {
+            contentHeight += row.height();
+        }
+        scroll = Math.max(0, Math.min(scroll, maxScroll()));
+        updateButtons();
+    }
+
+    private void text(Component component, int color, int indent, int wrap) {
+        for (FormattedCharSequence line : font.split(component, Math.max(20, wrap))) {
+            rows.add(new TextRow(line, color, indent));
+        }
+    }
+
+    private void gap(int pixels) {
+        rows.add(new GapRow(pixels));
+    }
+
+    private DiagramRow diagramRow(GuideBlock.Diagram diagram, int wrap) {
+        int cells = Math.max(1, diagram.cells().size());
+        int cellW = Math.max(40, Math.min(90, wrap / cells));
+        List<ItemStack> stacks = new ArrayList<>();
+        List<List<FormattedCharSequence>> captions = new ArrayList<>();
+        int captionLines = 1;
+        for (GuideBlock.Diagram.Cell cell : diagram.cells()) {
+            stacks.add(GuideText.stack(cell.itemId()));
+            List<FormattedCharSequence> caption = font.split(Component.translatable(cell.captionKey()), cellW - 4);
+            captions.add(caption);
+            captionLines = Math.max(captionLines, caption.size());
+        }
+        return new DiagramRow(stacks, captions, cellW, SLOT + 2 + captionLines * ROW + 4);
+    }
+
+    // --- navigation ----------------------------------------------------------------------------------------
+
+    private void open(GuideChapter next, boolean remember) {
+        if (next == null || next == chapter) {
+            return;
+        }
+        if (remember) {
+            back.push(chapter);
+            forward.clear();
+        }
+        chapter = next;
+        lastRead = next;
+        scroll = 0;
+        layout();
+        triggerImmediateNarration(false);
+    }
+
+    private void goBack() {
+        if (!back.isEmpty()) {
+            forward.push(chapter);
+            GuideChapter previous = back.pop();
+            chapter = previous;
+            lastRead = previous;
+            scroll = 0;
+            layout();
+        }
+    }
+
+    private void goForward() {
+        if (!forward.isEmpty()) {
+            back.push(chapter);
+            GuideChapter next = forward.pop();
+            chapter = next;
+            lastRead = next;
+            scroll = 0;
+            layout();
+        }
+    }
+
+    private void updateButtons() {
+        if (backButton != null) {
+            backButton.active = !back.isEmpty();
+        }
+        if (forwardButton != null) {
+            forwardButton.active = !forward.isEmpty();
+        }
+    }
+
+    private void filter(String query) {
+        String wanted = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        if (wanted.isEmpty()) {
+            listed = List.of(GuideChapter.values());
+            return;
+        }
+        List<GuideChapter> matches = new ArrayList<>();
+        for (GuideChapter each : GuideChapter.values()) {
+            if (searchable(each).contains(wanted)) {
+                matches.add(each);
+            }
+        }
+        listed = matches;
+    }
+
+    /** Everything a chapter says, in this client's language, lower case. Built once per chapter per screen. */
+    private String searchable(GuideChapter each) {
+        return searchText.computeIfAbsent(each, unused -> {
+            StringBuilder text = new StringBuilder(each.id()).append(' ');
+            each.aliases().forEach(alias -> text.append(alias).append(' '));
+            for (String key : each.contentKeys()) {
+                text.append(I18n.get(key)).append(' ');
+            }
+            return text.toString().toLowerCase(Locale.ROOT);
+        });
+    }
+
+    private void readAloud() {
+        if (minecraft == null) {
+            return;
+        }
+        MutableComponent all = Component.translatable(chapter.titleKey()).append(". ");
+        java.util.function.Function<String, String> rules = null;
+        if (ServerRulesView.available()) {
+            rules = rule -> ServerRulesView.value(rule).orElse(null);
+        }
+        for (Component line : GuideText.lines(chapter, rules,
+                level -> minecraft.player != null && minecraft.player.hasPermissions(level),
+                id -> Component.translatable("mcacrime.guide.recipe.see_screen"), List.of())) {
+            all.append(line).append(". ");
+        }
+        minecraft.getNarrator().sayNow(all);
+    }
+
+    // --- input ---------------------------------------------------------------------------------------------
+
+    @Override
+    public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (search.isFocused()) {
+            if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+                if (!listed.isEmpty()) {
+                    open(listed.get(0), true);
+                }
+                search.setFocused(false);
+                return true;
+            }
+            if (key == GLFW.GLFW_KEY_ESCAPE) {
+                search.setFocused(false);
+                return true;
+            }
+            return super.keyPressed(key, scanCode, modifiers);
+        }
+        if (key == GLFW.GLFW_KEY_F && hasControlDown()) {
+            setFocused(search);
+            search.setFocused(true);
+            return true;
+        }
+        if (hasAltDown() && key == GLFW.GLFW_KEY_LEFT) {
+            goBack();
+            return true;
+        }
+        if (hasAltDown() && key == GLFW.GLFW_KEY_RIGHT) {
+            goForward();
+            return true;
+        }
+        switch (key) {
+            case GLFW.GLFW_KEY_UP -> scrollBy(-ROW);
+            case GLFW.GLFW_KEY_DOWN -> scrollBy(ROW);
+            case GLFW.GLFW_KEY_PAGE_UP -> scrollBy(-(bodyH - ROW));
+            case GLFW.GLFW_KEY_PAGE_DOWN -> scrollBy(bodyH - ROW);
+            case GLFW.GLFW_KEY_HOME -> scroll = 0;
+            case GLFW.GLFW_KEY_END -> scroll = maxScroll();
+            case GLFW.GLFW_KEY_RIGHT_BRACKET -> open(chapter.next(), true);
+            case GLFW.GLFW_KEY_LEFT_BRACKET -> open(previous(chapter), true);
+            default -> {
+                return super.keyPressed(key, scanCode, modifiers);
+            }
+        }
+        return true;
+    }
+
+    private static GuideChapter previous(GuideChapter of) {
+        GuideChapter[] all = GuideChapter.values();
+        return all[(of.ordinal() + all.length - 1) % all.length];
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (mouseX >= bodyX && mouseX <= bodyX + bodyW) {
+            scrollBy(-scrollY * ROW * 3);
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (button == 0 && mouseX >= listX && mouseX < listX + listW && mouseY >= listY && mouseY < listY + listH) {
+            int index = (int) ((mouseY - listY) / (ROW + 2));
+            if (index >= 0 && index < listed.size()) {
+                open(listed.get(index), true);
+                return true;
+            }
+        }
+        if (button == 0 && mouseX >= bodyX && mouseX < bodyX + bodyW && mouseY >= bodyY && mouseY < bodyY + bodyH) {
+            GuideChapter link = linkAt(mouseX, mouseY);
+            if (link != null) {
+                open(link, true);
+                return true;
+            }
+        }
+        return super.mouseClicked(mouseX, mouseY, button);
+    }
+
+    private void scrollBy(double amount) {
+        scroll = Math.max(0, Math.min(maxScroll(), scroll + amount));
+    }
+
+    private int maxScroll() {
+        return Math.max(0, contentHeight - bodyH + 4);
+    }
+
+    @Nullable
+    private GuideChapter linkAt(double mouseX, double mouseY) {
+        int y = bodyY + 2 - (int) scroll;
+        for (Row row : rows) {
+            if (row instanceof LinkRow link && mouseY >= y && mouseY < y + row.height()) {
+                int x = bodyX + 6 + font.width(link.label()) + 6;
+                for (GuideChapter target : link.targets()) {
+                    int w = font.width(Component.translatable(target.titleKey()));
+                    if (mouseX >= x && mouseX < x + w) {
+                        return target;
+                    }
+                    x += w + 10;
+                }
+            }
+            y += row.height();
+        }
+        return null;
+    }
+
+    // --- drawing -------------------------------------------------------------------------------------------
+
+    /** The item under the cursor in the body this frame, for the tooltip drawn after the widgets. */
+    @Nullable
+    private ItemStack hoveredThisFrame;
+
+    /**
+     * The panels, the chapter list and the body. Drawn from {@code renderBackground} because 1.21.1's
+     * {@code Screen.render} calls it itself, before the widgets: drawn in {@code render}, the page would either be
+     * painted over by the background or blur twice in one frame.
+     */
+    @Override
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        super.renderBackground(graphics, mouseX, mouseY, partialTick);
+        panel(graphics, listX - 2, listY - 2, listW + 4, listH + 4);
+        panel(graphics, bodyX - 2, bodyY - 2, bodyW + 4, bodyH + 4);
+        drawContents(graphics, mouseX, mouseY);
+        graphics.drawString(font, Component.translatable(chapter.titleKey()).withStyle(ChatFormatting.BOLD), bodyX,
+                MARGIN + 2, HEADING, false);
+        hoveredThisFrame = drawBody(graphics, mouseX, mouseY);
+        graphics.drawString(font, Component.translatable("mcacrime.guide.keys"), listX, height - MARGIN - 14,
+                MUTED, false);
+    }
+
+    @Override
+    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        super.render(graphics, mouseX, mouseY, partialTick);
+        ItemStack hovered = hoveredThisFrame;
+        if (hovered != null && !hovered.isEmpty()) {
+            graphics.renderTooltip(font, hovered, mouseX, mouseY);
+        }
+    }
+
+    private void panel(GuiGraphics graphics, int x, int y, int w, int h) {
+        graphics.fill(x, y, x + w, y + h, PANEL);
+        graphics.fill(x, y, x + w, y + 1, PANEL_EDGE);
+        graphics.fill(x, y + h - 1, x + w, y + h, PANEL_EDGE);
+        graphics.fill(x, y, x + 1, y + h, PANEL_EDGE);
+        graphics.fill(x + w - 1, y, x + w, y + h, PANEL_EDGE);
+    }
+
+    private void drawContents(GuiGraphics graphics, int mouseX, int mouseY) {
+        int y = listY + 2;
+        if (listed.isEmpty()) {
+            graphics.drawString(font, Component.translatable("mcacrime.guide.search.none"), listX + 4, y, MUTED, false);
+            return;
+        }
+        for (GuideChapter each : listed) {
+            if (y + ROW > listY + listH) {
+                break;
+            }
+            boolean current = each == chapter;
+            boolean hover = mouseX >= listX && mouseX < listX + listW && mouseY >= y - 1 && mouseY < y + ROW + 1;
+            if (current || hover) {
+                graphics.fill(listX, y - 1, listX + listW, y + ROW, current ? 0x60FFC857 : 0x30FFFFFF);
+            }
+            String title = font.plainSubstrByWidth(I18n.get(each.titleKey()), listW - 8);
+            graphics.drawString(font, title, listX + 4, y + 1, current ? HEADING : TEXT, false);
+            y += ROW + 2;
+        }
+    }
+
+    @Nullable
+    private ItemStack drawBody(GuiGraphics graphics, int mouseX, int mouseY) {
+        ItemStack hovered = null;
+        graphics.enableScissor(bodyX, bodyY, bodyX + bodyW, bodyY + bodyH);
+        int y = bodyY + 2 - (int) scroll;
+        int x = bodyX + 6;
+        for (Row row : rows) {
+            int h = row.height();
+            if (y + h >= bodyY && y <= bodyY + bodyH) {
+                ItemStack over = drawRow(graphics, row, x, y, mouseX, mouseY);
+                if (over != null) {
+                    hovered = over;
+                }
+            }
+            y += h;
+        }
+        graphics.disableScissor();
+        if (contentHeight > bodyH) {
+            int track = bodyH - 4;
+            int thumb = Math.max(12, track * bodyH / contentHeight);
+            int top = bodyY + 2 + (int) ((track - thumb) * (scroll / Math.max(1, maxScroll())));
+            graphics.fill(bodyX + bodyW - 4, top, bodyX + bodyW - 2, top + thumb, 0xA0FFFFFF);
+        }
+        boolean inside = mouseY >= bodyY && mouseY <= bodyY + bodyH;
+        return inside ? hovered : null;
+    }
+
+    @Nullable
+    private ItemStack drawRow(GuiGraphics graphics, Row row, int x, int y, int mouseX, int mouseY) {
+        if (row instanceof TextRow text) {
+            graphics.drawString(font, text.line(), x + text.indent(), y, text.color(), false);
+        } else if (row instanceof ItemsRow items) {
+            int ix = x;
+            ItemStack over = null;
+            for (ItemStack stack : items.stacks()) {
+                graphics.renderItem(stack, ix, y);
+                if (mouseX >= ix && mouseX < ix + 16 && mouseY >= y && mouseY < y + 16) {
+                    over = stack;
+                }
+                ix += SLOT + 2;
+            }
+            return over;
+        } else if (row instanceof RecipeRow recipe) {
+            return drawRecipe(graphics, recipe.recipeId(), x, y, mouseX, mouseY);
+        } else if (row instanceof DiagramRow diagram) {
+            ItemStack over = null;
+            for (int i = 0; i < diagram.stacks().size(); i++) {
+                int cx = x + i * diagram.cellWidth();
+                ItemStack stack = diagram.stacks().get(i);
+                int iconX = cx + (diagram.cellWidth() - 16) / 2 - 6;
+                if (!stack.isEmpty()) {
+                    graphics.renderItem(stack, iconX, y);
+                    if (mouseX >= iconX && mouseX < iconX + 16 && mouseY >= y && mouseY < y + 16) {
+                        over = stack;
+                    }
+                }
+                if (i + 1 < diagram.stacks().size()) {
+                    graphics.drawString(font, "→", cx + diagram.cellWidth() - 10, y + 4, MUTED, false);
+                }
+                int ly = y + SLOT + 2;
+                for (FormattedCharSequence line : diagram.captions().get(i)) {
+                    graphics.drawString(font, line, cx, ly, MUTED, false);
+                    ly += ROW;
+                }
+            }
+            return over;
+        } else if (row instanceof LinkRow link) {
+            graphics.drawString(font, link.label(), x, y, MUTED, false);
+            int lx = x + font.width(link.label()) + 6;
+            for (GuideChapter target : link.targets()) {
+                Component title = Component.translatable(target.titleKey());
+                boolean hover = mouseY >= y && mouseY < y + ROW && mouseX >= lx && mouseX < lx + font.width(title);
+                graphics.drawString(font, title.copy().withStyle(hover ? ChatFormatting.UNDERLINE : ChatFormatting.RESET),
+                        lx, y, LINK, false);
+                lx += font.width(title) + 10;
+            }
+        }
+        return null;
+    }
+
+    /** One loaded recipe: the grid, an arrow and the result. Never asserts a recipe the server did not send. */
+    @Nullable
+    private ItemStack drawRecipe(GuiGraphics graphics, String id, int x, int y, int mouseX, int mouseY) {
+        Recipe<?> recipe = loaded(id);
+        if (recipe == null) {
+            graphics.drawString(font, Component.translatable("mcacrime.guide.recipe.missing", id), x, y + 2, MUTED, false);
+            return null;
+        }
+        var access = minecraft == null || minecraft.level == null ? null : minecraft.level.registryAccess();
+        ItemStack result = access == null ? ItemStack.EMPTY : recipe.getResultItem(access);
+        if (result.isEmpty()) {
+            graphics.drawString(font, Component.translatable("mcacrime.guide.recipe.special"), x, y + 2, MUTED, false);
+            return null;
+        }
+        List<Ingredient> ingredients = recipe.getIngredients();
+        ItemStack over = null;
+        int gridW = 3;
+        int gridH = 3;
+        boolean single = recipe instanceof AbstractCookingRecipe || recipe instanceof SingleItemRecipe;
+        if (single) {
+            gridW = 1;
+            gridH = 1;
+        }
+        int shapedW = recipe instanceof ShapedRecipe shaped ? shaped.getWidth() : 0;
+        long tick = Util.getMillis() / 1000L;
+        for (int i = 0; i < ingredients.size() && i < 9; i++) {
+            int column = shapedW > 0 ? i % shapedW : i % gridW;
+            int line = shapedW > 0 ? i / shapedW : i / gridW;
+            int sx = x + column * SLOT;
+            int sy = y + line * SLOT;
+            slot(graphics, sx, sy);
+            ItemStack[] options = ingredients.get(i).getItems();
+            if (options.length > 0) {
+                ItemStack shown = options[(int) (tick % options.length)];
+                graphics.renderItem(shown, sx + 1, sy + 1);
+                if (mouseX >= sx && mouseX < sx + SLOT && mouseY >= sy && mouseY < sy + SLOT) {
+                    over = shown;
+                }
+            }
+        }
+        for (int i = ingredients.size(); i < gridW * gridH; i++) {
+            slot(graphics, x + (i % gridW) * SLOT, y + (i / gridW) * SLOT);
+        }
+        int arrowX = x + gridW * SLOT + 8;
+        int midY = y + (gridH * SLOT) / 2 - 4;
+        graphics.drawString(font, single ? "♨ →" : "→", arrowX, midY, TEXT, false);
+        int resultX = arrowX + (single ? 26 : 16);
+        slot(graphics, resultX, midY - 5);
+        graphics.renderItem(result, resultX + 1, midY - 4);
+        graphics.renderItemDecorations(font, result, resultX + 1, midY - 4);
+        if (mouseX >= resultX && mouseX < resultX + SLOT && mouseY >= midY - 5 && mouseY < midY + 13) {
+            over = result;
+        }
+        graphics.drawString(font, result.getHoverName(), resultX + SLOT + 6, midY, TEXT, false);
+        return over;
+    }
+
+    private void slot(GuiGraphics graphics, int x, int y) {
+        graphics.fill(x, y, x + SLOT, y + SLOT, 0xFF8B8B8B);
+        graphics.fill(x, y, x + SLOT - 1, y + SLOT - 1, 0xFF373737);
+        graphics.fill(x + 1, y + 1, x + SLOT - 1, y + SLOT - 1, 0xFF555555);
+    }
+
+    @Nullable
+    private Recipe<?> loaded(String id) {
+        ResourceLocation key = ResourceLocation.tryParse(id);
+        if (key == null || minecraft == null || minecraft.level == null) {
+            return null;
+        }
+        return minecraft.level.getRecipeManager().byKey(key).map(RecipeHolder::value).orElse(null);
+    }
+
+    // --- narration and lifecycle -----------------------------------------------------------------------------
+
+    @Override
+    protected void updateNarrationState(NarrationElementOutput output) {
+        output.add(NarratedElementType.TITLE, Component.translatable("mcacrime.guide.narration",
+                Component.translatable(chapter.titleKey()), Component.translatable(chapter.summaryKey())));
+        super.updateNarratedWidget(output);
+    }
+
+    @Override
+    public void onClose() {
+        lastRead = chapter;
+        if (minecraft != null) {
+            minecraft.setScreen(parent);
+        }
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    // --- rows ----------------------------------------------------------------------------------------------
+
+    private sealed interface Row permits TextRow, ItemsRow, RecipeRow, DiagramRow, GapRow, LinkRow {
+        int height();
+    }
+
+    private record TextRow(FormattedCharSequence line, int color, int indent) implements Row {
+        @Override
+        public int height() {
+            return ROW;
+        }
+    }
+
+    private record ItemsRow(List<ItemStack> stacks) implements Row {
+        @Override
+        public int height() {
+            return SLOT + 4;
+        }
+    }
+
+    private record RecipeRow(String recipeId) implements Row {
+        @Override
+        public int height() {
+            return SLOT * 3 + 6;
+        }
+    }
+
+    private record DiagramRow(List<ItemStack> stacks, List<List<FormattedCharSequence>> captions, int cellWidth,
+                              int height) implements Row {
+    }
+
+    private record GapRow(int height) implements Row {
+    }
+
+    private record LinkRow(Component label, List<GuideChapter> targets) implements Row {
+        @Override
+        public int height() {
+            return ROW + 2;
+        }
+    }
+
+    /** Test and reload hook: forget the bookmark. */
+    public static void forgetBookmark() {
+        lastRead = null;
+    }
+
+}

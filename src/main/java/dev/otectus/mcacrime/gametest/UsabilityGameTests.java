@@ -526,6 +526,68 @@ public final class UsabilityGameTests {
         ExecutionAuthorization.clear(subject.getUUID(), ExecutionAuthorization.ClearReason.EXPIRED);
     }
 
+    /**
+     * The gallows (0.8.0 review H2) on this platform's block API: built from its item as three parts, its post loads a
+     * lawful prisoner standing at the spot, its crossbeam arms the order and winds up, and the drop kills exactly the
+     * condemned without charging the player who pulled the lever (R08).
+     */
+    @GameTest(template = "arena", timeoutTicks = 300, batch = "review_gallows")
+    public static void theGallowsBuildsLoadsAndHangsOnlyUnderAnOrder(GameTestHelper helper) {
+        CrimeWorldData data = CrimeWorldData.get(helper.getLevel().getServer());
+        List<String> heard = new ArrayList<>();
+        ServerPlayer executioner = player(helper, new Vec3(7.5D, 2.0D, 10.5D), 180.0F, heard);
+        // In the level, as a real player is: the trap finds whoever pulled the lever again when it opens, and an act
+        // whose actor has gone is void (H1).
+        helper.getLevel().addNewPlayer(executioner);
+        use(executioner, helper, new BlockPos(7, 1, 7), Direction.UP, new ItemStack(CrimeItems.GALLOWS.get()));
+        BlockPos lower = helper.absolutePos(new BlockPos(7, 2, 7));
+        for (int i = 0; i < 3; i++) {
+            BlockState part = helper.getLevel().getBlockState(lower.above(i));
+            helper.assertTrue(part.getBlock() instanceof dev.otectus.mcacrime.block.GallowsBlock
+                            && part.getValue(dev.otectus.mcacrime.block.GallowsBlock.PART).ordinal() == i,
+                    "part " + i + " of the gallows is " + part + ": " + heard);
+        }
+        Vec3 spot = dev.otectus.mcacrime.block.GallowsBlock.standingPosition(lower);
+        EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(
+                ResourceLocation.fromNamespaceAndPath("mca", "male_villager")).orElseThrow();
+        Mob condemned = (Mob) type.create(helper.getLevel());
+        condemned.setNoAi(true);
+        if (condemned instanceof net.minecraft.world.entity.AgeableMob ageable) {
+            ageable.setAge(0);
+        }
+        condemned.moveTo(spot.x, spot.y, spot.z);
+        helper.getLevel().addFreshEntity(condemned);
+        helper.runAfterDelay(2, () -> {
+            condemn(helper, data, condemned); // lawful custody first: loading it continues that custody
+            heard.clear();
+            use(executioner, helper, new BlockPos(7, 2, 7), Direction.NORTH, ItemStack.EMPTY);
+            helper.assertTrue(DetentionService.forSubject(data, condemned.getUUID()).isPresent(),
+                    "the post did not load the prisoner at the spot: " + heard);
+            heard.clear();
+            // Armed under a window far shorter than the wind-up: the order must still outlast it (fixed in the 0.8.0
+            // review; before, every gallows order expired mid-wind-up under such a window and the drop was void).
+            var window = dev.otectus.mcacrime.McaCrimeConfig.COMMON.executionDelayTicks;
+            int windowBefore = window.get();
+            window.set(10);
+            try {
+                use(executioner, helper, new BlockPos(7, 4, 7), Direction.NORTH, ItemStack.EMPTY);
+            } finally {
+                window.set(windowBefore);
+            }
+            helper.assertTrue(helper.getLevel().getBlockEntity(lower) instanceof dev.otectus.mcacrime.block.entity.GallowsBlockEntity
+                            gallows && gallows.windingUp(), "the crossbeam did not wind the trap up: " + heard);
+        });
+        helper.runAfterDelay(dev.otectus.mcacrime.McaCrimeConfig.COMMON.gallowsWindupTicks.get() + 40, () -> {
+            helper.assertTrue(!condemned.isAlive(), "the trap opened on nobody, or never opened: " + heard);
+            helper.assertTrue(data.recordsForOffender(executioner.getUUID()).isEmpty(),
+                    "the lawful execution charged the executioner: " + data.recordsForOffender(executioner.getUUID())
+                            .stream().map(r -> r.type().toString()).toList());
+            tidy(helper, data, condemned);
+            helper.getLevel().removePlayerImmediately(executioner, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = "arena", timeoutTicks = 100, batch = "usability_guillotine")
     public static void theDeviceIsBuiltFromItsItemsAndARefusedFrameSaysWhere(GameTestHelper helper) {
         List<String> heard = new ArrayList<>();
@@ -540,7 +602,8 @@ public final class UsabilityGameTests {
         helper.assertTrue(heard.contains("mcacrime.device.guillotine.place_on_pillory"), "a bare frame said " + heard);
         heard.clear();
         use(builder, helper, new BlockPos(7, 2, 7), Direction.NORTH, ItemStack.EMPTY);
-        helper.assertTrue(heard.contains("mcacrime.device.pillory.empty"), "the empty pillory said " + heard);
+        // 0.8.0 review C2: a player's use of the boards goes through the one load operation, which names the spot.
+        helper.assertTrue(heard.contains("mcacrime.device.load.nobody"), "the empty pillory said " + heard);
         helper.succeed();
     }
 
@@ -552,9 +615,9 @@ public final class UsabilityGameTests {
         BlockPos lower = device(helper, executioner, new BlockPos(7, 1, 7));
         LivingEntity condemned = occupant(helper, lower);
         helper.runAfterDelay(2, () -> {
+            condemn(helper, data, condemned); // lawful custody first: loading it continues that custody
             use(executioner, helper, new BlockPos(7, 3, 7), Direction.NORTH, ItemStack.EMPTY);
             helper.assertTrue(DetentionService.forSubject(data, condemned.getUUID()).isPresent(), "not secured: " + heard);
-            condemn(helper, data, condemned);
             use(executioner, helper, new BlockPos(7, 4, 7), Direction.UP, ItemStack.EMPTY);
             helper.assertTrue(heard.contains("mcacrime.device.guillotine.armed"), "said " + heard);
             ExecutionAuthorization.clearAt(helper.getLevel().dimension().location(), lower,
@@ -586,8 +649,8 @@ public final class UsabilityGameTests {
         int windowBefore = window.get();
         int bladeBefore = blade.get();
         helper.runAfterDelay(2, () -> {
+            condemn(helper, data, condemned); // lawful custody first: loading it continues that custody
             use(executioner, helper, new BlockPos(7, 3, 7), Direction.NORTH, ItemStack.EMPTY);
-            condemn(helper, data, condemned);
             window.set(2);
             blade.set(20);
             use(executioner, helper, new BlockPos(7, 4, 7), Direction.UP, ItemStack.EMPTY);
@@ -597,6 +660,10 @@ public final class UsabilityGameTests {
         });
         helper.runAfterDelay(40, () -> {
             helper.assertTrue(!condemned.isAlive(), "a blade longer than the window let the order expire mid-fall");
+            // 0.8.0 review R08: the lawful blow is the execution's, not a killing by the player who pulled the lever.
+            helper.assertTrue(data.recordsForOffender(executioner.getUUID()).isEmpty(),
+                    "the lawful execution charged the executioner: " + data.recordsForOffender(executioner.getUUID()).stream()
+                            .map(r -> r.type().toString()).toList());
             tidy(helper, data, condemned);
             helper.succeed();
         });
@@ -610,8 +677,8 @@ public final class UsabilityGameTests {
         BlockPos lower = device(helper, executioner, new BlockPos(7, 1, 7));
         LivingEntity condemned = occupant(helper, lower);
         helper.runAfterDelay(2, () -> {
+            condemn(helper, data, condemned); // lawful custody first: loading it continues that custody
             use(executioner, helper, new BlockPos(7, 3, 7), Direction.NORTH, ItemStack.EMPTY);
-            condemn(helper, data, condemned);
             use(executioner, helper, new BlockPos(7, 4, 7), Direction.UP, ItemStack.EMPTY);
             helper.getLevel().destroyBlock(lower, false);
             helper.assertTrue(!(helper.getLevel().getBlockState(lower.above()).getBlock() instanceof PilloryBlock),

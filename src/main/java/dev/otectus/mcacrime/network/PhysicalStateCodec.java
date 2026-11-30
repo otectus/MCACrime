@@ -39,6 +39,17 @@ final class PhysicalStateCodec {
         buf.writeLong(view.revision());
         buf.writeVarInt(view.tetherHolderEntityId());
         buf.writeBoolean(view.detained());
+        // The device descriptor and the rig (protocol 22, 0.8.0 review A2/A3).
+        PhysicalRestraintView.DeviceView device = view.device();
+        buf.writeBoolean(device != null);
+        if (device != null) {
+            PacketBounds.writeEnum(buf, device.kind());
+            buf.writeByte(device.facing());
+            buf.writeUtf(device.pose(), dev.otectus.mcacrime.detention.DetentionRecord.MAX_POSE_LENGTH);
+            buf.writeVarLong(device.occupancyGeneration());
+        }
+        buf.writeBoolean(view.rigHumanoid());
+        buf.writeUtf(view.rigId(), PhysicalRestraintView.MAX_RIG_LENGTH);
         Map<RestraintSlot, PhysicalRestraintView.SlotView> slots = view.slots();
         int count = Math.min(PacketBounds.MAX_RESTRAINT_SLOTS, slots.size());
         buf.writeVarInt(count);
@@ -60,6 +71,18 @@ final class PhysicalStateCodec {
         long revision = buf.readLong();
         int holder = buf.readVarInt();
         boolean detained = buf.readBoolean();
+        PhysicalRestraintView.DeviceView device = null;
+        if (buf.readBoolean()) {
+            dev.otectus.mcacrime.detention.DetentionKind kind = PacketBounds.readEnum(buf,
+                    dev.otectus.mcacrime.detention.DetentionKind.class)
+                    .orElseThrow(() -> new DecoderException("Unknown device kind"));
+            int facing = buf.readByte();
+            String pose = buf.readUtf(dev.otectus.mcacrime.detention.DetentionRecord.MAX_POSE_LENGTH);
+            long occupancy = buf.readVarLong();
+            device = new PhysicalRestraintView.DeviceView(kind, facing, pose, occupancy);
+        }
+        boolean rigHumanoid = buf.readBoolean();
+        String rigId = buf.readUtf(PhysicalRestraintView.MAX_RIG_LENGTH);
         int count = PacketBounds.readCount(buf, PacketBounds.MAX_RESTRAINT_SLOTS);
         Map<RestraintSlot, PhysicalRestraintView.SlotView> slots = new EnumMap<>(RestraintSlot.class);
         for (int i = 0; i < count; i++) {
@@ -70,6 +93,7 @@ final class PhysicalStateCodec {
             boolean broken = buf.readBoolean();
             slots.put(slot, new PhysicalRestraintView.SlotView(definitionId, durability, broken));
         }
-        return new PhysicalRestraintView(subject, generation, revision, slots, holder, detained);
+        return new PhysicalRestraintView(subject, generation, revision, slots, holder, detained, device,
+                rigHumanoid, rigId);
     }
 }

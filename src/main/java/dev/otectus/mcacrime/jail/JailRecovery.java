@@ -55,7 +55,12 @@ public final class JailRecovery {
         /** Restraints held for a custody that no longer exists. */
         ORPHAN_RESTRAINT(true, true),
         /** Escaped from a built cell that has come down: only a recapture or a surrender resumes it. */
-        AWAITING_RECAPTURE(false, false);
+        AWAITING_RECAPTURE(false, false),
+        /**
+         * Not escaped, but the temporary cell the sentence is served in is gone (0.8.0 review R07): rehomed into
+         * a permanent or a new temporary cell, or released administratively with the cases left open.
+         */
+        CELL_MISSING(true, true);
 
         private final boolean repairable;
         private final boolean automatic;
@@ -112,6 +117,9 @@ public final class JailRecovery {
             if (jail.getRemainingOnlineTicks() <= 0L && !jail.isEscaped()) {
                 found.add(Finding.OVERDUE);
             }
+            if (JailService.cellMissing(server, player, jail)) {
+                found.add(Finding.CELL_MISSING);
+            }
         } else {
             if (HoldingCellService.existingFor(server, player.getUUID()) != null && custody == null) {
                 found.add(Finding.ORPHAN_HOLDING_CELL);
@@ -158,6 +166,11 @@ public final class JailRecovery {
                     }
                 }
                 case OVERDUE -> JailService.release(player, ReleaseReason.SENTENCE_SERVED);
+                case CELL_MISSING -> {
+                    if (jail != null && !JailService.rehome(player, jail)) {
+                        JailService.release(player, ReleaseReason.CELL_RECLAIMED);
+                    }
+                }
                 case ORPHAN_HOLDING_CELL -> HoldingCellService.releaseAndDismantle(server, player);
                 case ORPHAN_CUSTODY -> CustodyService.release(server, player.getUUID(), CustodyReleaseReason.ADMIN);
                 case STALE_ARREST_PHASE -> ArrestStates.clear(player);

@@ -97,8 +97,15 @@ public final class TownsteadRuntimeChecks {
         Object life = call(state, "life");
         call(life, "setRoot", "townstead_roots:overworlder");
         call(life, "setCurrentStageId", "adult");
-        check("all declared capabilities bound", () -> require(TownsteadBridge.capabilities().size() == 12
-                && TownsteadBridge.unresolvedMembers().isEmpty(), TownsteadBridge.status()));
+        boolean v1 = TownsteadBridge.apiGeneration() >= 1;
+        check("all declared capabilities bound", () -> require(TownsteadBridge.state() == TownsteadBridge.State.FULL
+                && TownsteadBridge.unresolvedMembers().isEmpty(), TownsteadBridge.status() + " "
+                + TownsteadBridge.unresolvedMembers()));
+        results.add("OBSERVED adapter: " + TownsteadBridge.adapter() + "; api " + TownsteadBridge.apiStatus()
+                + "; capabilities " + TownsteadBridge.capabilities().size());
+        if (v1) {
+            v1Checks(level, villager, state);
+        }
         check("live villager identity", () -> require(TownsteadBridge.villager(villager).orElse(null).uuid()
                 .equals(villager.getUUID()), "wrong UUID"));
         check("live needs and schedule", () -> {
@@ -176,7 +183,9 @@ public final class TownsteadRuntimeChecks {
             invoke("reaction.ReactionLockTracker", "tickFreeze", actor, now + 41);
             require(actor.getBrain().getMemory(MemoryModuleType.WALK_TARGET).isEmpty(), "stale pre-escort walk restored");
         });
-        check("work tool display and stash restore", () -> {
+        if (v1) {
+            propChecks(level);
+        } else check("work tool display and stash restore", () -> {
             LivingEntity worker = worker(level);
             ItemStack original = worker.getMainHandItem();
             TownsteadTickContext.observe(worker);
@@ -189,14 +198,14 @@ public final class TownsteadRuntimeChecks {
             require(ItemStack.matches(original, worker.getMainHandItem()), "hand not restored");
             require(!TownsteadEquipmentProvenance.tracked(worker.getUUID()), "provenance not cleared");
         });
-        check("work tool copies use argument without tick context", () -> {
+        if (!v1) check("work tool copies use argument without tick context", () -> {
             LivingEntity worker = worker(level);
             TownsteadTickContext.clear();
             invoke("tick.WorkToolTicker", "tick", worker);
             require(TownsteadEquipmentProvenance.classify(worker, EquipmentSlot.MAINHAND, worker.getMainHandItem())
                     == TownsteadEquipmentProvenance.Origin.TEMPORARY_DISPLAY, "display untracked outside tick");
         });
-        check("work tool forget uses argument, not previous tick", () -> {
+        if (!v1) check("work tool forget uses argument, not previous tick", () -> {
             LivingEntity target = worker(level);
             LivingEntity previous = worker(level);
             TownsteadEquipmentProvenance.displayTool(target.getUUID(), new ItemStack(Items.IRON_HOE));
@@ -271,7 +280,7 @@ public final class TownsteadRuntimeChecks {
                 TownsteadBridge.reload();
             }
         });
-        check("cleanup while disabled cannot resurrect a stash", () -> {
+        if (!v1) check("cleanup while disabled cannot resurrect a stash", () -> {
             try {
                 TownsteadEquipmentProvenance.stashedOriginal(villager.getUUID(), new ItemStack(Items.DIAMOND));
                 McaCrimeConfig.COMMON.townsteadEquipmentProvenance.set(false);
@@ -282,8 +291,265 @@ public final class TownsteadRuntimeChecks {
         });
         check("all common mixins applied", () -> {
             Class.forName(ROOT + "tick.GuardRestEnforcerTicker");
-            for (String name : List.of("GuardRestYieldMixin", "ReactionLockGateMixin", "WorkToolProvenanceMixin", "StoragePolicyMixin"))
+            for (String name : v1 ? List.of("GuardRestYieldMixin", "ReactionLockGateMixin", "StoragePolicyMixin")
+                    : List.of("GuardRestYieldMixin", "ReactionLockGateMixin", "WorkToolProvenanceMixin", "StoragePolicyMixin"))
                 require(TownsteadMixinStatus.isApplied(name), name + " did not apply");
+            if (v1) {
+                require(!TownsteadMixinStatus.isApplied("WorkToolProvenanceMixin"), "legacy work-tool mixin applied to 0.8.0");
+                require(TownsteadMixinStatus.refusal("WorkToolProvenanceMixin").isPresent(),
+                        "legacy work-tool mixin not refused by structure");
+            }
+        });
+    }
+
+    /** Townstead with the v1 API (0.8.0+): negotiation, sources, subscriptions, settings and care. */
+    private void v1Checks(ServerLevel level, LivingEntity villager, Object state) throws Exception {
+        check("v1 negotiated at generation 1, revision 2 or later", () -> require(TownsteadBridge.apiGeneration() == 1
+                && TownsteadBridge.apiRevision() >= 2, TownsteadBridge.apiStatus()));
+        check("one source per capability: v1 where it can answer", () -> {
+            for (TownsteadCapability capability : List.of(TownsteadCapability.READ_VILLAGER, TownsteadCapability.READ_NEEDS,
+                    TownsteadCapability.READ_SCHEDULE, TownsteadCapability.READ_CALENDAR, TownsteadCapability.READ_BUILDING,
+                    TownsteadCapability.BUILDING_ENUMERATION, TownsteadCapability.DISPATCH_REACTION,
+                    TownsteadCapability.VILLAGE_IDENTITY, TownsteadCapability.EVENT_SUBSCRIPTIONS,
+                    TownsteadCapability.WORLD_SETTINGS, TownsteadCapability.CHRONICLE_EMIT))
+                require(TownsteadBridge.source(capability) == TownsteadCapabilitySource.V1_API,
+                        capability.id() + " from " + TownsteadBridge.source(capability));
+            require(TownsteadBridge.source(TownsteadCapability.STAGE_CAPABILITIES) == TownsteadCapabilitySource.INTERNAL,
+                    "stage flags must stay on the validated legacy read");
+            require(TownsteadBridge.source(TownsteadCapability.NEEDS_RECOVERY_GATE) == TownsteadCapabilitySource.LEGACY_API,
+                    "recovery gate source " + TownsteadBridge.source(TownsteadCapability.NEEDS_RECOVERY_GATE));
+            require(TownsteadBridge.source(TownsteadCapability.PROP_DETECTION) == TownsteadCapabilitySource.INTERNAL,
+                    "prop detection source");
+        });
+        check("legacy overlay revision is never used beside v1", () -> {
+            require(TownsteadBridge.source(TownsteadCapability.BUILDING_FRESHNESS) == TownsteadCapabilitySource.NONE,
+                    "freshness source " + TownsteadBridge.source(TownsteadCapability.BUILDING_FRESHNESS));
+            require(!TownsteadBridge.villageRevision(level, 0).isAvailable(), "a revision was produced beside v1");
+        });
+        check("event subscriptions open once and survive a reload without duplication", () -> {
+            List<String> before = TownsteadBridge.eventSubscriptions();
+            require(before.stream().anyMatch(name -> name.endsWith("BuildingRemovedEvent")), "no building events: " + before);
+            require(before.stream().noneMatch(name -> name.startsWith("unavailable:")), "unavailable events: " + before);
+            TownsteadBridge.reload();
+            List<String> after = TownsteadBridge.eventSubscriptions();
+            require(after.equals(before), "subscriptions changed across reload: " + before + " -> " + after);
+        });
+        check("world systems are read from Townstead's settings", () -> {
+            var systems = TownsteadSettingsCache.systems(server);
+            require(systems.containsKey("chronicles") && systems.containsKey("work"), "systems " + systems);
+            results.add("OBSERVED systems " + systems);
+        });
+        check("v1 needs carry their own scales", () -> {
+            TownsteadNeedsView needs = TownsteadBridge.needs(villager).orElse(null);
+            require(needs != null && needs.scaled(), "needs not scaled: " + TownsteadBridge.needs(villager).describe());
+            require(needs.level(TownsteadNeedReading.ENERGY).isPresent(), "no energy reading");
+            results.add("OBSERVED " + needs.describe());
+        });
+        check("a disabled need never puts a prisoner into recovery", () -> {
+            Object needs = call(state, "needs");
+            call(needs, "setHunger", 100);
+            call(needs, "setThirst", 0);
+            TownsteadNeedsView view = TownsteadBridge.needs(villager).orThrow();
+            boolean thirstOn = view.thirstApplicable();
+            CustodyRecord record = new CustodyRecord(villager.getUUID(), false, true,
+                    CustodyOwner.guard(UUID.randomUUID()), 0, new BlockPos(200, 80, 200), level.dimension().location());
+            record.setRemainingJailTicks(600);
+            CustodyCareService.clearAll();
+            CustodyCareService.Result result = CustodyCareService.tick(level, CrimeWorldData.get(server), record, villager);
+            results.add("OBSERVED thirst simulated=" + thirstOn + " -> " + result);
+            require(thirstOn ? result == CustodyCareService.Result.RECOVERING : result == CustodyCareService.Result.WELL,
+                    "thirst " + (thirstOn ? "on" : "off") + " gave " + result);
+            call(needs, "setThirst", 20);
+        });
+        check("town range and nearest settlement answer without inventing one", () -> {
+            BlockPos far = new BlockPos(9000, 80, 9000);
+            require(!TownsteadBridge.villageWithin(level, far).isAvailable(), "invented a containing village");
+            require(!TownsteadBridge.villageNearest(level, far).isFailed(), "nearest failed");
+        });
+        check("reaction lock is readable through v1", () -> require(TownsteadBridge.reactionLocked(villager).isAvailable(),
+                TownsteadBridge.reactionLocked(villager).describe()));
+        check("Townstead's own Crime bridge is detected", () -> require(TownsteadBridge.nativeChronicleBridge(),
+                "OtectusBridge not detected"));
+        results.add("OBSERVED capture amnesty merged=" + TownsteadBridge.nativeCaptureAmnesty());
+        results.add("OBSERVED chronicle routing " + TownsteadChronicleRouting.describe(TownsteadDiagnostics.chronicleFacts(server)));
+        check("a chronicle consequence is emitted once, only after its claim is saved", () -> chronicleCheck(level));
+        if (net.neoforged.fml.ModList.get().isLoaded("mcareputation") && !McaCrimeConfig.COMMON.enableReputation.get()) {
+            check("with MCA: Reputation not receiving deeds, MCA: Crime fills the deed gap only when switched on",
+                    () -> deedGapCheck(level));
+        }
+    }
+
+    /**
+     * MCA: Reputation installed but not receiving MCA: Crime's deeds: Townstead's own bridge then reads no
+     * CrimeCommittedEvent, so a public deed reaches Chronicles only if MCA: Crime queues it, and only with
+     * {@code chronicleConsequences} on. The offender is never online here, so the entry is queued, not emitted.
+     */
+    private void deedGapCheck(ServerLevel level) throws Exception {
+        boolean configured = McaCrimeConfig.COMMON.townsteadChronicleConsequences.get();
+        var family = TownsteadChronicleRouting.Family.PLAYER_DEED;
+        CrimeWorldData data = CrimeWorldData.get(server);
+        try {
+            McaCrimeConfig.COMMON.townsteadChronicleConsequences.set(false);
+            require(!dev.otectus.mcacrime.integration.TownsteadChronicles.publishes(server, family),
+                    "MCA: Crime publishes deeds with chronicleConsequences off");
+            McaCrimeConfig.COMMON.townsteadChronicleConsequences.set(true);
+            require(dev.otectus.mcacrime.integration.TownsteadChronicles.publishes(server, family),
+                    "routing " + TownsteadChronicleRouting.describe(TownsteadDiagnostics.chronicleFacts(server)));
+            var open = publicTheft(level, java.util.Map.of("detection", "command"));
+            var masked = publicTheft(level, java.util.Map.of("detection", "command",
+                    dev.otectus.mcacrime.ledger.CrimeContext.MASKED, "true"));
+            dev.otectus.mcacrime.integration.CrimeIntegrationHooks.onCommitted(server, open);
+            dev.otectus.mcacrime.integration.CrimeIntegrationHooks.onCommitted(server, masked);
+            UUID openId = dev.otectus.mcacrime.integration.TownsteadChronicles.operationIdFor(family, open.id());
+            UUID maskedId = dev.otectus.mcacrime.integration.TownsteadChronicles.operationIdFor(family, masked.id());
+            var queued = data.pendingOperations(dev.otectus.mcacrime.integration.IntegrationTargets.TOWNSTEAD_CHRONICLE);
+            var deed = queued.stream().filter(operation -> operation.operationId().equals(openId)).findFirst();
+            require(deed.isPresent(), "the public, witnessed, unmasked deed was not queued");
+            require(dev.otectus.mcacrime.integration.TownsteadChronicles.KEY_DEED.equals(
+                    deed.get().payload().getString("trigger")), "trigger " + deed.get().payload());
+            require(queued.stream().noneMatch(operation -> operation.operationId().equals(maskedId)),
+                    "a masked deed was queued");
+            require(data.pendingOperations(dev.otectus.mcacrime.integration.IntegrationTargets.REPUTATION_RECORD_INCIDENT)
+                    .stream().noneMatch(operation -> open.id().equals(operation.crimeRecordId())),
+                    "an MCA: Reputation incident was queued with delivery off");
+            results.add("OBSERVED deed routing " + TownsteadChronicleRouting.route(family,
+                    TownsteadDiagnostics.chronicleFacts(server)));
+            data.discardOperation(openId);
+        } finally {
+            McaCrimeConfig.COMMON.townsteadChronicleConsequences.set(configured);
+        }
+    }
+
+    /** A theft by a player, public (command-detected), witnessed, in this level's village 0. */
+    private static dev.otectus.mcacrime.api.model.CrimeRecordView publicTheft(ServerLevel level,
+                                                                              java.util.Map<String, String> context) {
+        return new dev.otectus.mcacrime.api.model.CrimeRecordView(UUID.randomUUID(), UUID.randomUUID(),
+                java.util.Optional.empty(), dev.otectus.mcacrime.crime.type.CrimeIds.THEFT,
+                java.util.Optional.of(new dev.otectus.mcacrime.api.model.CrimeCommunityKey(level.dimension().location(), 0)),
+                java.util.Set.of(UUID.randomUUID()), true, level.getGameTime(), 0L, 0L, 0L, 0L,
+                dev.otectus.mcacrime.ledger.Resolution.UNRESOLVED, 0L, java.util.Optional.empty(), context);
+    }
+
+    /**
+     * MCA: Crime's own Chronicle entry, live: queued, claimed, made durable by a real save, emitted into
+     * Townstead once, and never queued again. Delivery passes are driven directly because the whole harness
+     * runs inside one server tick, and the pump would wait twenty ticks between passes.
+     */
+    private void chronicleCheck(ServerLevel level) throws Exception {
+        boolean configured = McaCrimeConfig.COMMON.townsteadChronicleConsequences.get();
+        LivingEntity actor = villager(level);
+        BlockPos spawn = level.getSharedSpawnPos();
+        actor.moveTo(spawn.getX() + 0.5, spawn.getY(), spawn.getZ() + 0.5, 0.0F, 0.0F);
+        require(level.addFreshEntity(actor), "could not spawn the chronicle actor");
+        McaCrimeConfig.COMMON.townsteadChronicleConsequences.set(true);
+        try {
+            var family = TownsteadChronicleRouting.Family.FACILITY_RECOVERY;
+            require(dev.otectus.mcacrime.integration.TownsteadChronicles.publishes(server, family),
+                    "routing " + TownsteadChronicleRouting.describe(TownsteadDiagnostics.chronicleFacts(server)));
+            String key = dev.otectus.mcacrime.integration.TownsteadChronicles.KEY_CUSTODY_CARE;
+            String reason = "runtime check " + level.getGameTime();
+            String subject = "runtime-check:" + actor.getUUID();
+            java.util.Map<String, String> params = java.util.Map.of("reason", reason);
+            require(dev.otectus.mcacrime.integration.TownsteadChronicles.enqueue(server, family, actor.getUUID(), null,
+                    key, 1.0F, params, subject, null), "not queued");
+            UUID id = dev.otectus.mcacrime.integration.TownsteadChronicles.operationIdFor(family, subject);
+            CrimeWorldData data = CrimeWorldData.get(server);
+            int before = chronicleCounter(actor.getUUID(), key);
+            require(deliverOnce(data, id).equals("AWAITING_LINK"), "the first pass did not claim");
+            require(deliverOnce(data, id).equals("AWAITING_LINK"), "emitted before the claim was saved");
+            require(chronicleCounter(actor.getUUID(), key) == before, "Townstead was called before the save");
+            require(pendingChronicle(data, id).payload().getBoolean("claimed"), "the claim is not in the saved data");
+            level.getDataStorage().save();
+            require(deliverOnce(data, id).equals("SUCCESS"), "no emit after the save");
+            require(data.hasOneShotReceipt(id), "no receipt");
+            int after = chronicleCounter(actor.getUUID(), key);
+            require(after == before + 1, "Townstead's counter went " + before + " -> " + after);
+            Object entry = recentChronicle(key, reason);
+            require(entry != null, "no " + key + " entry among Townstead's recent chronicle events");
+            require(!dev.otectus.mcacrime.integration.TownsteadChronicles.enqueue(server, family, actor.getUUID(), null,
+                    key, 1.0F, params, subject, null), "queued again after its receipt");
+            results.add("OBSERVED chronicle entry " + call(entry, "eventId") + " (" + key + "), counter " + before
+                    + " -> " + after);
+        } finally {
+            McaCrimeConfig.COMMON.townsteadChronicleConsequences.set(configured);
+            actor.discard();
+        }
+    }
+
+    private static dev.otectus.mcacrime.integration.CrimeIntegrationOperation pendingChronicle(CrimeWorldData data,
+                                                                                               UUID id) {
+        return data.pendingOperations(dev.otectus.mcacrime.integration.IntegrationTargets.TOWNSTEAD_CHRONICLE).stream()
+                .filter(operation -> operation.operationId().equals(id)).findFirst()
+                .orElseThrow(() -> new AssertionError("the chronicle operation left the outbox early"));
+    }
+
+    /** One pump pass over one operation, through the pump's own deliver-then-record pair; the outcome's name. */
+    private String deliverOnce(CrimeWorldData data, UUID id) throws Exception {
+        var operation = pendingChronicle(data, id);
+        Class<?> chronicles = dev.otectus.mcacrime.integration.TownsteadChronicles.class;
+        Method deliver = chronicles.getDeclaredMethod("deliver", MinecraftServer.class, CrimeWorldData.class,
+                dev.otectus.mcacrime.integration.CrimeIntegrationOperation.class);
+        deliver.setAccessible(true);
+        Object outcome = deliver.invoke(null, server, data, operation);
+        Method record = chronicles.getDeclaredMethod("record", CrimeWorldData.class,
+                dev.otectus.mcacrime.integration.CrimeIntegrationOperation.class,
+                dev.otectus.mcacrime.integration.DeliveryOutcome.class, long.class);
+        record.setAccessible(true);
+        record.invoke(null, data, operation, outcome, server.overworld().getGameTime());
+        return outcome.toString();
+    }
+
+    private Object chronicles() throws Exception {
+        Object api = Class.forName(ROOT + "api.v1.TownsteadApiV1").getMethod("get").invoke(null);
+        return Class.forName(ROOT + "api.v1.TownsteadApiV1").getMethod("chronicles").invoke(api);
+    }
+
+    private int chronicleCounter(UUID subject, String key) throws Exception {
+        return (int) Class.forName(ROOT + "api.v1.ChroniclesApi")
+                .getMethod("counter", MinecraftServer.class, UUID.class, String.class)
+                .invoke(chronicles(), server, subject, key);
+    }
+
+    private Object recentChronicle(String templateId, String reason) throws Exception {
+        java.util.function.Predicate<Object> match = view -> {
+            try {
+                return templateId.equals(call(view, "templateId"))
+                        && reason.equals(((java.util.Map<?, ?>) call(view, "params")).get("reason"));
+            } catch (Exception e) {
+                return false;
+            }
+        };
+        List<?> found = (List<?>) Class.forName(ROOT + "api.v1.ChroniclesApi")
+                .getMethod("recent", java.util.function.Predicate.class, int.class).invoke(chronicles(), match, 64);
+        return found.isEmpty() ? null : found.get(0);
+    }
+
+    /** Townstead 0.8.0's display props: shown by the work-tool ticker, never an item of their own. */
+    private void propChecks(ServerLevel level) throws Exception {
+        check("work tool prop is recognised and the real items exist once", () -> {
+            LivingEntity worker = worker(level);
+            worker.setId((int) ((20 - level.getGameTime() % 20) % 20)); // 0.8.0 checks every 20 ticks
+            invoke("tick.WorkToolTicker", "tick", worker);
+            ItemStack held = worker.getMainHandItem();
+            require(held.is(Items.IRON_HOE), "ticker did not show the hoe: " + held);
+            require(TownsteadProps.isDisplayProp(held), "shown hoe is not a prop");
+            require(TownsteadEquipmentProvenance.classify(worker, EquipmentSlot.MAINHAND, held)
+                    == TownsteadEquipmentProvenance.Origin.TEMPORARY_DISPLAY, "prop classified as owned gear");
+            var inventory = ((AbstractVillager) worker).getInventory();
+            int swords = 0;
+            int hoes = 0;
+            for (int i = 0; i < inventory.getContainerSize(); i++) {
+                if (inventory.getItem(i).is(Items.DIAMOND_SWORD)) swords += inventory.getItem(i).getCount();
+                if (inventory.getItem(i).is(Items.IRON_HOE)) hoes += inventory.getItem(i).getCount();
+            }
+            require(swords == 1, "displaced sword count " + swords);
+            require(hoes == 1, "real hoe count " + hoes);
+            require(TownsteadEquipmentProvenance.unclaimedStash(worker).isEmpty(), "legacy stash replayed on 0.8.0");
+            require(new dev.otectus.mcacrime.frisk.EquipmentInventoryProvider().peek(worker,
+                    new dev.otectus.mcacrime.frisk.FriskSlotRef("equipment", dev.otectus.mcacrime.frisk.FriskSlotKind.HOTBAR,
+                            EquipmentSlot.MAINHAND.ordinal())).isEmpty(), "a search could seize the prop");
+            require(!dev.otectus.mcacrime.item.weapon.WeaponDetector.drawnWeapon(worker, true).isPresent()
+                    || !TownsteadProps.isDisplayProp(worker.getMainHandItem()), "a prop counted as a drawn weapon");
         });
     }
 

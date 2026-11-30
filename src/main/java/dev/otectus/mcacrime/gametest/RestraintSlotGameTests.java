@@ -159,11 +159,19 @@ public final class RestraintSlotGameTests {
                 .reduce((a, b) -> b)
                 .orElse(null);
         helper.assertTrue(snapshot != null, "no physical-state snapshot reached the connection");
-        PhysicalRestraintView view = snapshot.subjects().stream()
+        // 0.8.0 review A3: the snapshot is the viewer's tracked scope only; the viewer's own state follows it as
+        // a delta, so a subject reading their own record finds it there rather than in the roster.
+        helper.assertTrue(snapshot.subjects().stream().noneMatch(v -> subject.getUUID().equals(v.subject())),
+                "the viewer's own state travelled in the tracked-scope snapshot");
+        PhysicalRestraintView view = sent.stream()
+                .filter(p -> p instanceof ClientboundCustomPayloadPacket custom
+                        && custom.payload() instanceof dev.otectus.mcacrime.network.PhysicalStateDeltaS2CPacket)
+                .map(p -> ((dev.otectus.mcacrime.network.PhysicalStateDeltaS2CPacket)
+                        ((ClientboundCustomPayloadPacket) p).payload()).subject())
                 .filter(v -> subject.getUUID().equals(v.subject()))
-                .findFirst()
+                .reduce((a, b) -> b)
                 .orElse(null);
-        helper.assertTrue(view != null, "the snapshot did not name the restrained subject");
+        helper.assertTrue(view != null, "the self delta did not name the restrained subject");
         helper.assertTrue(view.slot(RestraintSlot.ARMS)
                         .map(slotView -> RestraintDefinitions.HANDCUFFS_ARMS.equals(slotView.definitionId()))
                         .orElse(false),

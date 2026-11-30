@@ -1,0 +1,30 @@
+{
+  "schema": "townstead:chronicle_event/v1",
+  "category": "crime.custody",
+  "weight": 10,
+  "rarity": "uncommon",
+  "keep": false,
+  "contexts": [
+    "live"
+  ],
+  "trigger": {
+    "type": "external",
+    "key": "mcacrime:custody_care"
+  },
+  "reach": "village",
+  "news_value": 1.0,
+  "roles": [
+    {
+      "id": "prisoner",
+      "kind": "villager"
+    }
+  ],
+  "display": {
+    "headline": {
+      "translate": "chronicle.mcacrime.custody_care"
+    },
+    "params": [
+      "prisoner"
+    ]
+  }
+}

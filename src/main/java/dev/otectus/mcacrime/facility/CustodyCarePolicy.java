@@ -1,5 +1,6 @@
 package dev.otectus.mcacrime.facility;
 
+import dev.otectus.mcacrime.compat.TownsteadNeedReading;
 import dev.otectus.mcacrime.compat.TownsteadNeedsView;
 
 import org.jetbrains.annotations.Nullable;
@@ -123,13 +124,29 @@ public final class CustodyCarePolicy {
             return Decision.of(Action.OK, "needs are not tracked for this prisoner");
         }
 
-        boolean starving = needs.hunger() <= limits.criticalHunger();
-        boolean parched = needs.thirst() <= limits.criticalThirst();
+        // A need this world does not simulate decides nothing: a disabled thirst system is not a cell
+        // full of parched prisoners, and a missing reading is never evidence of deprivation.
+        boolean hungerOn = needs.hungerApplicable();
+        boolean thirstOn = needs.thirstApplicable();
+        boolean starving = hungerOn && (needs.scaled() ? needs.starving() : needs.hunger() <= limits.criticalHunger());
+        boolean parched = thirstOn && (needs.scaled() ? needs.parched() : needs.thirst() <= limits.criticalThirst());
+
+        // Heat and cold are answered before food, because no supply in the cell can answer them. Both ends
+        // of the scale are dangerous; the side of neutral says which shelter is needed. Townstead's own
+        // crisis band decides "dangerous", and only for a temperature system that is actually running.
+        if (needs.thermalCrisis()) {
+            return Decision.of(Action.CUSTODY_RECOVERY, needs.dangerouslyCold()
+                    ? "prisoner needs a warm shelter (" + needs.thermalBand() + ")"
+                    : needs.dangerouslyHot()
+                    ? "prisoner needs a cooler shelter (" + needs.thermalBand() + ")"
+                    : "prisoner is in a thermal crisis (" + needs.thermalBand() + ")");
+        }
+
         boolean critical = starving || parched || needs.collapsed();
 
         List<Supply> available = supplies == null ? List.of() : supplies;
-        int foodSlot = slotFor(available, true);
-        int drinkSlot = slotFor(available, false);
+        int foodSlot = hungerOn ? slotFor(available, true) : -1;
+        int drinkSlot = thirstOn ? slotFor(available, false) : -1;
         // What this prisoner actually needs decides which supply counts. A barrel of water does not
         // feed a starving villager, and calling that "supplies present" is how a critical prisoner ends
         // up left in a cell with nothing they can use.
@@ -148,8 +165,12 @@ public final class CustodyCarePolicy {
             return new Decision(Action.FEED, usable, "prisoner is critically unfit; feeding from the cell");
         }
 
-        boolean hungry = needs.hunger() <= limits.feedHunger();
-        boolean thirsty = needs.thirst() <= limits.feedThirst();
+        boolean hungry = hungerOn && (needs.scaled()
+                ? needs.level(TownsteadNeedReading.HUNGER).map(level -> level.below(FEED_HUNGER_FRACTION)).orElse(false)
+                : needs.hunger() <= limits.feedHunger());
+        boolean thirsty = thirstOn && (needs.scaled()
+                ? needs.level(TownsteadNeedReading.THIRST).map(level -> level.below(FEED_THIRST_FRACTION)).orElse(false)
+                : needs.thirst() <= limits.feedThirst());
         if (!hungry && !thirsty) {
             return Decision.of(Action.OK, "prisoner is fed and watered");
         }
@@ -165,6 +186,14 @@ public final class CustodyCarePolicy {
         }
         return new Decision(Action.FEED, wanted, "feeding the prisoner from the cell supplies");
     }
+
+    /**
+     * Where a scaled (v1) reading counts as "offer a meal": the same place on Townstead's own scale as the
+     * legacy feed lines sat on the fixed one (50 of 100 hunger, 8 of 20 thirst). "Critical" is never a
+     * fraction here: it is Townstead's own crisis band.
+     */
+    public static final double FEED_HUNGER_FRACTION = 0.5D;
+    public static final double FEED_THIRST_FRACTION = 0.4D;
 
     /** The first slot holding food (or drink), or -1. */
     private static int slotFor(List<Supply> supplies, boolean food) {

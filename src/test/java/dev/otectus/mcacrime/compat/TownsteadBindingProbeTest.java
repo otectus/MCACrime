@@ -12,7 +12,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -27,7 +29,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * <p>{@code NoTownsteadStaticLinkTest} guarantees that no class names a Townstead type, which means
  * the compiler cannot tell anyone when Townstead renames or removes something the manifest asks for:
  * a stale member name would surface as a silently dead capability rather than a build error. This is
- * the replacement safety net. It walks the whole manifest against the supplied jar and fails if
+ * the replacement safety net. It walks the whole manifest against each supplied jar and fails if
  * anything is missing, so a moved method shows up here instead of as a feature that quietly stopped.
  *
  * <h2>Why MCA has to be in the loader too</h2>
@@ -37,63 +39,53 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * actually bound. Enumerating a class's methods resolves every parameter type, so with MCA absent
  * {@code getMethods()} throws and the whole class reads as unbound. That is the correct production
  * behaviour — it is exactly how a mismatched Townstead/MCA pair degrades — but it would make this
- * probe vacuously green, so the Townstead jar is opened together with the MCA probe fleet
- * {@code McaBindingProbeTest} already resolves, and the assertions below would catch a loader that
- * lost it.
+ * probe vacuously green, so each Townstead jar is opened together with the MCA build it was compiled
+ * against, and the assertions below would catch a loader that lost it.
  *
  * <h2>Running it</h2>
  *
- * <pre>townsteadProbeTest -PtownsteadJar=/path/townstead-0.7.7+1.21.1.jar</pre>
+ * <pre>townsteadProbeTest -PtownsteadLegacyJar=/path/townstead-0.7.7+1.20.1.jar</pre>
  *
- * <p>One jar, because a NeoForge 1.21.1 Townstead is built against the single MCA package root this
- * branch ships ({@code net.conczin.mca}); the 1.20.1 baseline takes two because MCA's Forge-era
- * builds straddled a rename. Skipped rather than failed when no jar is supplied, so the ordinary
- * {@code test} run still passes on a checkout that has no Townstead jar anywhere — the same
- * arrangement {@code McaBindingProbeTest} uses.
+ * <p>Both {@code -PtownsteadModernJar} and {@code -PtownsteadLegacyJar} are accepted and either may
+ * be given alone; the Gradle task pairs each with its MCA build off the existing {@code mcaProbe<N>}
+ * configurations. Skipped rather than failed when neither is supplied, so the ordinary {@code test}
+ * run still passes on a checkout that has no Townstead jar anywhere — the same arrangement
+ * {@code McaBindingProbeTest} uses.
  */
 class TownsteadBindingProbeTest {
-
-    /** Set by the {@code townsteadProbeTest} task from {@code -PtownsteadJar}. */
-    private static final String TOWNSTEAD_JARS_PROPERTY = "mcacrime.townstead.probe.jars";
-
-    /** The MCA fleet, shared with {@code McaBindingProbeTest} rather than declared a second time. */
-    private static final String MCA_JARS_PROPERTY = "mcacrime.probe.jars";
 
     private static final String API_CLASS = "com.aetherianartificer.townstead.api.TownsteadAPI";
 
     @Test
-    void theManifestResolvesAgainstTheSuppliedTownsteadJar() throws Exception {
-        List<Path> townstead = jars(TOWNSTEAD_JARS_PROPERTY);
-        Assumptions.assumeFalse(townstead.isEmpty(),
-                "No Townstead jar supplied (" + TOWNSTEAD_JARS_PROPERTY + "); run "
-                        + "`townsteadProbeTest -PtownsteadJar=<path>` to exercise this.");
+    void theManifestResolvesAgainstEverySuppliedTownsteadJar() throws Exception {
+        List<TownsteadProbeJars.Pair> supplied = TownsteadProbeJars.supplied();
+        Assumptions.assumeFalse(supplied.isEmpty(),
+                "No Townstead jar supplied; run `townsteadProbeTest -Ptownstead080Jar=<path>` "
+                        + "(or another -Ptownstead*Jar) to exercise this.");
 
-        List<Path> mca = jars(MCA_JARS_PROPERTY);
-        assertFalse(mca.isEmpty(),
-                "The Townstead jar was supplied without an MCA build to read it against ("
-                        + MCA_JARS_PROPERTY + " is empty). Enumerating TownsteadAPI's methods would then "
-                        + "throw NoClassDefFoundError, every member would read as unbound, and this probe "
-                        + "would pass while proving nothing.");
+        for (TownsteadProbeJars.Pair variant : supplied) {
+            if (!variant.wholeTownstead()) {
+                System.out.println("[probe] " + variant + ": an API-only build has no legacy facade; skipped");
+                continue;
+            }
+            try (URLClassLoader loader = variant.loader()) {
+                TownsteadBinding.Resolution resolution = TownsteadBinding.resolveAgainst(loader);
 
-        List<Path> all = new ArrayList<>(townstead);
-        all.addAll(mca);
-
-        try (URLClassLoader loader = loaderFor(all)) {
-            TownsteadBinding.Resolution resolution = TownsteadBinding.resolveAgainst(loader);
-
-            assertEquals(List.of(), resolution.unresolved(),
-                    "Townstead is missing member(s) the manifest asks for. Either Townstead renamed them "
-                            + "(update TownsteadBinding's manifest) or removed them (drop the capability "
-                            + "and give TownsteadHandles a fallback). Jars: " + all);
-            assertEquals(TownsteadBridge.State.FULL, resolution.state(),
-                    "Every declared capability must bind against a supported Townstead.");
-            assertEquals(TownsteadBinding.DECLARED_CAPABILITIES, resolution.capabilities());
-            assertNotNull(resolution.variant(),
-                    "The MCA package root Townstead was built against could not be read. Diagnostics "
-                            + "only, but if TownsteadAPI#villager has gone the variant probe needs a new "
-                            + "method to read.");
-            System.out.println("[probe] Townstead bound; MCA root = " + resolution.variant()
-                    + ", capabilities = " + resolution.capabilities().size());
+                assertEquals(List.of(), resolution.unresolved(),
+                        "The " + variant.label() + " Townstead is missing member(s) the manifest asks "
+                                + "for. Either Townstead renamed them (update TownsteadBinding's manifest) "
+                                + "or removed them (drop the capability and give TownsteadHandles a "
+                                + "fallback). Jars: " + variant.classpath());
+                assertEquals(TownsteadBridge.State.FULL, resolution.state(),
+                        "Every declared capability must bind against a supported Townstead.");
+                assertEquals(TownsteadBinding.DECLARED_CAPABILITIES, resolution.capabilities());
+                assertNotNull(resolution.variant(),
+                        "The MCA package root Townstead was built against could not be read. Diagnostics "
+                                + "only, but if TownsteadAPI#villager has gone the variant probe needs a "
+                                + "new method to read.");
+                System.out.println("[probe] Townstead (" + variant.label() + ") bound; MCA root = "
+                        + resolution.variant() + ", capabilities = " + resolution.capabilities().size());
+            }
         }
     }
 
@@ -104,26 +96,29 @@ class TownsteadBindingProbeTest {
      */
     @Test
     void theEntryPointTakesAVanillaEntity() throws Exception {
-        List<Path> townstead = jars(TOWNSTEAD_JARS_PROPERTY);
-        Assumptions.assumeFalse(townstead.isEmpty(), "No Townstead jar supplied.");
+        List<TownsteadProbeJars.Pair> supplied = TownsteadProbeJars.supplied();
+        Assumptions.assumeFalse(supplied.isEmpty(), "No Townstead jar supplied.");
 
-        List<Path> all = new ArrayList<>(townstead);
-        all.addAll(jars(MCA_JARS_PROPERTY));
-
-        try (URLClassLoader loader = loaderFor(all)) {
-            Class<?> api = Class.forName(API_CLASS, false, loader);
-            Method entry = null;
-            for (Method candidate : api.getMethods()) {
-                if (candidate.getName().equals("entity") && candidate.getParameterCount() == 1) {
-                    entry = candidate;
-                    break;
-                }
+        for (TownsteadProbeJars.Pair variant : supplied) {
+            if (!variant.wholeTownstead()) {
+                System.out.println("[probe] " + variant + ": an API-only build has no legacy facade; skipped");
+                continue;
             }
-            assertNotNull(entry, "TownsteadAPI#entity(Entity) is gone from the supplied jar; the read "
-                    + "facade has no safe entry point left.");
-            assertEquals("net.minecraft.world.entity.Entity", entry.getParameterTypes()[0].getName(),
-                    "TownsteadAPI#entity no longer takes a vanilla Entity. Binding it would drag a "
-                            + "relocated MCA type into every villager read.");
+            try (URLClassLoader loader = variant.loader()) {
+                Class<?> api = Class.forName(API_CLASS, false, loader);
+                Method entry = null;
+                for (Method candidate : api.getMethods()) {
+                    if (candidate.getName().equals("entity") && candidate.getParameterCount() == 1) {
+                        entry = candidate;
+                        break;
+                    }
+                }
+                assertNotNull(entry, "TownsteadAPI#entity(Entity) is gone from the " + variant.label()
+                        + " jar; the read facade has no safe entry point left.");
+                assertEquals("net.minecraft.world.entity.Entity", entry.getParameterTypes()[0].getName(),
+                        "TownsteadAPI#entity no longer takes a vanilla Entity. Binding it would drag a "
+                                + "relocated MCA type into every villager read.");
+            }
         }
     }
 
@@ -147,25 +142,4 @@ class TownsteadBindingProbeTest {
         }
     }
 
-    private static URLClassLoader loaderFor(List<Path> jars) throws Exception {
-        List<URL> urls = new ArrayList<>();
-        for (Path jar : jars) {
-            urls.add(jar.toUri().toURL());
-        }
-        return new URLClassLoader(urls.toArray(URL[]::new),
-                TownsteadBindingProbeTest.class.getClassLoader());
-    }
-
-    private static List<Path> jars(String property) {
-        List<Path> jars = new ArrayList<>();
-        for (String entry : System.getProperty(property, "").split(File.pathSeparator)) {
-            if (!entry.isBlank()) {
-                Path path = Paths.get(entry.trim());
-                if (Files.isRegularFile(path)) {
-                    jars.add(path);
-                }
-            }
-        }
-        return jars;
-    }
 }

@@ -21,5 +21,11 @@ public enum ReleaseReason {
      * {@code CustodyReleaseReason.CAPTIVE_DIED} beside it, and the sentence closes once through
      * {@code ledger/CapitalDeathOutcome}. Nothing reaches this reason without a confirmed death.
      */
-    EXECUTED
+    EXECUTED,
+    /**
+     * The temporary cell this sentence was being served in is gone and no new destination could be found
+     * (0.8.0 review R07). An administrative release, not an escape: nothing is served and nothing is
+     * forgiven, so the cases leave the sentence with their Heat and a later valid arrest assesses them again.
+     */
+    CELL_RECLAIMED
 }

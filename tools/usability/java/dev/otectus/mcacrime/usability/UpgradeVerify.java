@@ -76,8 +76,36 @@ final class UpgradeVerify {
         out.check("upgrade: keys, the ring and both molds kept their bindings and data exactly", this::keysKept);
         out.check("upgrade: old keys, ring entries and molds still work the locks under 0.8.0's recipes", this::keysWork);
         out.check("upgrade: every stored mask kept its data and reads as the colour it was dyed", this::masks);
+        out.check("upgrade: the 0.8.0 review's schema step keeps an upgraded world on its temporary cells", this::reviewMigration);
         device();
         stand();
+    }
+
+    /**
+     * The 0.8.0 review (schema 19): a world written before it is stamped with the legacy jail policy and no automatic
+     * commissioning, so nothing it already has changes; its new stores start empty and its old cases are untouched.
+     * Run only when the reopened jar is the review build: an older target has none of these classes.
+     */
+    private void reviewMigration() {
+        try {
+            Class.forName("dev.otectus.mcacrime.facility.PermanentJailStore", false, UpgradeVerify.class.getClassLoader());
+        } catch (ClassNotFoundException olderTarget) {
+            out.info("upgrade: the reopened release predates the 0.8.0 review; schema 19 not checked");
+            return;
+        }
+        var jails = data.store(dev.otectus.mcacrime.facility.PermanentJailStore.class);
+        require(jails.initialised(), "the jail policy was never decided");
+        require(jails.policy() == dev.otectus.mcacrime.facility.JailProvisioning.LEGACY_TEMPORARY,
+                "an upgraded world was switched to " + jails.policy());
+        require(!jails.autoCommission(), "an upgraded world was given automatic commissioning");
+        require(jails.jails().isEmpty(), "permanent jails appeared in an upgraded world: " + jails.jails().size());
+        require(data.store(dev.otectus.mcacrime.guard.GuardStore.class).commissions().isEmpty(), "guard commissions appeared");
+        require(data.store(dev.otectus.mcacrime.npccrime.NpcCrimeStore.class).episodes().isEmpty(), "NPC crime episodes appeared");
+        require(data.store(dev.otectus.mcacrime.evidence.EvidenceStore.class).size() == 0, "evidence appeared");
+        net.minecraft.nbt.CompoundTag saved = data.save(new net.minecraft.nbt.CompoundTag(), f.server.registryAccess());
+        require(dev.otectus.mcacrime.state.world.CrimeDataMigrations.schemaOf(saved)
+                        == dev.otectus.mcacrime.state.world.CrimeDataMigrations.SCHEMA_REVIEW_080,
+                "the world is written as schema " + dev.otectus.mcacrime.state.world.CrimeDataMigrations.schemaOf(saved));
     }
 
     private ChestBlockEntity chest(BlockPos pos) {

@@ -145,6 +145,8 @@ public final class JailService {
             return false;
         }
         data.setJail(jail);
+        // A permanent cell reserved for this prisoner is occupied now, and its door shut and locked (0.8.0 E4).
+        dev.otectus.mcacrime.facility.PermanentJails.onArrived(player.getServer(), player.getUUID(), jail.getSentenceId());
         // Intake is where a mask stops being a disguise: the law is holding the person, not a figure in
         // a mask, so everything the mask was keeping off the record comes due whether or not anybody
         // ever saw it come off.
@@ -388,6 +390,7 @@ public final class JailService {
             case PARDON -> "mcacrime.jail.released.pardon";
             case BAILED -> "mcacrime.jail.released.bailed";
             case INVALID_JAIL -> "mcacrime.jail.released.invalid";
+            case CELL_RECLAIMED -> "mcacrime.jail.released.cell_reclaimed";
             // Never shown to the released player, because there is no released player (§3.19). The
             // arm exists so the switch stays exhaustive and a future caller cannot reach here
             // silently; ledger/CapitalDeathOutcome owns the only path that sets this reason.
@@ -463,6 +466,15 @@ public final class JailService {
                 release(player, settled);
                 return;
             }
+        }
+        if (cellMissing(player.getServer(), player, jail)) {
+            // The temporary cell this sentence is served in is gone while the prisoner is not escaped: the
+            // clock stands still, and the sentence is rehomed or administratively released (0.8.0 review R07)
+            // rather than counting down with nowhere to be served.
+            if (data.getOnlineTicksLived() % 100L == 0L) {
+                JailRecovery.repair(player, true);
+            }
+            return;
         }
         long capTicks = (long) McaCrimeConfig.COMMON.maxCaptivityRealMinutes.get() * 1200L;
         ReleaseReason due = advanceTick(jail, capTicks);
@@ -552,6 +564,51 @@ public final class JailService {
         CrimeNetwork.sendSelfStatus(player);
     }
 
+    /** Whether a non-escaped sentence served in a temporary cell has lost that cell (0.8.0 review R07). */
+    public static boolean cellMissing(@Nullable MinecraftServer server, ServerPlayer player, @Nullable JailState jail) {
+        return server != null && jail != null && jail.isTemporaryCell() && !jail.isEscaped()
+                && HoldingCellService.existingFor(server, player.getUUID()) == null;
+    }
+
+    /**
+     * Gives a sentence that lost its temporary cell a new place to be served (0.8.0 review R07): a free
+     * permanent cell in the jurisdiction first, then, where generated cells are allowed, a new temporary cell
+     * near the old one. Returns whether the prisoner now stands in a valid destination. Never an escape.
+     */
+    public static boolean rehome(ServerPlayer player, JailState jail) {
+        MinecraftServer server = player.getServer();
+        if (server == null || !ServerMutationGate.allows(server)) {
+            return false;
+        }
+        if (dev.otectus.mcacrime.facility.PermanentJails.rehome(player, jail)) {
+            return true;
+        }
+        ServerLevel level = resolveLevel(server, jail.getJailDim());
+        BlockPos near = jail.getJailAnchor() == null ? player.blockPosition() : jail.getJailAnchor();
+        if (level == null) {
+            return false;
+        }
+        CellBuilder.Outcome outcome = HoldingCellService.provisionChecked(level, near, player.getUUID(),
+                jail.getSentenceId());
+        HoldingCell cell = outcome.cell();
+        if (cell == null || !dev.otectus.mcacrime.facility.PermanentJails.temporaryCellsAllowed(server)) {
+            if (cell != null) {
+                HoldingCellService.dismantle(server, player.getUUID());
+            }
+            return false;
+        }
+        cell.setLegacyBound(true);
+        JailAnchor anchor = cell.toAnchor();
+        jail.reanchor(anchor.pos(), anchor.dim(), anchor.radius(), true);
+        if (!teleportToAnchor(player, jail)) {
+            HoldingCellService.dismantle(server, player.getUUID());
+            return false;
+        }
+        CrimeNetwork.sendSelfStatus(player);
+        player.sendSystemMessage(Component.translatable("mcacrime.jail.rehomed"));
+        return true;
+    }
+
     /** Recapture resumes the existing term without granting another surrender discount. */
     public static boolean recapture(ServerPlayer player) {
         if (!ServerMutationGate.allows(player.getServer())) return false;
@@ -562,6 +619,11 @@ public final class JailService {
             // The cell came down with the escape. Where it stood is open ground, and "recaptured" into
             // a field is not recaptured: the arrest has to raise a fresh cell and walk them to it.
             return false;
+        }
+        if (dev.otectus.mcacrime.facility.PermanentJails.isPermanentAnchor(player.getServer(), jail.getJailDim(),
+                jail.getJailAnchor())) {
+            // The cell was given up with the escape (0.8.0 review E4): take a free one again, the same or another.
+            return dev.otectus.mcacrime.facility.PermanentJails.recapture(player, jail);
         }
         if (!teleportToAnchor(player, jail)) return false;
         jail.setEscaped(false);

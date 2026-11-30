@@ -25,7 +25,13 @@ public enum ThiefCombatPolicy {
      * It is not a rule about Thieves either, and it asks for no evidence, no report and no bounty.
      */
     public enum Reason { NORMAL_LAW, PROTECTED_TARGET, NO_EVIDENCE, OCCUPATION, RECENT_EVIDENCE, LOCAL_REPORT,
-        ACTIVE_THREAT, OUTLAW }
+        ACTIVE_THREAT, OUTLAW,
+        /**
+         * The exact damage of a lawful execution strike (0.8.0 review R08): one actor, one condemned victim,
+         * one damage source, inside {@link ExecutionScope}. Exempt and kill-exempt under every policy; it is
+         * not a rule about Thieves either, and it covers no other blow.
+         */
+        LAWFUL_EXECUTION }
     public Reason decide(boolean livingAdultThief, boolean reliableRole, boolean responder,
                          boolean restrained, boolean recentEvidence, boolean localReport) {
         return decide(livingAdultThief, reliableRole, responder, restrained, recentEvidence, localReport,
@@ -69,7 +75,7 @@ public enum ThiefCombatPolicy {
     }
     public static boolean exempt(Reason reason) {
         return reason == Reason.OCCUPATION || reason == Reason.RECENT_EVIDENCE || reason == Reason.LOCAL_REPORT
-                || reason == Reason.ACTIVE_THREAT || reason == Reason.OUTLAW;
+                || reason == Reason.ACTIVE_THREAT || reason == Reason.OUTLAW || reason == Reason.LAWFUL_EXECUTION;
     }
     /**
      * Whether killing for this reason is lawful under this policy (0.7.7).

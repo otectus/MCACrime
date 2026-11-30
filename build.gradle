@@ -258,31 +258,82 @@ test {
                 .flatten()
                 .findAll { it.name.contains('mca-neoforge') || it.name.contains('minecraft-comes-alive') }
                 .join(File.pathSeparator)
+        // Locks Reforged as it ships (0.8.0 review D4): LocksPickMixinTargetTest replays the pick hook's layout
+        // probe and instrumentation against each real menu class. The sibling checkout's built NeoForge jars by
+        // default; -PlocksProbeJars=<a.jar>,<b.jar> replaces them.
+        def locksJars = []
+        def suppliedLocks = project.findProperty('locksProbeJars')
+        if (suppliedLocks) {
+            locksJars = suppliedLocks.toString().split(',').collect { it.trim() }.findAll { !it.isEmpty() }
+                    .collect { file(it).absolutePath }
+        } else {
+            def siblingLibs = file("${projectDir}/../Locks_Reforged_1.21.1/build/libs")
+            if (siblingLibs.isDirectory()) {
+                locksJars = siblingLibs.listFiles().findAll { it.name ==~ /locks_reforged-neoforge-1\.21\.1-[0-9.]+\.jar/ }
+                        .sort { it.name }.collect { it.absolutePath }
+            }
+        }
+        systemProperty 'mcacrime.locks.probe.jars', locksJars.join(File.pathSeparator)
     }
 }
 
-// Resolves TownsteadBinding's manifest against a real Townstead jar, in its own JVM and its own class
-// loader. Separate from `test` because it needs a jar nobody can resolve from a Maven: Townstead is
-// published on CurseForge only, so the path is supplied by the person running it.
-// TownsteadBindingProbeTest itself stays in the ordinary `test` run and skips there on an assumption,
-// exactly as McaBindingProbeTest does when no jar resolves -- one test class, two ways of reaching it,
-// and no exclusion filter anybody has to remember to keep in step.
+// Resolves both Townstead manifests -- the legacy facade (TownsteadBinding) and the 0.8.0 v1 API
+// (TownsteadV1Binding) -- plus the mixin targets against real Townstead jars, each in its own class
+// loader. Separate from `test` because it needs jars nobody can resolve from a project Maven, so the
+// paths are supplied by the person running it. The probe test classes stay in the ordinary `test` run
+// and skip there on an assumption, exactly as McaBindingProbeTest does when no jar resolves.
 //
-//     gradlew townsteadProbeTest -PtownsteadJar=/path/townstead-0.7.7+1.21.1.jar
+//     townsteadProbeTest -Ptownstead076Jar=/path/townstead-0.7.6+1.21.1.jar
+//     townsteadProbeTest -PtownsteadJar=/path/any-townstead.jar -PtownsteadMca=7.7.36-beta.3+1.21.1
 //
-// With no property the task skips with one line and does not fail.
-//
-// The Townstead jar is opened together with the MCA probe fleet, and that pairing is load-bearing:
+// Every jar is probed as an explicit (Townstead jar, MCA build) pair, and that pairing is load-bearing:
 // Townstead is compiled against MCA, so enumerating TownsteadAPI's methods resolves an MCA parameter
-// type; with no MCA on the loader the whole class reads as unbound and the probe would pass
-// vacuously. The fleet is the same mcaProbe<N> set McaBindingProbeTest uses, so no second copy of
-// those jars is declared here.
+// type; with the wrong MCA on the loader the whole class reads as unbound. The published 0.7.6 NeoForge
+// jar admits MCA [7.7.0,) and is paired with the build this project runs (7.7.36-beta.3). No Townstead
+// 0.8.0 NeoForge jar has been published: its build pins a private MCA snapshot
+// (libs/mca-neoforge-1.21.1-20261024-SNAPSHOT.jar), so -Ptownstead080Jar exists for when one ships and
+// is paired with the release Townstead's own properties name (7.7.37+1.21.1), which neither Modrinth nor
+// the Conczin Maven had published on 2026-11-01; until it is, supply such a jar as -PtownsteadJar with the
+// -PtownsteadMca its mods.toml asks for. Each pair resolves its MCA through a configuration of its own, so
+// nothing is added to the family-wide probe fleet.
+//
+// -PrequireTownsteadProbe=true is the release form: it fails when no jar was supplied and when a run
+// skipped every test, the two outcomes that otherwise look like a pass.
+ext.townsteadProbeNamedPairs = [
+        // property          : [label, the MCA build that jar is paired with]
+        'townstead076Jar'    : ['published-0.7.6', '7.7.36-beta.3+1.21.1'],
+        'townstead080Jar'    : ['0.8.0', '7.7.37+1.21.1'],
+]
+ext.townsteadProbePairs = []
+townsteadProbeNamedPairs.each { property, pair ->
+    if (project.hasProperty(property)) {
+        townsteadProbePairs << [label: pair[0], property: property,
+                                jar: project.property(property).toString(), mca: pair[1]]
+    }
+}
+if (project.hasProperty('townsteadJar')) {
+    townsteadProbePairs << [label: 'supplied', property: 'townsteadJar',
+                            jar: project.property('townsteadJar').toString(),
+                            mca: (project.findProperty('townsteadMca') ?: mca_version).toString()]
+}
+townsteadProbePairs.eachWithIndex { pair, i ->
+    configurations.create("townsteadProbeMca${i}") {
+        canBeConsumed = false
+        transitive = false
+    }
+    dependencies.add("townsteadProbeMca${i}", pair.mca.contains('.')
+            ? "net.conczin.mca:mca-neoforge:${pair.mca}" : "maven.modrinth:minecraft-comes-alive-reborn:${pair.mca}")
+}
+ext.requireTownsteadProbe = (project.findProperty('requireTownsteadProbe') ?: 'false').toString().toBoolean()
+
 tasks.register('townsteadProbeTest', Test) {
     group = 'verification'
-    description = 'Verifies the Townstead binding manifest against a supplied Townstead jar.'
+    description = 'Verifies the Townstead binding manifests and mixin targets against supplied Townstead jars.'
     useJUnitPlatform()
     filter {
         includeTestsMatching 'dev.otectus.mcacrime.compat.TownsteadBindingProbeTest'
+        // The v1 API's own probe: exact-descriptor binding of every member the v1 adapter reads.
+        includeTestsMatching 'dev.otectus.mcacrime.compat.TownsteadV1BindingProbeTest'
         // The mixin layer's half of the same question. The binding probe proves the reflective manifest
         // still resolves; this proves the classes, methods and vanilla call sites the Townstead mixins
         // name are still where the annotations say they are -- which nothing else can check, because
@@ -296,26 +347,55 @@ tasks.register('townsteadProbeTest', Test) {
     // The SKIPPED report lives in onlyIf rather than doFirst: onlyIf is evaluated first, and a
     // doFirst on a skipped task never runs.
     onlyIf {
-        if (project.hasProperty('townsteadJar')) {
-            return true
+        if (townsteadProbePairs.isEmpty() && !requireTownsteadProbe) {
+            logger.lifecycle('townsteadProbeTest: no Townstead jar supplied (-Ptownstead076Jar, -Ptownstead080Jar, '
+                    + 'or -PtownsteadJar with -PtownsteadMca); skipping (nothing to probe against).')
+            return false
         }
-        logger.lifecycle('townsteadProbeTest: no -PtownsteadJar supplied; skipping (nothing to probe against).')
-        false
+        true
     }
 
     // Resolved in doFirst, not at configuration time, so configuring the build never has to reach the
-    // network for the MCA probe fleet.
+    // network for the probe MCA builds.
     doFirst {
-        File suppliedJar = file(project.property('townsteadJar'))
-        if (!suppliedJar.isFile() || !suppliedJar.canRead()) {
-            throw new GradleException("-PtownsteadJar must name a readable Townstead jar: ${suppliedJar}")
+        if (townsteadProbePairs.isEmpty()) {
+            throw new GradleException('requireTownsteadProbe is set, but no Townstead jar was supplied. A '
+                    + 'release probe that has nothing to probe must fail rather than report success.')
         }
-        systemProperty 'mcacrime.townstead.probe.jars', suppliedJar.absolutePath
-        systemProperty 'mcacrime.probe.jars', mcaProbeVersions.indices
-                .collect { i -> configurations.getByName("mcaProbe${i}").files }
-                .flatten()
-                .findAll { it.name.contains('mca-neoforge') }
-                .join(File.pathSeparator)
+        systemProperty 'mcacrime.townstead.probe.count', townsteadProbePairs.size()
+        townsteadProbePairs.eachWithIndex { pair, i ->
+            File suppliedJar = file(pair.jar)
+            if (!suppliedJar.isFile() || !suppliedJar.canRead()) {
+                throw new GradleException("-P${pair.property} must name a readable Townstead jar: ${suppliedJar}")
+            }
+            def mcaJars = configurations.getByName("townsteadProbeMca${i}").files
+                    .findAll { it.name.contains('mca-neoforge') || it.name.contains('minecraft-comes-alive') }
+            if (mcaJars.isEmpty()) {
+                throw new GradleException("MCA ${pair.mca} (paired with -P${pair.property}) did not resolve; "
+                        + "without it every TownsteadAPI method reads as unbound and the probe proves nothing.")
+            }
+            logger.lifecycle("townsteadProbeTest: pair ${i} ${pair.label}: ${suppliedJar.name} + MCA ${pair.mca}")
+            systemProperty "mcacrime.townstead.probe.${i}.label", pair.label
+            systemProperty "mcacrime.townstead.probe.${i}.jar", suppliedJar.absolutePath
+            systemProperty "mcacrime.townstead.probe.${i}.mcaVersion", pair.mca
+            systemProperty "mcacrime.townstead.probe.${i}.mcaJars", mcaJars.join(File.pathSeparator)
+        }
+    }
+
+    // A required probe also fails when the run skipped everything: an assumption that never held is
+    // otherwise indistinguishable from a green run in the console and in the report.
+    def counts = [total: 0L, skipped: 0L]
+    afterSuite { descriptor, result ->
+        if (descriptor.parent == null) {
+            counts.total = result.testCount
+            counts.skipped = result.skippedTestCount
+        }
+    }
+    doLast {
+        if (requireTownsteadProbe && (counts.total == 0L || counts.skipped == counts.total)) {
+            throw new GradleException("requireTownsteadProbe: ${counts.skipped} of ${counts.total} test(s) "
+                    + "skipped. A release probe in which nothing ran has proved nothing.")
+        }
     }
 }
 
@@ -730,13 +810,14 @@ tasks.register('checkJarContents') {
         if (!plural.isEmpty()) {
             problems << "1.20.1 plural data director(ies): ${plural.take(5)}"
         }
-        // Exactly these three, by name. The required vanilla config, the optional, plugin-gated
-        // Townstead one, and (0.7.7) the optional, plugin-gated MCA heart hooks; a missing entry means
+        // Exactly these four, by name. The required vanilla config, the optional, plugin-gated
+        // Townstead one, (0.7.7) the optional, plugin-gated MCA heart hooks, and (0.8.0 review) the optional,
+        // layout-verified Locks Reforged pick hook; a missing entry means
         // the matching [[mixins]] block points at nothing, and an extra one means a config was added
         // without being declared in neoforge.mods.toml.
         // No refmap is expected in any - NeoForge 1.21.1 production runs on Mojang names.
         def expectedMixinConfigs = ['mcacrime.mixins.json', 'mcacrime.townstead.mixins.json',
-                                    'mcacrime.mca.mixins.json']
+                                    'mcacrime.mca.mixins.json', 'mcacrime.locks.mixins.json']
         def mixinConfigs = entries.findAll { it.endsWith('.mixins.json') }.sort()
         if (mixinConfigs != expectedMixinConfigs.sort()) {
             problems << "expected exactly ${expectedMixinConfigs}, found ${mixinConfigs}"

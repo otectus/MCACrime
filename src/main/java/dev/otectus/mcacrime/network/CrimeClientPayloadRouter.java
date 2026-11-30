@@ -132,6 +132,10 @@ public final class CrimeClientPayloadRouter {
         handler.onPlayerReports(payload);
     }
 
+    public static void handleOpenGuide(OpenGuideS2CPacket payload, IPayloadContext context) {
+        handler.onOpenGuide(payload);
+    }
+
     /** What the client side supplies. Every method defaults to doing nothing, which is what a server does. */
     public interface Handler {
 
@@ -210,6 +214,9 @@ public final class CrimeClientPayloadRouter {
         }
 
         default void onReportMenu(ReportMenuS2CPacket payload) {
+        }
+
+        default void onOpenGuide(OpenGuideS2CPacket payload) {
         }
 
         default void onPlayerReports(PlayerReportsS2CPacket payload) {

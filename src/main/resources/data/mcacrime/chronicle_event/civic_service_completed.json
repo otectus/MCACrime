@@ -1,0 +1,30 @@
+{
+  "schema": "townstead:chronicle_event/v1",
+  "category": "crime.service",
+  "weight": 10,
+  "rarity": "uncommon",
+  "keep": true,
+  "contexts": [
+    "live"
+  ],
+  "trigger": {
+    "type": "external",
+    "key": "mcacrime:civic_service_completed"
+  },
+  "reach": "village",
+  "news_value": 2.0,
+  "roles": [
+    {
+      "id": "worker",
+      "kind": "player"
+    }
+  ],
+  "display": {
+    "headline": {
+      "translate": "chronicle.mcacrime.civic_service_completed"
+    },
+    "params": [
+      "worker"
+    ]
+  }
+}

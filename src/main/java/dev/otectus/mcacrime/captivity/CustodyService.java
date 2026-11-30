@@ -239,6 +239,42 @@ public final class CustodyService {
     }
 
     /**
+     * A villager kidnapper takes {@code captive} (0.8.0 review F4): unlawful custody owned by the villager itself,
+     * never a player UUID standing in for it. The kidnapping is committed by the episode that called this, once;
+     * this writes the record and the physical consequences only. A player captive's real-time captivity cap still
+     * applies, and the episode ends the hold far sooner.
+     */
+    public static CaptureCommitResult captureByNpc(MinecraftServer server, LivingEntity captor, LivingEntity captive) {
+        if (server == null || captor == null || captive == null || captor == captive
+                || !(captive.level() instanceof ServerLevel level)) {
+            return CaptureCommitResult.TARGET_INVALID;
+        }
+        CrimeWorldData data = CrimeWorldData.get(server);
+        if (!ServerMutationGate.allows(data)) {
+            return CaptureCommitResult.GATED;
+        }
+        if (data.isCaptive(captive.getUUID())) {
+            return CaptureCommitResult.ALREADY_HELD;
+        }
+        boolean player = captive instanceof ServerPlayer;
+        CustodyRecord record = new CustodyRecord(captive.getUUID(), player, false,
+                CustodyOwner.npcCaptor(captor.getUUID()), 0L, captive.blockPosition(), level.dimension().location());
+        if (data.putCustody(record) != dev.otectus.mcacrime.state.world.CapacityResult.OK) {
+            return CaptureCommitResult.GATED;
+        }
+        if (captive instanceof ServerPlayer held) {
+            RestraintHandlers.onRestrained(held);
+            CrimeNetwork.sendSelfStatus(held);
+            CrimeNetwork.sendCaptiveStatus(held);
+            held.sendSystemMessage(Component.translatable("mcacrime.kidnap.taken", captor.getDisplayName()));
+        } else {
+            assertCustodyClaim(captive);
+        }
+        RestraintSyncService.broadcastDelta(captive, data);
+        return CaptureCommitResult.CAPTURED;
+    }
+
+    /**
      * Takes a player into <b>lawful</b> custody on behalf of an authority (spec §2.3).
      *
      * <p>Separate from {@link #capture} rather than a flag on it, because almost everything that method

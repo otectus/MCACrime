@@ -45,6 +45,9 @@ public final class BuiltinCrimeTypes {
         // above are: the offender is a villager, and Karma and Heat belong to a player attachment. The
         // record exists so the help is reportable, chargeable and bailable.
         put(new CrimeType(CrimeIds.AIDING_A_CRIMINAL, 0L, 0L, 1.0, ""));
+        // 0.8.0 review: tampering with a lock is lighter than theft. A transfer out of the opened container is
+        // its own theft, linked by provenance rather than folded in here.
+        put(new CrimeType(CrimeIds.LOCK_TAMPERING, -6L, 10L, 1.0, ""));
     }
 
     private BuiltinCrimeTypes() {

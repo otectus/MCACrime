@@ -34,6 +34,17 @@ public final class IntegrationTargets {
     public static final ResourceLocation TOWNSTEAD_REACTION =
             ResourceLocation.fromNamespaceAndPath("townstead", "reaction");
 
+    /**
+     * Ask Townstead to record a public consequence in its Chronicles (0.8.0+, v1 API). Same namespace as
+     * the reaction target, so it inherits the rule that a Townstead failure never reaches MCA:
+     * Reputation's dead-letter penalty; delivered at most once (see {@code TownsteadChronicles}).
+     */
+    public static final ResourceLocation TOWNSTEAD_CHRONICLE =
+            ResourceLocation.fromNamespaceAndPath("townstead", "chronicle");
+
+    /** Record one narrative consequence. Carries no legal state and settles nothing. */
+    public static final ResourceLocation ACTION_EMIT = McaCrime.id("emit");
+
     /** Create the companion-side record of a deed. */
     public static final ResourceLocation ACTION_CREATE = McaCrime.id("create");
 

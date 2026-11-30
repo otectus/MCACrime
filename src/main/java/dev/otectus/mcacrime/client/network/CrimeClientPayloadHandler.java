@@ -159,4 +159,9 @@ public final class CrimeClientPayloadHandler implements CrimeClientPayloadRouter
     public void onPlayerReports(dev.otectus.mcacrime.network.PlayerReportsS2CPacket payload) {
         CrimeClientHandlers.onPlayerReports(payload);
     }
+
+    @Override
+    public void onOpenGuide(dev.otectus.mcacrime.network.OpenGuideS2CPacket payload) {
+        CrimeClientHandlers.onOpenGuide(payload);
+    }
 }

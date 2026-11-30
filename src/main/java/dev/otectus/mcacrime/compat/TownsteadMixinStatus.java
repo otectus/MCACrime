@@ -112,6 +112,7 @@ public final class TownsteadMixinStatus {
 
     private static final Set<String> APPLIED = ConcurrentHashMap.newKeySet();
     private static final Set<String> INJECTED = ConcurrentHashMap.newKeySet();
+    private static final java.util.Map<String, String> REFUSED = new ConcurrentHashMap<>();
 
     /**
      * The cheap first question for a per-entity hot path.
@@ -143,6 +144,26 @@ public final class TownsteadMixinStatus {
         any = true;
     }
 
+    /**
+     * Records that the plugin refused a mixin whose target class exists but does not have the layout
+     * the mixin was written for. Kept apart from "never applied", because the operator's next step is
+     * different: nothing is missing, the integration has moved on to a different mechanism.
+     */
+    public static void refused(String mixinClassName, String reason) {
+        if (mixinClassName == null || mixinClassName.isBlank()) {
+            return;
+        }
+        int dot = mixinClassName.lastIndexOf('.');
+        String simple = dot >= 0 && dot + 1 < mixinClassName.length() ? mixinClassName.substring(dot + 1)
+                : mixinClassName;
+        REFUSED.put(simple, reason == null ? "" : reason);
+    }
+
+    /** Why a mixin was refused by structure, if it was. Accepts the simple name. */
+    public static java.util.Optional<String> refusal(String mixinSimpleName) {
+        return java.util.Optional.ofNullable(mixinSimpleName == null ? null : REFUSED.get(mixinSimpleName));
+    }
+
     /** Records that one injected handler actually ran. Called from inside a transformed method. */
     public static void injected(String hookId) {
         if (hookId != null && !hookId.isBlank()) {
@@ -167,7 +188,7 @@ public final class TownsteadMixinStatus {
 
     /** Everything recorded so far, for {@code /crime debug townstead} and for tests. */
     public static Snapshot snapshot() {
-        return new Snapshot(Set.copyOf(APPLIED), Set.copyOf(INJECTED));
+        return new Snapshot(Set.copyOf(APPLIED), Set.copyOf(INJECTED), java.util.Map.copyOf(REFUSED));
     }
 
     /**
@@ -180,6 +201,7 @@ public final class TownsteadMixinStatus {
     public static void clear() {
         APPLIED.clear();
         INJECTED.clear();
+        REFUSED.clear();
         any = false;
     }
 
@@ -189,16 +211,22 @@ public final class TownsteadMixinStatus {
      * @param applied  mixin class names, each present in both qualified and simple form
      * @param injected hook ids whose handler has run
      */
-    public record Snapshot(Set<String> applied, Set<String> injected) {
+    public record Snapshot(Set<String> applied, Set<String> injected, java.util.Map<String, String> refused) {
         public Snapshot {
             applied = Set.copyOf(applied);
             injected = Set.copyOf(injected);
+            refused = refused == null ? java.util.Map.of() : java.util.Map.copyOf(refused);
+        }
+
+        public Snapshot(Set<String> applied, Set<String> injected) {
+            this(applied, injected, java.util.Map.of());
         }
 
         /** A short operator line. */
         public String describe() {
             return "applied=" + applied.stream().filter(name -> name.indexOf('.') < 0).sorted().toList()
-                    + " fired=" + injected.stream().sorted().toList();
+                    + " fired=" + injected.stream().sorted().toList()
+                    + (refused.isEmpty() ? "" : " refused=" + new java.util.TreeMap<>(refused));
         }
     }
 }

@@ -3,6 +3,8 @@
   "values": [
     "mcacrime:mask_station",
     "mcacrime:pillory",
-    "mcacrime:guillotine"
+    "mcacrime:guillotine",
+    "mcacrime:gallows",
+    "mcacrime:cord_snare"
   ]
 }

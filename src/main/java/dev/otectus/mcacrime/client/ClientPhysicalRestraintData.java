@@ -24,6 +24,11 @@ public final class ClientPhysicalRestraintData {
 
     private static final Map<UUID, PhysicalRestraintView> SUBJECTS = new ConcurrentHashMap<>();
 
+    /** The scoped snapshot being received, or -1 when none is open (0.8.0 review A3). */
+    private static volatile int openSnapshot = -1;
+    /** The last snapshot whose final batch arrived, for diagnostics. */
+    private static volatile int completedSnapshot = -1;
+
     private ClientPhysicalRestraintData() {
     }
 
@@ -40,6 +45,38 @@ public final class ClientPhysicalRestraintData {
         }
     }
 
+    /**
+     * Applies one batch of a scoped snapshot.
+     *
+     * <p>Batch 0 resets the picture and opens the snapshot; every batch of the open snapshot merges through
+     * {@link #accept}; the last batch closes it. A batch from a snapshot that is not the open one is stale
+     * and is dropped, so a partial batch can never act as a replacement.
+     */
+    public static void acceptSnapshotBatch(int snapshotId, int batchIndex, boolean last,
+                                           Collection<PhysicalRestraintView> views) {
+        if (batchIndex == 0) {
+            SUBJECTS.clear();
+            ClientRestraintRig.clearPushed();
+            openSnapshot = snapshotId;
+        } else if (openSnapshot != snapshotId) {
+            return;
+        }
+        if (views != null) {
+            for (PhysicalRestraintView view : views) {
+                accept(view);
+            }
+        }
+        if (last) {
+            completedSnapshot = snapshotId;
+            openSnapshot = -1;
+        }
+    }
+
+    /** The id of the last snapshot fully received, or -1. */
+    public static int completedSnapshot() {
+        return completedSnapshot;
+    }
+
     /** Applies one subject's update, unless something newer is already stored. */
     public static void accept(PhysicalRestraintView view) {
         if (view == null || view.subject() == null) {
@@ -51,8 +88,11 @@ public final class ClientPhysicalRestraintData {
         }
         if (view.vacant()) {
             SUBJECTS.remove(view.subject());
+            ClientRestraintRig.forget(view.subject());
         } else {
             SUBJECTS.put(view.subject(), view);
+            // The rig rides with the gear (0.8.0 review A3): the server resolved it beside the state.
+            ClientRestraintRig.accept(view.subject(), view.rigHumanoid(), view.rigId());
         }
     }
 
@@ -63,14 +103,33 @@ public final class ClientPhysicalRestraintData {
      * state left to quote a revision from, and refusing it would leave gear drawn forever.
      */
     public static void remove(UUID subject, long revision) {
+        remove(subject, 0L, revision);
+    }
+
+    /**
+     * Forgets one subject unless the stored state is newer than the removal (0.8.0 review A3).
+     *
+     * <p>A removal naming a generation never erases a later hold: a stored generation above it wins, and
+     * within one generation the revision decides. Generation and revision 0 together are unconditional.
+     */
+    public static void remove(UUID subject, long generation, long revision) {
         if (subject == null) {
             return;
         }
         PhysicalRestraintView existing = SUBJECTS.get(subject);
-        if (existing != null && revision > 0L && existing.revision() > revision) {
+        if (existing != null && staleRemoval(existing, generation, revision)) {
             return;
         }
         SUBJECTS.remove(subject);
+        ClientRestraintRig.forget(subject);
+    }
+
+    /** Whether a removal at {@code generation}/{@code revision} is older than {@code existing}. Pure. */
+    public static boolean staleRemoval(PhysicalRestraintView existing, long generation, long revision) {
+        if (generation > 0L && existing.generation() != generation) {
+            return existing.generation() > generation;
+        }
+        return revision > 0L && existing.revision() > revision;
     }
 
     public static Optional<PhysicalRestraintView> get(UUID subject) {
@@ -93,6 +152,8 @@ public final class ClientPhysicalRestraintData {
 
     public static void clear() {
         SUBJECTS.clear();
+        openSnapshot = -1;
+        completedSnapshot = -1;
     }
 
     /**

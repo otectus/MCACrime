@@ -205,6 +205,11 @@ public final class FriskingService {
         // A lawful search is also a contraband discovery: the same gate that decides whether a guard
         // finds what somebody is carrying runs here, so opening the screen cannot become a way to see
         // every hidden property fact without the discovery ever happening.
+        if (kind == SeizureKind.LAWFUL_SEARCH) {
+            // An officer's recovery task is done by their own lawful search of its subject (0.8.0 review G2); the
+            // stolen goods themselves are sealed for their owners by the ordinary lawful-search path.
+            dev.otectus.mcacrime.guard.GuardService.onLawfulSearch(searcher, subject);
+        }
         if (kind == SeizureKind.LAWFUL_SEARCH && subject instanceof ServerPlayer searched) {
             ContrabandSearchService.onFrisk(level, searcher, searched);
         }

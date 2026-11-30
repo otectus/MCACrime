@@ -24,6 +24,16 @@ public enum CustodyOwnerType {
     JAIL,
     /** A village authority holding lawfully without a specific guard. */
     AUTHORITY,
+    /**
+     * A player officer holding the subject of their own task, lawfully, until they hand them to a guard (0.8.0
+     * review G3). Shaped like {@link #BOUNTY_HUNTER}: a player holder whose custody a guard accepts on delivery.
+     */
+    OFFICER,
+    /**
+     * A villager offender holding a captive (0.8.0 review F4). Never lawful, and never a player UUID standing in
+     * for a villager: the owner id is the kidnapper villager's own.
+     */
+    NPC_CAPTOR,
     /** Nobody — released/escaped. */
     NONE;
 

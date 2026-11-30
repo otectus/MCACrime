@@ -158,9 +158,12 @@ public final class TownsteadBinding {
     // ---------------------------------------------------------------------------------------------
     // The manifest — every Townstead class and member MCA: Crime reads.
     //
-    // Read member-by-member off Townstead 0.7.7's own sources. Every entry is unique by
+    // Read member-by-member off Townstead 0.7.7's own sources, and verified unchanged against the
+    // published 0.7.6 and 0.8.0 jars (townsteadProbeTest). Every entry is unique by
     // (owner, name, arity, staticness) there, so none of them needs a parameter type to disambiguate,
-    // which is what keeps MCA's relocated types out of this mod's constant pool.
+    // which is what keeps MCA's relocated types out of this mod's constant pool. Where Townstead 0.8.0's
+    // versioned api.v1 can answer the same question, ReflectiveTownsteadBridge prefers it and this
+    // manifest is not consulted for that capability.
     //
     // Mutations are deliberately absent. MCA: Crime reads Townstead and coordinates with it; writing
     // a villager's needs or profession from the crime side would make two mods owners of one number.
@@ -198,6 +201,8 @@ public final class TownsteadBinding {
     private static final TownsteadCapability CAP_REACTION = TownsteadCapability.DISPATCH_REACTION;
     private static final TownsteadCapability CAP_ENUMERATION = TownsteadCapability.BUILDING_ENUMERATION;
     private static final TownsteadCapability CAP_CONSUMPTION = TownsteadCapability.CONSUMPTION_IN_CUSTODY;
+    private static final TownsteadCapability CAP_GATE = TownsteadCapability.NEEDS_RECOVERY_GATE;
+    private static final TownsteadCapability CAP_FRESHNESS = TownsteadCapability.BUILDING_FRESHNESS;
 
     // READ_VILLAGER. entity(Entity) is the safe entry point: its parameter descriptor is vanilla-only,
     // unlike the villager(VillagerEntityMCA) overload beside it, which must never be bound.
@@ -230,7 +235,9 @@ public final class TownsteadBinding {
     public static final Member N_THIRST_EXHAUSTION = get(O_NEEDS, "thirstExhaustion", float.class, CAP_NEEDS);
     public static final Member N_FATIGUE = get(O_NEEDS, "fatigue", int.class, CAP_NEEDS);
     public static final Member N_COLLAPSED = get(O_NEEDS, "collapsed", boolean.class, CAP_NEEDS);
-    public static final Member N_GATED = get(O_NEEDS, "gated", boolean.class, CAP_NEEDS);
+    // NEEDS_RECOVERY_GATE. Its own capability since 0.8.0's v1 needs record does not carry it: when v1
+    // supplies the needs, this one flag is still read here, and only here.
+    public static final Member N_GATED = get(O_NEEDS, "gated", boolean.class, CAP_GATE);
 
     // READ_SCHEDULE
     public static final Member V_SCHEDULE = get(O_VILLAGER, "schedule", Object.class, CAP_SCHEDULE);
@@ -346,7 +353,11 @@ public final class TownsteadBinding {
     // here" rather than "no buildings here".
     public static final Member VD_GET = statik(O_VILLAGE_DATA, "get", Object.class, 1, CAP_ENUMERATION);
     public static final Member VD_GET_RECORD = virtual(O_VILLAGE_DATA, "getRecord", Object.class, 2, CAP_ENUMERATION);
-    public static final Member VR_REVISION = get(O_VILLAGE_RECORD, "revision", int.class, CAP_ENUMERATION);
+    // BUILDING_FRESHNESS. The overlay record's revision -- the only revision Townstead has ever exposed,
+    // and only for the overlay set. Townstead 0.8.0 migrates every overlay back into MCA and clears the
+    // record (bumping this revision once), so on a Townstead with the v1 API this capability is never
+    // selected; see ReflectiveTownsteadBridge.
+    public static final Member VR_REVISION = get(O_VILLAGE_RECORD, "revision", int.class, CAP_FRESHNESS);
     public static final Member VR_LAST_SEEN =
             get(O_VILLAGE_RECORD, "lastSeenGameTime", long.class, CAP_ENUMERATION);
     public static final Member VR_BUILDINGS = get(O_VILLAGE_RECORD, "buildings", Object.class, CAP_ENUMERATION);

@@ -152,6 +152,16 @@ public final class TownsteadSnapshotCache {
                 || now - entry.snapshot().readAt() >= ttl);
     }
 
+    /**
+     * Drops one villager's entry, in every dimension, because Townstead reported a committed change to
+     * them (a collapse, a recovery, a new stage or profession). The next read asks again.
+     */
+    public static void invalidate(@Nullable UUID villager) {
+        if (villager != null) {
+            CACHE.keySet().removeIf(key -> villager.equals(key.entity()));
+        }
+    }
+
     /** Drops the lot. Called on server stop, and whenever the bridge is released. */
     public static void clearAll() {
         CACHE.clear();

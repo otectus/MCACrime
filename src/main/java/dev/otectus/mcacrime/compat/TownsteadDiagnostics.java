@@ -92,7 +92,13 @@ public final class TownsteadDiagnostics {
                             + "every settlement is priced as an ordinary town"),
             new SwitchRequirement("automaticShiftAssignment",
                     List.of(TownsteadCapability.ACTIVITY_COORDINATION, TownsteadCapability.READ_SCHEDULE),
-                    "guard shifts are assigned through Townstead's own scheduler"));
+                    "guard shifts are assigned through Townstead's own scheduler"),
+            new SwitchRequirement("chronicleConsequences",
+                    List.of(TownsteadCapability.CHRONICLE_EMIT),
+                    "public legal consequences no other bridge publishes are recorded in Chronicles"),
+            new SwitchRequirement("politicalContext",
+                    List.of(TownsteadCapability.POLITICAL_CONTEXT, TownsteadCapability.VILLAGE_IDENTITY),
+                    "the faction holding a settlement, its head and its offices are shown, never obeyed"));
 
     /** What {@link #describe(TownsteadCapability)} prints when a read capability bound. */
     public static final String AVAILABLE_API = "available (api)";
@@ -123,6 +129,22 @@ public final class TownsteadDiagnostics {
     /** Nothing provides it. */
     public static final String UNAVAILABLE = "unavailable";
 
+    /** Townstead 0.8.0's display props, recognised through its own predicate. */
+    public static final String AVAILABLE_PROPS = "available (internal adapter: Townstead marks its display props)";
+
+    /**
+     * The capture amnesty Townstead merges into MCA: Crime's gate, reported as what it is.
+     *
+     * <p>Not "available": the scoped, per-act contract MCA: Crime asked for does not exist, and the
+     * native behaviour is broader than it — it erases the offender for any act whose victim stands in a
+     * reported capture window, whoever the actor is. MCA: Crime cannot narrow it from its own side.
+     */
+    public static final String NATIVE_CAPTURE_AMNESTY = "unavailable — Townstead's native capture amnesty is "
+            + "merged into MCA: Crime's gate instead: while a Vampirism capture window (600-tick tail) covers "
+            + "the victim's position it drops the offender for damage and non-damage acts alike, without "
+            + "checking the actor's part in the capture or the victim's faction. Heat, warrants and cases "
+            + "that already exist are untouched.";
+
     /** How one switch stands right now. */
     public enum FeatureState {
         /** The operator turned it off. */
@@ -152,6 +174,8 @@ public final class TownsteadDiagnostics {
         values.put("communityService", c.townsteadCommunityService.get());
         values.put("economyProfiles", c.townsteadEconomyProfiles.get());
         values.put("automaticShiftAssignment", c.townsteadAutomaticShiftAssignment.get());
+        values.put("chronicleConsequences", c.townsteadChronicleConsequences.get());
+        values.put("politicalContext", c.townsteadPoliticalContext.get());
         return values;
     }
 
@@ -209,6 +233,11 @@ public final class TownsteadDiagnostics {
                 yield fired ? AVAILABLE_MIXIN : DEGRADED_MIXIN_UNOBSERVED;
             }
             case EQUIPMENT_PROVENANCE -> {
+                if (TownsteadBridge.has(TownsteadCapability.PROP_DETECTION)) {
+                    // Townstead 0.8.0+: props mark themselves, and the legacy work-tool hook is refused by
+                    // structure. Nothing has to have fired for this to be true.
+                    yield AVAILABLE_PROPS;
+                }
                 if (!TownsteadBridge.equipmentProvenanceInstalled()) {
                     yield UNAVAILABLE;
                 }
@@ -239,8 +268,20 @@ public final class TownsteadDiagnostics {
                         ? AVAILABLE_MIXIN : DEGRADED_MIXIN_UNOBSERVED;
             }
             case WORK_SUSPENSION -> startGateLive() ? DEGRADED_START_GATE : UNAVAILABLE;
-            default -> TownsteadBridge.has(capability) ? AVAILABLE_API : UNAVAILABLE;
+            case CAPTURE_POLICY -> TownsteadBridge.nativeCaptureAmnesty() ? NATIVE_CAPTURE_AMNESTY : UNAVAILABLE;
+            default -> TownsteadBridge.has(capability)
+                    ? "available (" + TownsteadBridge.source(capability).label() + ")" : UNAVAILABLE;
         };
+    }
+
+    /** One capability's line, with why it is not available where the adapter knows. */
+    public static String line(TownsteadCapability capability) {
+        String state = describe(capability);
+        String note = TownsteadBridge.notes().get(capability);
+        if (note != null && state.startsWith(UNAVAILABLE)) {
+            return state + " — " + note;
+        }
+        return state;
     }
 
     /**
@@ -280,13 +321,29 @@ public final class TownsteadDiagnostics {
         }
         TownsteadBridge.variant().ifPresent(variant ->
                 lines.add("  Townstead was built against MCA package root '" + variant + "'."));
+        lines.add("  MCA installed: " + modVersion("mca") + "; adapter: "
+                + (TownsteadBridge.adapter().isEmpty() ? "none" : TownsteadBridge.adapter()));
+        lines.add("  v1 API: generation " + TownsteadBridge.apiGeneration() + ", revision "
+                + TownsteadBridge.apiRevision() + " (" + TownsteadBridge.apiStatus() + ")");
         lines.add("  capabilities bound: " + TownsteadBridge.capabilities().size() + "/"
                 + TownsteadCapability.values().length);
         lines.add("  mixin layer: " + TownsteadMixinStatus.snapshot().describe());
         for (TownsteadCapability capability : TownsteadCapability.values()) {
-            lines.add("  " + capability.id() + ": " + describe(capability)
+            lines.add("  " + capability.id() + ": " + line(capability)
                     + " — " + capability.description());
         }
+        systems(lines);
+        List<String> subscriptions = TownsteadBridge.eventSubscriptions();
+        lines.add("  event subscriptions: " + (subscriptions.isEmpty() ? "none" : subscriptions.size() + " "
+                + subscriptions));
+        TownsteadInvalidation.describe().forEach(entry -> lines.add("  " + entry));
+        lines.add("  caches: villager snapshots " + TownsteadSnapshotCache.size() + ", village building lists "
+                + TownsteadBuildingIndex.size());
+        lines.add("  native Townstead integrations: chronicle bridge="
+                + (TownsteadBridge.nativeChronicleBridge() ? "present" : "absent")
+                + ", capture amnesty=" + (TownsteadBridge.nativeCaptureAmnesty() ? "merged" : "not merged"));
+        lines.add("  chronicle routing (one publisher per consequence):");
+        TownsteadChronicleRouting.describe(chronicleFacts(null)).forEach(entry -> lines.add("    " + entry));
         List<String> unresolved = TownsteadBridge.unresolvedMembers();
         if (!unresolved.isEmpty()) {
             lines.add("  unbound member(s): " + unresolved);
@@ -325,6 +382,15 @@ public final class TownsteadDiagnostics {
         lines.add("  " + view.schedule().describe());
         TownsteadQueryResult<TownsteadLifeStageView> stage = TownsteadBridge.lifeStage(target);
         lines.add("  " + stage.asOptional().map(TownsteadLifeStageView::describe).orElse(stage.describe()));
+        if (target instanceof net.minecraft.world.entity.LivingEntity living) {
+            TownsteadQueryResult<Boolean> locked = TownsteadBridge.reactionLocked(living);
+            lines.add("  reaction lock: " + locked.asOptional().map(held -> held ? "held" : "free")
+                    .orElse(locked.describe()));
+        }
+        TownsteadQueryResult<TownsteadResidentView> record = TownsteadBridge.resident(target.getServer(),
+                target.getUUID());
+        lines.add("  " + record.asOptional().map(TownsteadResidentView::describe).orElse("resident record: "
+                + record.describe()) + " (context only; never a witness)");
         return lines;
     }
 
@@ -361,6 +427,31 @@ public final class TownsteadDiagnostics {
                 lines.add("    " + overlap.describe());
             }
         }
+        // Containment and proximity, kept apart: within is the town range with no fallback, nearest may
+        // be a neighbour inside MCA's merge margin. Neither is a jurisdiction decision on its own.
+        TownsteadQueryResult<TownsteadVillageView> within = TownsteadBridge.villageWithin(level, pos);
+        lines.add("  town range: " + within.asOptional().map(TownsteadVillageView::describe).orElse(within.describe()));
+        TownsteadQueryResult<TownsteadVillageView> nearest = TownsteadBridge.villageNearest(level, pos);
+        lines.add("  nearest settlement: " + nearest.asOptional().map(TownsteadVillageView::describe)
+                .orElse(nearest.describe()));
+        boolean politics;
+        try {
+            politics = McaCrimeConfig.COMMON.townsteadPoliticalContext.get();
+        } catch (Throwable t) {
+            politics = false;
+        }
+        if (politics) {
+            TownsteadVillageView settlement = within.orElse(nearest.orElse(null));
+            if (settlement != null) {
+                TownsteadQueryResult<TownsteadPoliticalView> faction =
+                        TownsteadSettingsCache.politics(level, settlement.villageId());
+                lines.add("  " + faction.asOptional().map(TownsteadPoliticalView::describe)
+                        .orElse("faction: " + faction.describe()) + " (display only; grants no Crime permission)");
+            }
+        }
+        TownsteadQueryResult<java.util.Set<String>> roles = TownsteadBridge.storageRolesAt(level, pos);
+        roles.asOptional().filter(set -> !set.isEmpty()).ifPresent(set ->
+                lines.add("  storage roles here: " + set + " (purpose, not ownership)"));
         TownsteadQueryResult<TownsteadCalendarView> calendar = TownsteadBridge.calendar(level.getServer());
         lines.add("  " + calendar.asOptional().map(TownsteadCalendarView::describe).orElse(calendar.describe()));
         security(lines, level, buildingView);
@@ -393,6 +484,67 @@ public final class TownsteadDiagnostics {
                                     + "and is never touched by it.)");
                         },
                         () -> lines.add("  security: unavailable for this settlement."));
+    }
+
+    /** The world's Townstead system switches, which decide whether a Townstead-backed feature runs here. */
+    private static void systems(List<String> lines) {
+        net.minecraft.server.MinecraftServer server = currentServer();
+        Map<String, Boolean> systems = TownsteadSettingsCache.systems(server);
+        if (systems.isEmpty()) {
+            lines.add("  world systems: " + (TownsteadBridge.has(TownsteadCapability.WORLD_SETTINGS)
+                    ? "none advertised" : "not readable (needs world_settings)"));
+            return;
+        }
+        StringBuilder on = new StringBuilder();
+        StringBuilder off = new StringBuilder();
+        systems.forEach((system, enabled) -> (enabled ? on : off).append(system).append(' '));
+        lines.add("  world systems on: " + on.toString().trim());
+        lines.add("  world systems off: " + (off.length() == 0 ? "none" : off.toString().trim()));
+    }
+
+    /** The facts the chronicle routing decision reads, as they stand now. */
+    public static TownsteadChronicleRouting.Facts chronicleFacts(@Nullable net.minecraft.server.MinecraftServer server) {
+        net.minecraft.server.MinecraftServer live = server != null ? server : currentServer();
+        boolean reputationInstalled = installed("mcareputation");
+        boolean delivery = ReputationBridge.isAvailable() && ReputationBridge.capabilities().enabled()
+                && ReputationBridge.capabilities().supportsDelivery();
+        boolean chronicles = TownsteadSettingsCache.systemEnabled(live, "chronicles").orElse(true);
+        boolean switchOn;
+        try {
+            switchOn = McaCrimeConfig.COMMON.townsteadChronicleConsequences.get();
+        } catch (Throwable t) {
+            switchOn = false;
+        }
+        return new TownsteadChronicleRouting.Facts(TownsteadBridge.nativeChronicleBridge(), reputationInstalled,
+                delivery, switchOn && TownsteadBridge.integrationEnabled(),
+                TownsteadBridge.has(TownsteadCapability.CHRONICLE_EMIT), chronicles);
+    }
+
+    private static boolean installed(String modId) {
+        try {
+            return net.neoforged.fml.ModList.get().isLoaded(modId);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static String modVersion(String modId) {
+        try {
+            return net.neoforged.fml.ModList.get().getModContainerById(modId)
+                    .map(container -> container.getModInfo().getVersion().toString())
+                    .orElse("not installed");
+        } catch (Throwable t) {
+            return "unknown";
+        }
+    }
+
+    @Nullable
+    private static net.minecraft.server.MinecraftServer currentServer() {
+        try {
+            return net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     private static String ids(SwitchRequirement requirement) {

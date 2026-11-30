@@ -133,6 +133,41 @@ public final class CrimeSounds {
                 CrimeSoundEvents.GUILLOTINE_ARM, SoundEvents.BELL_RESONATE), 1.0F, 0.9F);
     }
 
+    /** A gallows' noose is put on somebody, or taken off. */
+    public static void gallowsUsed(@Nullable net.minecraft.world.level.Level level,
+                                   @Nullable net.minecraft.core.BlockPos pos, boolean securing) {
+        playAt(level, pos, CrimeSoundEvents.resolve("block.gallows.use", CrimeSoundEvents.GALLOWS_USE,
+                SoundEvents.LEASH_KNOT_PLACE), 1.0F, securing ? 0.9F : 1.1F);
+    }
+
+    /** A gallows' lever is pulled: the warning before the trap opens. */
+    public static void gallowsArmed(@Nullable net.minecraft.world.level.Level level,
+                                    @Nullable net.minecraft.core.BlockPos pos) {
+        playAt(level, pos, CrimeSoundEvents.resolve("block.gallows.arm", CrimeSoundEvents.GALLOWS_ARM,
+                SoundEvents.BELL_RESONATE), 1.0F, 0.8F);
+    }
+
+    /** A gallows' trap opens. */
+    public static void gallowsTrap(@Nullable net.minecraft.world.level.Level level,
+                                   @Nullable net.minecraft.core.BlockPos pos) {
+        playAt(level, pos, CrimeSoundEvents.resolve("block.gallows.trap", CrimeSoundEvents.GALLOWS_TRAP,
+                SoundEvents.WOODEN_TRAPDOOR_OPEN), 1.0F, 0.6F);
+    }
+
+    /** A cord snare is loaded or disarmed. */
+    public static void snareSet(@Nullable net.minecraft.world.level.Level level,
+                                @Nullable net.minecraft.core.BlockPos pos) {
+        playAt(level, pos, CrimeSoundEvents.resolve("block.cord_snare.set", CrimeSoundEvents.SNARE_SET,
+                SoundEvents.TRIPWIRE_ATTACH), 1.0F, 1.0F);
+    }
+
+    /** A cord snare springs on somebody. */
+    public static void snareSprung(@Nullable net.minecraft.world.level.Level level,
+                                   @Nullable net.minecraft.core.BlockPos pos) {
+        playAt(level, pos, CrimeSoundEvents.resolve("block.cord_snare.spring", CrimeSoundEvents.SNARE_SPRING,
+                SoundEvents.TRIPWIRE_CLICK_ON), 1.0F, 0.8F);
+    }
+
     /** A detention device is broken open from the inside. */
     public static void detentionBroken(@Nullable net.minecraft.world.level.Level level,
                                        @Nullable net.minecraft.core.BlockPos pos) {

@@ -80,7 +80,16 @@ public final class CrimeIntegrationHooks {
      * land in one dirty cycle.
      */
     public static void onCommitted(MinecraftServer server, CrimeRecordView view) {
-        if (server == null || view == null || !McaCrimeConfig.COMMON.enableReputation.get()) {
+        if (server == null || view == null) {
+            return;
+        }
+        boolean delivering = McaCrimeConfig.COMMON.enableReputation.get();
+        // With delivery to MCA: Reputation switched off, one thing can still be ours: the Chronicle entry
+        // Townstead's own bridge stops writing once Reputation is installed (it then no longer reads
+        // CrimeCommittedEvent). The routing table decides whether that gap is ours; the knowledge gate
+        // below applies to it unchanged.
+        if (!delivering && !TownsteadChronicles.publishes(server,
+                dev.otectus.mcacrime.compat.TownsteadChronicleRouting.Family.PLAYER_DEED)) {
             return;
         }
         if (!isPlayerAttributed(view)) {
@@ -105,6 +114,11 @@ public final class CrimeIntegrationHooks {
                 && !ReputationBridge.holdsAuthority()) {
             // MCA: Reputation is still detecting this deed itself. Queuing it would produce a second
             // incident for one swing the moment the bridge came up.
+            return;
+        }
+        if (!delivering) {
+            // Only the Chronicle gap-fill; reactions stay with the delivering path, as before.
+            TownsteadReactions.chronicleDeed(server, view);
             return;
         }
 

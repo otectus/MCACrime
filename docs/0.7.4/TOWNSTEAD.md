@@ -1,5 +1,8 @@
 # Townstead support matrix (NeoForge 1.21.1)
 
+> For Townstead 0.8.0 and later, see [the 0.8.0 support matrix](../townstead-0.8.0/TOWNSTEAD.md), which
+> supersedes this page for every row it covers. This page remains the record of the 0.7.4 integration.
+
 What MCA: Crime can actually do with Townstead installed, as the working tree stands. Every row here
 is a statement about *this* build; what an individual server sees also depends on which Townstead is
 installed, because the whole seam is resolved by reflection at `ServerStartedEvent` and reports what

@@ -60,7 +60,12 @@ class SoundResourceCoverageTest {
             "minecraft:block.wooden_trapdoor.close",
             "minecraft:block.bell.resonate",
             "minecraft:block.iron_door.open",
-            "minecraft:block.iron_door.close");
+            "minecraft:block.iron_door.close",
+            // 0.8.0 review: the gallows and the cord snare, each confirmed in asset index 17's sounds.json.
+            "minecraft:entity.leash_knot.place",
+            "minecraft:block.wooden_trapdoor.open",
+            "minecraft:block.tripwire.attach",
+            "minecraft:block.tripwire.click_on");
 
     @Test
     void everyRegisteredSoundEventHasAnEntryThatAliasesAVanillaSound() {

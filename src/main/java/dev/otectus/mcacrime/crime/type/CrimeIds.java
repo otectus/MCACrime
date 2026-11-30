@@ -45,6 +45,12 @@ public final class CrimeIds {
     /** 0.7.0: a villager who helped a player commit a crime, charged individually for the help. */
     public static final ResourceLocation AIDING_A_CRIMINAL =
             ResourceLocation.fromNamespaceAndPath(McaCrime.MOD_ID, "aiding_a_criminal");
+    /**
+     * 0.8.0 review D2: picking, bypassing or breaching somebody else's lock without authority. One per
+     * operation; its stage (attempt, bypass, breach) is context, not a second charge.
+     */
+    public static final ResourceLocation LOCK_TAMPERING =
+            ResourceLocation.fromNamespaceAndPath(McaCrime.MOD_ID, "lock_tampering");
 
     private CrimeIds() {
     }

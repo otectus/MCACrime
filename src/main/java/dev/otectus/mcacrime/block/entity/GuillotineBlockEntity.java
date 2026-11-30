@@ -9,7 +9,6 @@ import dev.otectus.mcacrime.detention.DetentionService;
 import dev.otectus.mcacrime.detention.ExecutionAuthorization;
 import dev.otectus.mcacrime.restraint.CustodyTransitionService;
 import dev.otectus.mcacrime.state.world.CrimeWorldData;
-import dev.otectus.mcacrime.tether.TetherDamage;
 import dev.otectus.mcacrime.tether.TetherService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -18,7 +17,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
-import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -89,6 +87,11 @@ public class GuillotineBlockEntity extends BlockEntity {
      */
     @Nullable
     private UUID armedOrder;
+    /**
+     * Whether the falling blade carries an explicit, confirmed unlawful use (0.8.0 review H3). Memory only,
+     * like the order: an unload or a restart inside the fall leaves a blade that harms nobody.
+     */
+    private boolean unlawfulIntent;
 
     /** When the blade was last released, for the "already falling" feedback. Transient. */
     private long releasedAt = Long.MIN_VALUE;
@@ -125,15 +128,44 @@ public class GuillotineBlockEntity extends BlockEntity {
             raise(level, pos, state, actor);
             return;
         }
+        LivingEntity occupant = occupant(level, pos);
+        boolean unlawful = false;
+        if (occupant != null && actor instanceof net.minecraft.server.level.ServerPlayer player
+                && dev.otectus.mcacrime.detention.DeviceActions.unlawfulAllowed() && !lawfulOrderPossible(level, occupant)) {
+            // No lawful basis, and the server allows unlawful use (0.8.0 review H3): a warning first, and only a
+            // deliberate second use drops the blade with harm. The first use does not drop it at all.
+            BlockPos device = GuillotineBlock.devicePos(pos);
+            CrimeWorldData data = PilloryBlock.data(level);
+            DetentionRecord detention = data == null ? null
+                    : DetentionService.forSubject(data, occupant.getUUID()).orElse(null);
+            long generation = detention == null ? 0L : detention.occupantGeneration();
+            switch (dev.otectus.mcacrime.detention.DeviceActions.requestUnlawful(player, level.dimension().location(),
+                    device, occupant.getUUID(), generation, level.getGameTime())) {
+                case WARNED -> {
+                    dev.otectus.mcacrime.detention.DeviceFeedback.say(player, device, Component.translatable(
+                            "mcacrime.device.unlawful.warning", occupant.getDisplayName(),
+                            Component.translatable("block.mcacrime.guillotine")));
+                    return;
+                }
+                case CONFIRMED -> unlawful = true;
+                case DISABLED -> {
+                }
+            }
+        }
         bladeDown = true;
         completed = false;
         chopDelay = activationDelayTicks();
         releasedAt = level.getGameTime();
         armedOrder = null;
-        LivingEntity occupant = occupant(level, pos);
+        unlawfulIntent = unlawful;
         pendingTarget = occupant == null ? null : occupant.getUUID();
         pendingActor = actor == null ? null : actor.getUUID();
-        if (occupant != null && actor != null) {
+        if (occupant != null && actor != null && unlawful) {
+            if (actor instanceof net.minecraft.server.level.ServerPlayer player) {
+                dev.otectus.mcacrime.detention.DeviceFeedback.say(player, GuillotineBlock.devicePos(pos),
+                        Component.translatable("mcacrime.device.unlawful.committed", occupant.getDisplayName()));
+            }
+        } else if (occupant != null && actor != null) {
             armOrExplain(level, pos, occupant, actor);
         } else if (actor instanceof net.minecraft.server.level.ServerPlayer player) {
             dev.otectus.mcacrime.detention.DeviceFeedback.say(player, GuillotineBlock.devicePos(pos),
@@ -150,6 +182,12 @@ public class GuillotineBlockEntity extends BlockEntity {
      * {@link ExecutionAuthorization#arm}, it is reached only from a right-click, and it never runs
      * without a player behind it.
      */
+    /** Whether a lawful order could be armed for this occupant now: the device and the sentence both allow it. */
+    private boolean lawfulOrderPossible(Level level, LivingEntity occupant) {
+        return guillotineEnabled() && ExecutionAuthorization.featureEnabled()
+                && ExecutionAuthorization.condemned(level.getServer(), occupant.getUUID());
+    }
+
     private void armOrExplain(Level level, BlockPos pos, LivingEntity occupant, Player actor) {
         BlockPos device = GuillotineBlock.devicePos(pos);
         if (!guillotineEnabled() && actor instanceof net.minecraft.server.level.ServerPlayer player) {
@@ -230,6 +268,7 @@ public class GuillotineBlockEntity extends BlockEntity {
         pendingTarget = null;
         pendingActor = null;
         armedOrder = null;
+        unlawfulIntent = false;
         completed = false;
         apply(level, pos, state);
         CrimeSounds.guillotineUsed(level, pos, false);
@@ -285,12 +324,28 @@ public class GuillotineBlockEntity extends BlockEntity {
                 : asLiving(TetherService.find(level.getServer(), pendingTarget));
         UUID targetId = pendingTarget;
         UUID order = armedOrder;
+        boolean unlawful = unlawfulIntent;
         pendingTarget = null;
         armedOrder = null;
+        unlawfulIntent = false;
         BlockPos device = GuillotineBlock.devicePos(pos);
         var dimension = level.dimension().location();
         CrimeWorldData data = PilloryBlock.data(level);
         DetentionRecord occupancy = data == null ? null : DetentionService.at(data, dimension, device).orElse(null);
+        if (unlawful) {
+            // The confirmed unlawful use (0.8.0 review H3): ordinary harm to the same occupant, still in this
+            // device, while the server still allows it. Never an execution.
+            Entity unlawfulActor = pendingActor == null ? null : TetherService.find(level.getServer(), pendingActor);
+            if (target != null && target.isAlive() && occupancy != null && occupancy.subject().equals(targetId)
+                    && dev.otectus.mcacrime.detention.DeviceActions.unlawfulAllowed()
+                    && level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+                var outcome = dev.otectus.mcacrime.detention.DeviceActions.strike(serverLevel, target, unlawfulActor,
+                        false, null, "guillotine");
+                bloody = bloody || outcome != dev.otectus.mcacrime.detention.DeviceActions.Outcome.NO_EFFECT;
+            }
+            apply(level, pos, state);
+            return;
+        }
         ExecutionAuthorization.StrikeVerdict verdict = ExecutionAuthorization.strikeVerdict(
                 guillotineEnabled() && ExecutionAuthorization.featureEnabled(),
                 target != null && target.isAlive(),
@@ -311,25 +366,23 @@ public class GuillotineBlockEntity extends BlockEntity {
             return;
         }
         Entity actor = pendingActor == null ? null : TetherService.find(level.getServer(), pendingActor);
-        DamageSource source = TetherDamage.hang(level, actor);
-        if (source == null) {
+        if (!(level instanceof net.minecraft.server.level.ServerLevel serverLevel)) {
             return;
         }
-        float lethal = target.getMaxHealth() + target.getAbsorptionAmount() + 1.0F;
-        boolean hurt = target.hurt(source, lethal);
-        boolean dead = hurt && !target.isAlive();
-        if (!dead) {
-            // Cancelled by a totem, a revive mod, invulnerability or another mod's damage handler.
-            // Nothing resolves: no head, no bounty, no property recovery, and the order stands until
-            // it is cleared by one of the seven rules.
-            bloody = bloody || hurt;
+        // The lawful strike (0.8.0 review R08/H1): bound to its exact damage, the order consumed by the attempt,
+        // the sentence settled only on a confirmed death.
+        var outcome = dev.otectus.mcacrime.detention.DeviceActions.strike(serverLevel, target, actor, true, order,
+                "guillotine");
+        if (outcome != dev.otectus.mcacrime.detention.DeviceActions.Outcome.KILLED) {
+            // Cancelled by a totem, a revive mod, invulnerability or another mod's damage handler. Nothing
+            // resolves: no head, no bounty, no property recovery; the order is spent and a fresh use is needed.
+            bloody = bloody || outcome == dev.otectus.mcacrime.detention.DeviceActions.Outcome.SURVIVED;
+            tellActor(level, device, Component.translatable("mcacrime.device.execution.survived", target.getDisplayName()));
             apply(level, pos, state);
             return;
         }
         bloody = true;
-        ExecutionAuthorization.clear(targetId, ExecutionAuthorization.ClearReason.CARRIED_OUT);
         dropHead(level, target);
-        CustodyTransitionService.onExecuted(level.getServer(), target, actor);
         apply(level, pos, state);
     }
 

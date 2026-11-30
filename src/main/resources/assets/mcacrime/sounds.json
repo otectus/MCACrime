@@ -61,5 +61,50 @@
         "type": "event"
       }
     ]
+  },
+  "block.gallows.use": {
+    "subtitle": "subtitles.mcacrime.block.gallows.use",
+    "sounds": [
+      {
+        "name": "minecraft:entity.leash_knot.place",
+        "type": "event"
+      }
+    ]
+  },
+  "block.gallows.arm": {
+    "subtitle": "subtitles.mcacrime.block.gallows.arm",
+    "sounds": [
+      {
+        "name": "minecraft:block.bell.resonate",
+        "type": "event"
+      }
+    ]
+  },
+  "block.gallows.trap": {
+    "subtitle": "subtitles.mcacrime.block.gallows.trap",
+    "sounds": [
+      {
+        "name": "minecraft:block.wooden_trapdoor.open",
+        "type": "event"
+      }
+    ]
+  },
+  "block.cord_snare.set": {
+    "subtitle": "subtitles.mcacrime.block.cord_snare.set",
+    "sounds": [
+      {
+        "name": "minecraft:block.tripwire.attach",
+        "type": "event"
+      }
+    ]
+  },
+  "block.cord_snare.spring": {
+    "subtitle": "subtitles.mcacrime.block.cord_snare.spring",
+    "sounds": [
+      {
+        "name": "minecraft:block.tripwire.click_on",
+        "type": "event"
+      }
+    ]
   }
 }

@@ -124,9 +124,9 @@ public final class CrimeGameTests {
         data.addActionCounter(counter, 7L);
 
         CompoundTag tag = data.save(new CompoundTag(), server.registryAccess());
-        helper.assertTrue(CrimeDataMigrations.CURRENT_SCHEMA == CrimeDataMigrations.SCHEMA_STOLEN_CUSTODY,
+        helper.assertTrue(CrimeDataMigrations.CURRENT_SCHEMA == CrimeDataMigrations.SCHEMA_REVIEW_080,
                 "this build writes schema " + CrimeDataMigrations.CURRENT_SCHEMA + ", expected "
-                        + CrimeDataMigrations.SCHEMA_STOLEN_CUSTODY);
+                        + CrimeDataMigrations.SCHEMA_REVIEW_080);
         helper.assertTrue(CrimeDataMigrations.schemaOf(tag) == CrimeDataMigrations.CURRENT_SCHEMA,
                 "saved tag is schema " + CrimeDataMigrations.schemaOf(tag));
 

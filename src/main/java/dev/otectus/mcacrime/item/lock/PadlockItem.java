@@ -61,9 +61,10 @@ public class PadlockItem extends Item {
             player.displayClientMessage(Component.translatable("mcacrime.lock.already_locked"), true);
             return InteractionResult.FAIL;
         }
-        if (ForeignLockPolicy.configured() == ForeignLockPolicy.REFUSE
-                && LocksReforgedBridge.ownsLock(level, target)) {
-            player.displayClientMessage(Component.translatable("mcacrime.lock.foreign_owner"), true);
+        String foreign = LocksReforgedBridge.refusalForNewLock(level, target);
+        if (foreign != null) {
+            // OWNED, or (0.8.0 review R11) an installed lock mod that could not say: never two locks on one block.
+            player.displayClientMessage(Component.translatable(foreign), true);
             return InteractionResult.FAIL;
         }
         Optional<LockRecord> lock = LockService.create(data, target, player.getUUID());
