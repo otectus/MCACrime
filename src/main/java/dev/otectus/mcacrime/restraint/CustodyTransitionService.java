@@ -427,6 +427,30 @@ public final class CustodyTransitionService {
         return committed.ok() ? Application.BEGIN_UNLAWFUL_CUSTODY : Application.PHYSICAL_ONLY;
     }
 
+    /**
+     * Whether ending a device detention counts as an authorised equipment change rather than an escape.
+     *
+     * <p>{@link DetentionService.ReleaseReason#DEVICE_GONE} has no actor ({@code BlockBehaviour.onRemove}
+     * and stale-device reconciliation): under lawful custody it clears the device and any armed execution
+     * order while preserving custody and sentence (§3.19 — breaking a pillory returns a prisoner to
+     * custody rather than charging them with a jailbreak or erasing a capital sentence); under unlawful
+     * custody it is unauthorised so a kidnapping victim held solely by a destroyed device is freed.
+     */
+    public static boolean isAuthorisedDetentionEnd(@Nullable DetentionService.ReleaseReason reason,
+                                                   boolean lawfulCustody,
+                                                   boolean selfActor,
+                                                   boolean stewardOrOperator) {
+        if (reason == null) {
+            return false;
+        }
+        return switch (reason) {
+            case OCCUPANT_DIED, ADMINISTRATIVE -> true;
+            case BROKE_OUT -> false;
+            case DEVICE_GONE -> lawfulCustody;
+            case OPENED -> !selfActor && stewardOrOperator;
+        };
+    }
+
     public static Removal onDetentionEnded(@Nullable MinecraftServer server,
                                            @Nullable DetentionRecord record,
                                            DetentionService.ReleaseReason reason,
@@ -444,13 +468,13 @@ public final class CustodyTransitionService {
         if (!(subject instanceof LivingEntity living)) {
             return Removal.PHYSICAL_ONLY;
         }
-        boolean authorised = switch (reason) {
-            case OCCUPANT_DIED, ADMINISTRATIVE -> true;
-            case BROKE_OUT, DEVICE_GONE -> false;
-            case OPENED -> actor != null && !actor.getUUID().equals(record.subject())
-                    && ((actor instanceof ServerPlayer sp && RemovalService.operatorAuthorised(sp))
-                    || isLawfulCustodySteward(server, record.subject(), actor));
-        };
+        CustodyRecord custody = CrimeWorldData.get(server).getCustody(record.subject());
+        boolean lawfulCustody = custody != null && custody.isLawful();
+        boolean selfActor = actor != null && actor.getUUID().equals(record.subject());
+        boolean stewardOrOperator = actor != null && !selfActor
+                && ((actor instanceof ServerPlayer sp && RemovalService.operatorAuthorised(sp))
+                || isLawfulCustodySteward(server, record.subject(), actor));
+        boolean authorised = isAuthorisedDetentionEnd(reason, lawfulCustody, selfActor, stewardOrOperator);
         return settle(server, living, authorised, CustodyReleaseReason.ESCAPED);
     }
 
