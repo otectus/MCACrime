@@ -28,7 +28,12 @@ class ItemCurrencyInventoryTest {
     static void bootstrapGame() {
         try {
             net.minecraft.SharedConstants.tryDetectVersion();
-            net.minecraft.server.Bootstrap.bootStrap();
+            try {
+                net.minecraft.server.Bootstrap.bootStrap();
+            } catch (Throwable forgeNetworking) {
+                // Vanilla registries may be unavailable off the mod launcher.
+            }
+            new ItemStack(Items.EMERALD);
             gameAvailable = true;
         } catch (Throwable unavailable) {
             gameAvailable = false;

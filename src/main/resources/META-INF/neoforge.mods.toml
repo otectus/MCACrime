@@ -6,6 +6,7 @@ license="${mod_license}"
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
+logoFile="logo.png"
 authors="${mod_authors}"
 description='''${mod_description}'''
 
@@ -61,8 +62,8 @@ description='''${mod_description}'''
 # MCA: Crime is meaningless without MCA Reborn, so MCA is a mandatory dependency. We load AFTER MCA
 # so its entities, professions, and registries are present.
 #
-# The range is the 7.7 line (see mca_version_range in gradle.properties); the binding manifest is probed
-# against every build in mca_probe_versions, which spans that line.
+# The range spans 7.7 through 7.8+ (see mca_version_range in gradle.properties); the binding manifest is
+# probed against every build in mca_probe_versions, including 7.8.0-beta.1+1.21.1.
 [[dependencies.${mod_id}]]
     modId="mca"
     type="required"
@@ -129,6 +130,26 @@ description='''${mod_description}'''
 # The same mod under its loader id before its 0.1.1 rename (Ultima Kingdoms), kept for one release.
 [[dependencies.${mod_id}]]
     modId="ultima_kingdoms"
+    type="optional"
+    versionRange="[0,)"
+    ordering="BEFORE"
+    side="BOTH"
+# Locks Reforged -- OPTIONAL. AFTER so its registries/lockables are present before our pick hook & fence provider.
+[[dependencies.${mod_id}]]
+    modId="locks"
+    type="optional"
+    versionRange="[0,)"
+    ordering="AFTER"
+    side="BOTH"
+# Consumers of MCA: Crime declare mcacrime AFTER themselves (e.g. mcacorpses, mcaconversations); declare them BEFORE here to avoid sorting cycles.
+[[dependencies.${mod_id}]]
+    modId="mcacorpses"
+    type="optional"
+    versionRange="[0,)"
+    ordering="BEFORE"
+    side="BOTH"
+[[dependencies.${mod_id}]]
+    modId="mcaconversations"
     type="optional"
     versionRange="[0,)"
     ordering="BEFORE"

@@ -53,7 +53,7 @@ public final class EscapeActionHandler implements CrimeActionHandler {
         // CustodyService reports its own outcome — progress, nothing worn, locked or too soon — so the
         // caller must not send a second competing message on top of it.
         return CustodyService.attemptEscape(actor.asPlayer())
-                ? ActionResult.accepted("mcacrime.captive.escape.started")
+                ? ActionResult.accepted("mcacrime.action.feedback_sent")
                 : ActionResult.rejected("mcacrime.action.feedback_sent");
     }
 

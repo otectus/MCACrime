@@ -24,11 +24,22 @@ public final class ThreatContexts {
         var drawn = WeaponDetector.drawnWeapon(actor).orElse(null);
         if (drawn == null || !actor.hasLineOfSight(target)) return false;
         if (actor.getLookAngle().dot(target.getEyePosition().subtract(actor.getEyePosition()).normalize()) < 0.75) return false;
-        if (drawn.stack().getItem() instanceof BowItem) return actor.isUsingItem() && actor.getUseItem() == drawn.stack();
-        if (drawn.stack().getItem() instanceof CrossbowItem) return CrossbowItem.isCharged(drawn.stack());
+        if (drawn.stack().getItem() instanceof BowItem) {
+            return (actor.isUsingItem() && actor.getUseItem() == drawn.stack())
+                    || hasActiveCoerciveSession(actor, target);
+        }
+        if (drawn.stack().getItem() instanceof CrossbowItem) {
+            return CrossbowItem.isCharged(drawn.stack()) || hasActiveCoerciveSession(actor, target);
+        }
         // Modded guns use their existing weapon classification; explicit targeting supplies intent
         // when the optional weapon mod does not expose an aim state.
         return true;
+    }
+
+    private static boolean hasActiveCoerciveSession(LivingEntity actor, LivingEntity target) {
+        return ActionSessionManager.activeCoerciveAgainst(target.getUUID())
+                .filter(session -> session.actorId().equals(actor.getUUID()))
+                .isPresent();
     }
     public static ThreatContext build(LivingEntity villager, ServerPlayer actor, boolean coercive) {
         var weapon = WeaponDetector.drawnWeapon(actor).map(w -> w.match().weaponClass()).orElse(WeaponClass.NONE);

@@ -28,6 +28,7 @@ import net.minecraft.world.entity.LivingEntity;
 import java.util.List;
 import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Opening the back room (spec §"Fence behavior and inventory").
@@ -44,7 +45,20 @@ import java.util.UUID;
  */
 public final class FenceTradeService {
 
+    /** One active customer per fence villager so concurrent menus cannot oversell limited stock. */
+    private static final ConcurrentHashMap<UUID, UUID> ACTIVE_TRADERS = new ConcurrentHashMap<>();
+
     private FenceTradeService() {
+    }
+
+    public static void clearRuntime() {
+        ACTIVE_TRADERS.clear();
+    }
+
+    static void releaseTrader(UUID fenceId, UUID playerId) {
+        if (fenceId != null && playerId != null) {
+            ACTIVE_TRADERS.remove(fenceId, playerId);
+        }
     }
 
     /**
@@ -103,10 +117,24 @@ public final class FenceTradeService {
         List<FenceOffer> planned = FenceOfferBuilder.build(seed, policy.offerCount(),
                 FenceGoodsRegistry.active().tradeable(), inputs, policy, economy);
         UUID fenceId = fence.getUUID();
+        synchronized (ACTIVE_TRADERS) {
+            UUID active = ACTIVE_TRADERS.get(fenceId);
+            if (active != null && !active.equals(player.getUUID())) {
+                ServerPlayer other = server.getPlayerList().getPlayer(active);
+                if (other != null && other.containerMenu instanceof FenceMerchantMenu fm
+                        && fm.merchant().fenceId().equals(fenceId)) {
+                    player.sendSystemMessage(Component.translatable("mcacrime.fence.busy"));
+                    return false;
+                }
+                ACTIVE_TRADERS.remove(fenceId, active);
+            }
+            ACTIVE_TRADERS.put(fenceId, player.getUUID());
+        }
         FenceMerchant merchant = new FenceMerchant(fence, planned, currency, stock,
                 policy.offerMaxUses(), data::putFenceStock,
                 viewer -> stillFencing(server, data, fenceId));
         if (!merchant.hasOffers()) {
+            releaseTrader(fenceId, player.getUUID());
             player.sendSystemMessage(Component.translatable("mcacrime.fence.no_stock"));
             CrimeDebug.crime("fence {} had no offers to make ({} planned)", fence.getUUID(), planned.size());
             return false;
@@ -121,6 +149,7 @@ public final class FenceTradeService {
                 (id, inventory, viewer) -> new FenceMerchantMenu(id, inventory, merchant), title));
         if (containerId.isEmpty()) {
             merchant.setTradingPlayer(null);
+            releaseTrader(fenceId, player.getUUID());
             return false;
         }
         player.sendMerchantOffers(containerId.getAsInt(), merchant.getOffers(), 0, 0, false, false);

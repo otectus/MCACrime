@@ -172,9 +172,12 @@ public final class NpcArrestService {
                     ActiveIncidentRegistry.Phase.COMMITTED));
         }
         NpcMugSession session = NpcMuggingService.sessionForThief(incident.offenderId()).orElse(null);
+        if (session == null) {
+            return dev.otectus.mcacrime.npccrime.NpcCrimeDirector.observeIntervention(level, guard, incident);
+        }
         if (!NpcArrestEvidence.isCurrentThreat(incident,
                 ActiveIncidentRegistry.get(incident.offenderId()).orElse(null),
-                session == null ? null : session.transactionId())) return Optional.empty();
+                session.transactionId())) return Optional.empty();
         if (!(level.getEntity(incident.offenderId()) instanceof LivingEntity thief)) return Optional.empty();
         ServerPlayer victim = level.getServer().getPlayerList().getPlayer(session.victimId());
         double radius = McaCrimeConfig.COMMON.guardThiefResponseRadius.get();

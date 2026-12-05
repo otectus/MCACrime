@@ -315,7 +315,10 @@ public final class JailCommissioning {
                     if (!level.isLoaded(column)) {
                         continue;
                     }
-                    int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, column.getX(), column.getZ());
+                    Integer y = findGroundY(level, column.getX(), column.getZ(), center.getY());
+                    if (y == null) {
+                        continue;
+                    }
                     BlockPos origin = new BlockPos(column.getX(), y, column.getZ());
                     Direction facing = facingToward(origin, center);
                     Refusal refusal = check(level, origin, facing, buildings);
@@ -329,6 +332,33 @@ public final class JailCommissioning {
             }
         }
         return new Site(null, Direction.NORTH, worst);
+    }
+
+    @Nullable
+    private static Integer findGroundY(ServerLevel level, int x, int z, int referenceY) {
+        for (int groundY = referenceY + 6; groundY >= referenceY - 8; groundY--) {
+            BlockPos ground = new BlockPos(x, groundY, z);
+            BlockPos above = ground.above();
+            if (level.isOutsideBuildHeight(ground) || level.isOutsideBuildHeight(above)) {
+                continue;
+            }
+            if (level.dimensionType().hasCeiling() && above.getY() >= level.dimensionType().logicalHeight() - 1) {
+                continue;
+            }
+            BlockState groundState = level.getBlockState(ground);
+            BlockState aboveState = level.getBlockState(above);
+            if (groundState.isSolidRender(level, ground) && plainTerrain(groundState)
+                    && (aboveState.isAir() || aboveState.canBeReplaced())) {
+                return above.getY();
+            }
+        }
+        if (!level.dimensionType().hasCeiling()) {
+            int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            if (Math.abs(y - referenceY) <= 16) {
+                return y;
+            }
+        }
+        return null;
     }
 
     static final int MAX_PROBES = 256;
@@ -354,6 +384,9 @@ public final class JailCommissioning {
             max = max == null ? pos : new BlockPos(Math.max(max.getX(), pos.getX()), Math.max(max.getY(), pos.getY()),
                     Math.max(max.getZ(), pos.getZ()));
             if (!level.isLoaded(pos) || level.isOutsideBuildHeight(pos) || !level.getWorldBorder().isWithinBounds(pos)) {
+                return Refusal.NO_SITE;
+            }
+            if (level.dimensionType().hasCeiling() && pos.getY() >= level.dimensionType().logicalHeight() - 1) {
                 return Refusal.NO_SITE;
             }
             BlockState state = level.getBlockState(pos);
@@ -432,9 +465,30 @@ public final class JailCommissioning {
     }
 
     static boolean plainTerrain(BlockState state) {
-        return state.is(BlockTags.DIRT) || state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(BlockTags.SAND)
-                || state.is(BlockTags.TERRACOTTA) || state.is(Blocks.GRAVEL) || state.is(Blocks.SNOW_BLOCK)
-                || state.is(Blocks.DIRT_PATH);
+        return state.is(BlockTags.DIRT)
+                || state.is(BlockTags.BASE_STONE_OVERWORLD)
+                || state.is(BlockTags.BASE_STONE_NETHER)
+                || state.is(BlockTags.SAND)
+                || state.is(BlockTags.TERRACOTTA)
+                || state.is(BlockTags.NYLIUM)
+                || state.is(BlockTags.SOUL_SPEED_BLOCKS)
+                || state.is(Blocks.END_STONE)
+                || state.is(Blocks.PACKED_MUD)
+                || state.is(Blocks.MUD)
+                || state.is(Blocks.CLAY)
+                || state.is(Blocks.MYCELIUM)
+                || state.is(Blocks.PODZOL)
+                || state.is(Blocks.MOSS_BLOCK)
+                || state.is(Blocks.CALCITE)
+                || state.is(Blocks.DRIPSTONE_BLOCK)
+                || state.is(Blocks.GRAVEL)
+                || state.is(Blocks.SNOW_BLOCK)
+                || state.is(Blocks.DIRT_PATH)
+                || state.is(net.neoforged.neoforge.common.Tags.Blocks.STONES)
+                || state.is(net.neoforged.neoforge.common.Tags.Blocks.COBBLESTONES)
+                || state.is(net.neoforged.neoforge.common.Tags.Blocks.END_STONES)
+                || state.is(net.neoforged.neoforge.common.Tags.Blocks.NETHERRACKS)
+                || state.is(net.neoforged.neoforge.common.Tags.Blocks.SANDSTONE_BLOCKS);
     }
 
     // --- the build ----------------------------------------------------------------------------------------------

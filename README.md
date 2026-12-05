@@ -7,10 +7,10 @@ that gives a village law. Hurt someone where a guard can see it and you are purs
 jailed. Do it where nobody is looking and the world still records what happened — the law simply
 never hears about it.
 
-- **Minecraft** 1.21.1 · **NeoForge** · **Java** 21
-- **Requires** MCA Reborn, the version pinned in `gradle.properties`
+- **Minecraft** 1.21.1 · **NeoForge** 21.1.248+ · **Java** 21 (`0.9.0`)
+- **Requires** MCA Reborn `[7.7,8)` — tested across `7.7.0` through `7.8.0-beta.1+1.21.1`
 - **Requires** GeckoLib (compatible version declared in `gradle.properties`) for the shaped mask models
-- **Optional integrations** MCA: Reputation, MCA: Quests, Townstead, Locks Reforged, and MCA Capitals, using their NeoForge 1.21.1 builds
+- **Optional companion** MCA: Reputation 0.2.0+ · Townstead 0.7.6–0.8.1 · MCA: Quests · MCA: Conversations · MCA: Kingdoms · MCA Capitals · Locks Reforged 1.7.5–1.8.3 · Numismatic Overhaul 2.0.2+ · Iron's Spells 'n Spellbooks · Curios · Cosmetic Armor Reworked · Sophisticated Storage · PlayerRevive · Epic Fight
 - **Not required** the Cuffed mod, whose feature set 0.7.5 absorbs natively, and Locks Reforged
 - **Licence** GPL-3.0-only
 
@@ -22,7 +22,7 @@ The latest development pass confirms death before awarding kill bounties or reco
 property. Recovered goods go to their owner's escrow, with delivery attempted immediately for
 online owners and on login for everyone else. A living thief's stolen property also appears in the
 search screen (0.7.7): its owner takes it back, and a lawful search seals it for the owner. See the
-[death and recovery phase notes](docs/MCA_CRIME_PHASE2_DEATH_RECOVERY.md) for validation and limits.
+[upgrading and recovery guide](docs/MIGRATION.md) for validation and limits.
 
 After a robbery or witnessed attempt, approach a guard peacefully and choose **Report a crime**.
 The server supplies your recent accounts; unknown identities remain unknown. `/crime report` opens
@@ -171,7 +171,7 @@ dropped on a timer.
 
 In 0.6.0, bounty payments retain unpaid inventory overflow and uncertain currency outcomes. Use
 `/crime collectbounty` to collect queued rewards. Operators can inspect/export/reconcile retained
-receipts with `/crime recovery`; see [recovery operations](docs/RECOVERY_OPERATIONS.md).
+receipts with `/crime recovery`; see [upgrading and recovery](docs/MIGRATION.md).
 
 Drop the jar in `mods/` alongside MCA Reborn. That is the whole installation; the mod works
 standalone.
@@ -218,20 +218,20 @@ surface behind it is missing is reported as *degraded* by `/crime validate` and
 **property law**, where marked settlement containers and buildings have an owner and taking from one
 can be a crime, and **civic work**, where an eligible case can be settled by doing something useful
 for the settlement instead of paying its fine. See
-[the support matrix](docs/0.7.4/TOWNSTEAD.md) for what is available, degraded and unavailable.
+[the compatibility matrix](docs/COMPATIBILITY.md#townstead-integration-matrix-townstead) for what is available, degraded and unavailable.
 
 **MCA Capitals is optional and reached only by reflection** under `compat/capitals`, the same way.
 Royal decrees are switched by `[capitals]` and `[capitals.decrees]`; without Capitals nothing is asked
 and a decree command is refused because nobody can be shown to rule. The ruler opens the Crime menu on
 a guard or a court officer of their capital and chooses **Royal decree**, or uses `/crime decree`.
 Neither needs an operator level, because the throne is read from Capitals on the server for every
-action. See [docs/0.7.8/CAPITALS.md](docs/0.7.8/CAPITALS.md).
+action. See [Compatibility & Integrations](docs/COMPATIBILITY.md).
 
 **Blueprint prisons.** MCA's prison tags include Crime's reinforced bars, the gapped bars and the cell
 door, so they count toward MCA's prison exactly like iron bars and an iron door, with or without any
-companion: eight bars, a door and a vanilla bed (a bunk is not a bed). On MCA 7.7.36 a room counts the
+companion: eight bars, a door and a vanilla bed (a bunk is not a bed). On MCA 7.7.36+ a room counts the
 blocks standing inside it, not its walls, so the bars and that door go inside the room, for iron and for
-Crime's blocks alike. See [docs/0.7.8/BLUEPRINT_PRISON.md](docs/0.7.8/BLUEPRINT_PRISON.md).
+Crime's blocks alike. See [Restraints, Jail & Custody](docs/CUSTODY_JAIL_AND_DEVICES.md#permanent-jails--blueprint-prisons).
 
 ## Seeing where you stand
 
@@ -466,7 +466,7 @@ bridges that ship alongside it are detected by id: "MC-Epicly-A" (`mcea`) and "E
 (`efmca`) both make MCA villagers immune to all player damage, and "MCA Skin x Epic Fight
 Compatibility" (`mcaefcompat`) is client rendering only and is reported rather than acted on.
 MCA: Crime forwards the swallowed interaction and can only report the damage block. See
-[docs/COMPATIBILITY_EPIC_FIGHT.md](docs/COMPATIBILITY_EPIC_FIGHT.md).
+[Compatibility & Integrations](docs/COMPATIBILITY.md#epic-fight-efmca-mcea--mcaefcompat).
 
 Dramatic Doors adds a `waterlogged` property to every door. From 0.7.7 the cell door and reinforced
 bars carry it like any vanilla door; earlier versions of MCA: Crime fail during block registration with
@@ -501,30 +501,42 @@ See **[API.md](API.md)**.
 
 ## Upgrading an existing world
 
-Older saves are migrated on load, up to schema 18 (from 0.7.9, which was never published on its own and
-first ships in 0.8.0; 0.8.0 adds no step of its own), without a server or a config being consulted. 0.8.0
-bumps the network protocol to 21, so client and server must be updated together; 0.7.5 also retired
-twenty-one config keys whose replacements are named one for one in [CONFIG.md](CONFIG.md). The migration
-is **not reversible** — take a copy of your world first. The policy, what changes about village identity,
-and what an old jar does with a new save are in **[MIGRATION.md](docs/MIGRATION.md)**.
+Older saves are migrated on load, up to schema 19 (0.8.2–0.9.0 add only additive NBT fields), without a
+server or a config being consulted. `0.9.0` uses **network protocol 24**, so client and server must be
+updated together; `0.7.5` also retired twenty-one config keys whose replacements are named one for one
+in [CONFIG.md](CONFIG.md). The migration is **not reversible** — take a copy of your world first. The
+policy, what changes about village identity, and what an old jar does with a new save are in
+**[docs/MIGRATION.md](docs/MIGRATION.md)**.
 
 ## Documentation
 
+Start with the **[Documentation Hub](docs/README.md)** or jump straight into **[Getting Started](docs/GETTING_STARTED.md)**.
+
+### Player & Admin Guides (`docs/`)
+
+| Guide | What is in it |
+|---|---|
+| [docs/README.md](docs/README.md) | Documentation hub organized for players, server owners, and pack makers |
+| [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) | Supported MC 1.20.1 Forge & 1.21.1 NeoForge (`0.9.0`) versions, controls, Field Guide, and first 10 minutes |
+| [docs/LAW_AND_ENFORCEMENT.md](docs/LAW_AND_ENFORCEMENT.md) | Karma bands, Heat, all 16 crimes, witnesses, victim memory, apologies, combat rules, news & bounties |
+| [docs/CUSTODY_JAIL_AND_DEVICES.md](docs/CUSTODY_JAIL_AND_DEVICES.md) | Restraints, keys, chains, pillories, gallows, guillotines, kidnapping, ransoms, permanent jails & recipes |
+| [docs/LOCKS_AND_MASKS.md](docs/LOCKS_AND_MASKS.md) | Padlocks, safes, key molds, lockpicks, Mask Station, 16 dyeable masks, sand bottles, thieves, fences & guard duty |
+| [docs/COMMANDS.md](docs/COMMANDS.md) | Complete `/crime` command & subcommand reference with target rules and permission tiers |
+| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Config files, live reload behavior, restraint presets, 17 world game rules & all 551 config keys |
+| [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) | Companion integrations (MCA: Reputation, Townstead, Quests, Capitals, Kingdoms, Locks Reforged, Exposure, Epic Fight, Cuffed) |
+| [docs/PACK_AUTHORS.md](docs/PACK_AUTHORS.md) | Datapack & resource pack JSON schemas with inline examples, tags, Java API overview & 1.21.1 port notes |
+| [docs/MIGRATION.md](docs/MIGRATION.md) | Schema 19 upgrades, safe mod removal checklist, `/crime repair` & `/crime recovery` workflows |
+| [docs/FAQ.md](docs/FAQ.md) | Frequently asked troubleshooting questions and bug-report diagnostic checklist |
+
+### Repository Technical Reference
+
 | File | What is in it |
 |---|---|
-| [CONFIG.md](CONFIG.md) | every config option, default, range, and disabled behaviour |
-| [DATAPACK.md](DATAPACK.md) | crime and incident schemas with examples |
-| [API.md](API.md) | the public Java API, events, and failure contracts |
-| [MIGRATION.md](docs/MIGRATION.md) | schema migration, removal, and rollback |
-| [CHANGELOG.md](CHANGELOG.md) | release notes |
-| [NeoForge parity](docs/NEOFORGE_PARITY_2026-09-08.md) | 0.6.0 feature parity, platform adaptations, and validation |
-| [0.7.5 parity](docs/0.7.5/PARITY.md) | 0.7.5 platform adaptations, deliberate divergences and omitted baseline classes |
-| [0.8.0 validation](docs/0.8.0/VALIDATION.md) | how 0.8.0 was verified on this port: the builds, unit tests, GameTests, upgrade and client runs, and what stayed blocked |
-| [0.7.2 stage notes](docs/0.7.2/) | the Thief occupation, Mask Station, mask catalogue and Sand Bottle as shipped on this port |
-| [CURSEFORGE.md](CURSEFORGE.md) | the store listing copy |
-| [mca-crime-spec-document.md](docs/mca-crime-spec-document.md) | the original design specification |
-| [MCA_CRIME_SUITE_INTEGRATION_IMPLEMENTATION_PLAN.md](docs/MCA_CRIME_SUITE_INTEGRATION_IMPLEMENTATION_PLAN.md) | the suite integration design |
-| [PHASE_2](docs/PHASE_2_VERIFICATION.md) · [PHASE_3](docs/PHASE_3_VERIFICATION.md) · [PHASE_4](docs/PHASE_4_VERIFICATION.md) · [PHASE_5](docs/PHASE_5_VERIFICATION.md) | the in-world checklists that must pass before a release is tagged |
+| [CONFIG.md](CONFIG.md) | Automated key-coverage configuration reference |
+| [DATAPACK.md](DATAPACK.md) | Repository datapack schemas and notes |
+| [API.md](API.md) | Public Java API (`dev.otectus.mcacrime.api`), events, and failure contracts |
+| [CHANGELOG.md](CHANGELOG.md) | Release notes |
+| [CURSEFORGE.md](CURSEFORGE.md) | Store listing summary |
 
 ## Building
 
@@ -560,8 +572,9 @@ the mod needs has been renamed or removed. Because no class names an MCA type, t
 longer catch that; this is what replaces it. Add a version to `mca_probe_versions` whenever MCA moves again.
 
 MCA Reborn loads in the NeoForge development runtime. Unit tests boot its mod loader, and
-`runGameTestServer` exercises real world and attachment behavior. Client presentation still needs
-in-game verification; see [the NeoForge parity report](docs/NEOFORGE_PARITY_2026-09-08.md).
+`runGameTestServer` exercises real world and attachment behavior (`mcacrime-0.9.0.jar`). Use
+`townsteadProbeTest -Ptownstead076Jar=<path> -Ptownstead081Jar=<path> -PrequireTownsteadProbe=true`
+to replay the reflective & bytecode mixin compatibility probes against shipped Townstead builds.
 
 ## Licence
 

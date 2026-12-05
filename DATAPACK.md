@@ -260,8 +260,13 @@ and publishes items through the common `c:` namespace.
 
 | Tag | Purpose |
 |---|---|
-| `mcacrime:weapons` | Items that trigger the Crime menu when held and right-clicked on a villager. Defaults to `#minecraft:swords` and `#minecraft:axes` plus the common `c:tools/melee_weapon`, `c:tools/ranged_weapon`, `c:tools/bow`, `c:tools/crossbow` and `c:tools/spear` tags. A datapack can add to it. |
+| `mcacrime:weapons` | Weapon classification tag; includes `#minecraft:swords`, `#minecraft:axes`, common `#c:tools/*`, `#farmersdelight:tools/knives`, and `#irons_spellbooks:staff`. |
 | `mcacrime:weapons_blacklist` | Items that are never weapons, overriding any whitelist or automatic detection. |
+| `mcacrime:cutting_tools` | Right-click restraint cutters (`#minecraft:swords`, `#minecraft:axes`, shears, knives). |
+| `mcacrime:illicit_goods` | Contraband items checked by guards (`mcacrime:duck_tape`, cuffs, pearls, etc.). |
+| `mcacrime:sand_bottle_inputs` | Recipe inputs for Sand Bottles (`#minecraft:sand`, optional `#c:sands`). |
+| `c:books` / `guidetome:guide_books` / `minecraft:bookshelf_books` | Advertises `mcacrime:field_guide` to books, bookshelves, and Guide Tome (1.21.1 singular `tags/item/`). |
+| `runicskills:auto_gate/excluded` | Excludes mod masks, restraints, keys, and tools from RunicSkills skill gating. |
 | `c:ropes` | Common rope tag consumed by the restraint-rope recipe and rope detection; `data/c/tags/item/ropes.json` adds `mcacrime:restraint_rope` to it. |
 
 ---
@@ -629,7 +634,7 @@ added to `#minecraft:beds`: a cell needs one vanilla bed to be a prison.
 **A pack that writes either tag with `"replace": true` replaces Crime's entries along with MCA's.**
 That is the pack author's call; list the `mcacrime:` ids above in your own file if you still want
 Crime's cells counted. A pack may also widen the tags further, with another mod's bars or doors, in the
-usual way. See [docs/0.7.8/BLUEPRINT_PRISON.md](docs/0.7.8/BLUEPRINT_PRISON.md).
+usual way. See [docs/CUSTODY_JAIL_AND_DEVICES.md](docs/CUSTODY_JAIL_AND_DEVICES.md#permanent-jails--blueprint-prisons).
 
 ---
 

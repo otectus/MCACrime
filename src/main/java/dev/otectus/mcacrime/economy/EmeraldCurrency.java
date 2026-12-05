@@ -59,7 +59,9 @@ public final class EmeraldCurrency implements Currency {
 
     @Override
     public Component format(long amount) {
-        return Component.translatable("mcacrime.currency.emerald", amount);
+        return amount == 1L
+                ? Component.translatable("mcacrime.currency.emerald.one")
+                : Component.translatable("mcacrime.currency.emerald", amount);
     }
 
     @Override

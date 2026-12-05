@@ -16,6 +16,7 @@ import dev.otectus.mcacrime.mug.npc.NpcMuggingService;
 import dev.otectus.mcacrime.state.world.CriminalVillagerRecord;
 import dev.otectus.mcacrime.state.world.CrimeWorldData;
 import dev.otectus.mcacrime.util.CrimeDebug;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -96,9 +97,14 @@ public final class ThiefBehaviorService {
             untrack(thief.getUUID());
             return;
         }
+        CrimeWorldData world = CrimeWorldData.get(server);
+        var rec = world.criminalVillager(thief.getUUID());
+        if (rec != null && rec.status().mayMug()) {
+            dev.otectus.mcacrime.job.ThiefWorkRegistry.markEmployed(thief.getUUID());
+        }
         ThiefBehaviorController controller = ACTIVE.computeIfAbsent(thief.getUUID(), id ->
                 new ThiefBehaviorController(id, level.dimension().location(), level.getGameTime()));
-        reconcileCustody(controller, CrimeWorldData.get(server).isCaptive(thief.getUUID()),
+        reconcileCustody(controller, world.isCaptive(thief.getUUID()),
                 level.getGameTime(), ThiefPolicy.resolve(server).mugCooldownTicks());
     }
 
@@ -440,7 +446,7 @@ public final class ThiefBehaviorService {
                 controller.setTransactionId(session.get().transactionId());
             }
             case FLEEING -> {
-                controller.setFleeTarget(fleePoint(controller, thief, victim));
+                controller.setFleeTarget(fleePoint(level, controller, thief, victim));
                 Vec3 target = controller.fleeTarget();
                 if (target != null) {
                     McaCompat.moveVillagerTo(thief, target.x, target.y, target.z, FLEE_SPEED);
@@ -502,8 +508,8 @@ public final class ThiefBehaviorService {
     }
 
     private static boolean tickFleeing(ThiefBehaviorController controller, LivingEntity thief, long now) {
-        if (controller.fleeTarget() == null) {
-            controller.setFleeTarget(fleePoint(controller, thief, null));
+        if (controller.fleeTarget() == null && thief.level() instanceof ServerLevel serverLevel) {
+            controller.setFleeTarget(fleePoint(serverLevel, controller, thief, null));
         }
         Vec3 target = controller.fleeTarget();
         if (target != null) {
@@ -616,7 +622,7 @@ public final class ThiefBehaviorService {
      * this is one direction and one destination, re-picked only when the last one is reached.
      */
     @Nullable
-    private static Vec3 fleePoint(ThiefBehaviorController controller, LivingEntity thief,
+    private static Vec3 fleePoint(ServerLevel level, ThiefBehaviorController controller, LivingEntity thief,
                                   @Nullable ServerPlayer victim) {
         Vec3 from = controller.lastGuardPosition() != null ? controller.lastGuardPosition()
                 : victim != null ? victim.position() : null;
@@ -626,8 +632,24 @@ public final class ThiefBehaviorService {
             // Nowhere in particular to run from: keep the direction the thief is already facing.
             away = Vec3.directionFromRotation(0.0F, thief.getYRot());
         }
-        Vec3 direction = new Vec3(away.x, 0.0D, away.z).normalize();
-        return origin.add(direction.scale(FLEE_DISTANCE));
+        Vec3 base = new Vec3(away.x, 0.0D, away.z).normalize();
+        int preferredY = (int) Math.round(origin.y);
+        for (double deg : new double[]{0.0D, 45.0D, -45.0D, 90.0D, -90.0D}) {
+            double rad = Math.toRadians(deg);
+            double rx = base.x * Math.cos(rad) - base.z * Math.sin(rad);
+            double rz = base.x * Math.sin(rad) + base.z * Math.cos(rad);
+            Vec3 candidate = origin.add(rx * FLEE_DISTANCE, 0.0D, rz * FLEE_DISTANCE);
+            BlockPos targetBlock = BlockPos.containing(candidate);
+            if (!level.isLoaded(targetBlock)) {
+                return candidate;
+            }
+            BlockPos safe = dev.otectus.mcacrime.guard.PatrolPointFinder.findWalkableNear(
+                    level, targetBlock.getX(), targetBlock.getZ(), preferredY, 3);
+            if (safe != null) {
+                return Vec3.atBottomCenterOf(safe);
+            }
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------ helpers

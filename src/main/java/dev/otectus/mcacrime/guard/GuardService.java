@@ -3,6 +3,7 @@ package dev.otectus.mcacrime.guard;
 import dev.otectus.mcacrime.McaCrime;
 import dev.otectus.mcacrime.McaCrimeConfig;
 import dev.otectus.mcacrime.api.model.CrimeCommunityKey;
+import dev.otectus.mcacrime.audio.CrimeSounds;
 import dev.otectus.mcacrime.captivity.CustodyOwner;
 import dev.otectus.mcacrime.captivity.CustodyOwnerType;
 import dev.otectus.mcacrime.captivity.CustodyRecord;
@@ -24,11 +25,14 @@ import dev.otectus.mcacrime.jail.JailService;
 import dev.otectus.mcacrime.ledger.CrimeRecord;
 import dev.otectus.mcacrime.memory.CrimeObservation;
 import dev.otectus.mcacrime.memory.ReportService;
+import dev.otectus.mcacrime.network.CrimeNetwork;
+import dev.otectus.mcacrime.network.GuardStatusS2CPacket;
 import dev.otectus.mcacrime.state.world.CrimeWorldData;
 import dev.otectus.mcacrime.state.world.ServerMutationGate;
 import dev.otectus.mcacrime.tether.TetherService;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
@@ -38,6 +42,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
@@ -76,8 +81,9 @@ public final class GuardService {
     /** How close a guard must stand to recruit, or to take a handover. */
     static final double RECRUIT_RADIUS = 16.0D;
     static final double HANDOVER_RADIUS = 6.0D;
-    /** How close a patrol waypoint counts as visited. */
-    static final double WAYPOINT_RADIUS = 4.0D;
+    /** How close a patrol waypoint counts as visited (XZ and vertical tolerance). */
+    static final double WAYPOINT_RADIUS = 4.5D;
+    static final double WAYPOINT_VERTICAL_RADIUS = 4.0D;
     /** How long a resignation bars re-enrolment, and a revocation. */
     static final long RESIGN_COOLDOWN_TICKS = 24_000L;
     static final long REVOKED_BAR_TICKS = 24_000L * 7L;
@@ -85,6 +91,7 @@ public final class GuardService {
     static final long REPEAT_HANDOVER_TICKS = 24_000L * 3L;
 
     private static int tickCounter;
+    private static int villageCheckCounter;
 
     private GuardService() {
     }
@@ -148,7 +155,8 @@ public final class GuardService {
                     }
                 }
                 case RESIGNED -> {
-                    if (now - existing.endedAt() < RESIGN_COOLDOWN_TICKS) {
+                    if (!"mcacrime.guard.reason.village_gone".equals(existing.reason())
+                            && now - existing.endedAt() < RESIGN_COOLDOWN_TICKS) {
                         return Result.no("mcacrime.guard.join.cooldown");
                     }
                 }
@@ -175,6 +183,7 @@ public final class GuardService {
             return Result.no("mcacrime.guard.read_only");
         }
         issueBadge(player, name);
+        syncTo(player);
         return Result.ok("mcacrime.guard.join.done", name);
     }
 
@@ -245,6 +254,7 @@ public final class GuardService {
             abandonTask(player.getServer(), player.getUUID(), false);
         }
         store.put(commission.duty(next));
+        syncTo(player);
         return Result.ok(next ? "mcacrime.guard.duty.on" : "mcacrime.guard.duty.off", commission.villageName());
     }
 
@@ -265,6 +275,7 @@ public final class GuardService {
         if (officer != null) {
             officer.sendSystemMessage(Component.translatable("mcacrime.guard.ended",
                     Component.translatable(reasonKey)).withStyle(ChatFormatting.GOLD));
+            syncTo(officer);
         }
     }
 
@@ -283,9 +294,32 @@ public final class GuardService {
         String name = level == null ? "#" + villageId : McaHandles.villageName(level, villageId).orElse("#" + villageId);
         GuardCommission existing = store.commission(target.getUUID());
         store.put(new GuardCommission(target.getUUID(), dimension, villageId, GuardCommission.Status.ACTIVE,
-                existing == null ? 0 : existing.revision() + 1, server.overworld().getGameTime(), 0L, false, "", name));
+                existing == null ? 0 : existing.revision() + 1, server.overworld().getGameTime(), 0L, false, "", name,
+                existing == null ? 0 : existing.completedTasks()));
         issueBadge(target, name);
+        syncTo(target);
         return Result.ok("mcacrime.guard.join.done", name);
+    }
+
+    /** Operator reinstatement: restores a SUSPENDED commission back to ACTIVE. */
+    public static Result reinstate(ServerPlayer target) {
+        MinecraftServer server = target.getServer();
+        GuardStore store = store(server);
+        if (store == null || !ServerMutationGate.allows(server)) {
+            return Result.no("mcacrime.guard.read_only");
+        }
+        GuardCommission commission = store.commission(target.getUUID());
+        if (commission == null) {
+            return Result.no("mcacrime.guard.not_officer");
+        }
+        if (commission.status() != GuardCommission.Status.SUSPENDED) {
+            return Result.no("mcacrime.guard.reinstate.not_suspended", commission.villageName());
+        }
+        store.put(commission.reinstate());
+        syncTo(target);
+        target.sendSystemMessage(Component.translatable("mcacrime.guard.reinstate.notify", commission.villageName())
+                .withStyle(ChatFormatting.GREEN));
+        return Result.ok("mcacrime.guard.reinstate.done", target.getDisplayName(), commission.villageName());
     }
 
     // --- the board ------------------------------------------------------------------------------------------------
@@ -412,10 +446,11 @@ public final class GuardService {
         }
         // A patrol, when the board has none.
         if (live + posted.size() < ceiling && !hasKind(existing, posted, GuardTask.Kind.PATROL)) {
-            List<BlockPos> route = patrolRoute(level, commission);
-            if (route.size() >= 2) {
+            PatrolPointFinder.Route route = patrolRoute(level, commission, now / 6000L);
+            if (route.points().size() >= 2) {
                 posted.add(new GuardTask(UUID.randomUUID(), commission.dimension(), commission.villageId(),
-                        GuardTask.Kind.PATROL, null, null, route, 0, null, GuardTask.State.OPEN, now, expires, 0));
+                        GuardTask.Kind.PATROL, null, null, route.points(), route.labels(), 0, null,
+                        GuardTask.State.OPEN, now, expires, 0));
             }
         }
         posted.forEach(store::put);
@@ -443,37 +478,13 @@ public final class GuardService {
         return false;
     }
 
-    /** A route through the village: its centre and a few of its buildings, in a loop. */
+    /** A street-level walkable route through the village (0.8.1). */
     static List<BlockPos> patrolRoute(ServerLevel level, GuardCommission commission) {
-        int count = patrolWaypoints();
-        Object village = McaHandles.village(level, commission.villageId());
-        List<BlockPos> route = new ArrayList<>();
-        BlockPos center = village == null ? null : McaHandles.villageCenter(village).orElse(null);
-        if (center != null) {
-            route.add(ground(level, center));
-        }
-        if (village != null) {
-            for (McaHandles.BuildingView building : McaHandles.villageBuildings(village)) {
-                if (route.size() >= count) {
-                    break;
-                }
-                BlockPos mid = new BlockPos((building.min().getX() + building.max().getX()) / 2, building.min().getY(),
-                        (building.min().getZ() + building.max().getZ()) / 2);
-                if (center == null || mid.distSqr(center) > 9.0D) {
-                    route.add(ground(level, mid));
-                }
-            }
-        }
-        return route;
+        return patrolRoute(level, commission, level.getGameTime() / 6000L).points();
     }
 
-    private static BlockPos ground(ServerLevel level, BlockPos pos) {
-        if (!level.isLoaded(pos)) {
-            return pos;
-        }
-        int y = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-                pos.getX(), pos.getZ());
-        return new BlockPos(pos.getX(), y, pos.getZ());
+    static PatrolPointFinder.Route patrolRoute(ServerLevel level, GuardCommission commission, long seed) {
+        return PatrolPointFinder.generateRoute(level, commission.villageId(), seed, patrolWaypoints());
     }
 
     /** Takes an open task. One at a time. */
@@ -495,17 +506,111 @@ public final class GuardService {
                         || !task.dimension().equals(commission.dimension())) {
                     return Result.no("mcacrime.guard.accept.gone");
                 }
-                store.put(task.accept(officer.getUUID()));
-                return Result.ok("mcacrime.guard.accept.done", describe(officer.getServer(), task));
+                GuardTask accepted = task.accept(officer.getUUID());
+                store.put(accepted);
+                syncTo(officer, accepted.kind() == GuardTask.Kind.PATROL ? 100 : 0, null);
+                if (accepted.kind() == GuardTask.Kind.PATROL && !accepted.waypoints().isEmpty()) {
+                    announcePatrolStart(officer, store, commission, accepted, now);
+                }
+                return Result.ok("mcacrime.guard.accept.done", describe(officer.getServer(), accepted));
             }
         }
         return Result.no("mcacrime.guard.accept.unknown", shortId);
     }
 
+    private static void announcePatrolStart(ServerPlayer officer, GuardStore store, GuardCommission commission,
+                                            GuardTask task, long now) {
+        int idx = Math.min(task.progress(), task.waypoints().size() - 1);
+        BlockPos first = task.waypoints().get(idx);
+        String label = formatWaypointLabel(task, idx);
+        int dist = horizontalDistance(officer.blockPosition(), first);
+        String dir = PatrolPointFinder.cardinalDirection(officer.blockPosition(), first);
+        officer.sendSystemMessage(Component.translatable("mcacrime.guard.patrol.start_guide",
+                task.waypoints().size(), commission.villageName(), idx + 1, label,
+                first.getX(), first.getY(), first.getZ(), dir, dist).withStyle(ChatFormatting.AQUA));
+        long lastPatrol = store.lastPatrol(officer.getUUID());
+        if (lastPatrol != Long.MIN_VALUE && now - lastPatrol < patrolCooldownTicks()) {
+            long mins = Math.max(1L, (patrolCooldownTicks() - (now - lastPatrol)) / 1200L);
+            officer.sendSystemMessage(Component.translatable("mcacrime.guard.patrol.cooldown_warn", mins)
+                    .withStyle(ChatFormatting.YELLOW));
+        }
+        officer.sendSystemMessage(Component.translatable("mcacrime.guard.patrol.hint")
+                .withStyle(ChatFormatting.GRAY));
+        CrimeSounds.toPlayer(officer, SoundEvents.NOTE_BLOCK_CHIME.value(), 0.7F, 1.1F);
+    }
+
     /** Gives the officer's task back to the board. */
     public static Result abandon(ServerPlayer officer) {
-        return abandonTask(officer.getServer(), officer.getUUID(), true)
-                ? Result.ok("mcacrime.guard.abandon.done") : Result.no("mcacrime.guard.abandon.none");
+        boolean dropped = abandonTask(officer.getServer(), officer.getUUID(), true);
+        if (dropped) {
+            syncTo(officer);
+        }
+        return dropped ? Result.ok("mcacrime.guard.abandon.done") : Result.no("mcacrime.guard.abandon.none");
+    }
+
+    /** Re-announces and pulses the active patrol waypoint (or shows current task). */
+    public static Result ping(ServerPlayer officer) {
+        GuardCommission commission = onDuty(officer);
+        if (commission == null) {
+            return Result.no("mcacrime.guard.not_on_duty");
+        }
+        GuardTask task = currentTask(officer).orElse(null);
+        if (task == null) {
+            return Result.no("mcacrime.guard.abandon.none");
+        }
+        syncTo(officer, 100, null);
+        if (task.kind() == GuardTask.Kind.PATROL && task.progress() < task.waypoints().size()) {
+            BlockPos next = task.waypoints().get(task.progress());
+            String label = formatWaypointLabel(task, task.progress());
+            int dist = horizontalDistance(officer.blockPosition(), next);
+            String dir = PatrolPointFinder.cardinalDirection(officer.blockPosition(), next);
+            CrimeSounds.toPlayer(officer, SoundEvents.NOTE_BLOCK_CHIME.value(), 0.75F, 1.25F);
+            return Result.ok("mcacrime.guard.patrol.ping", task.progress() + 1, task.waypoints().size(),
+                    label, next.getX(), next.getY(), next.getZ(), dir, dist);
+        }
+        return Result.ok("mcacrime.guard.status.task", describe(officer.getServer(), task));
+    }
+
+    /** Replaces a broken or inconvenient patrol with a fresh validated route for the officer's village. */
+    public static Result rerollPatrol(ServerPlayer officer) {
+        GuardCommission commission = onDuty(officer);
+        if (commission == null) {
+            return Result.no("mcacrime.guard.not_on_duty");
+        }
+        if (!(officer.level() instanceof ServerLevel level) || !level.dimension().location().equals(commission.dimension())) {
+            return Result.no("mcacrime.guard.patrol.wrong_dimension", commission.villageName());
+        }
+        GuardStore store = store(officer.getServer());
+        if (store == null || !ServerMutationGate.allows(officer.getServer())) {
+            return Result.no("mcacrime.guard.read_only");
+        }
+        GuardTask current = currentTask(officer).orElse(null);
+        if (current != null && current.kind() != GuardTask.Kind.PATROL) {
+            return Result.no("mcacrime.guard.accept.busy", current.shortId());
+        }
+        long now = level.getGameTime();
+        if (current != null) {
+            store.put(current.finish(GuardTask.State.ENDED));
+        }
+        // Also retire any stale open patrol on the board so the rerolled one takes its place cleanly.
+        for (GuardTask existing : store.tasks()) {
+            if (existing.kind() == GuardTask.Kind.PATROL && existing.state() == GuardTask.State.OPEN
+                    && existing.villageId() == commission.villageId() && existing.dimension().equals(commission.dimension())) {
+                store.put(existing.finish(GuardTask.State.ENDED));
+            }
+        }
+        PatrolPointFinder.Route route = patrolRoute(level, commission, now ^ System.nanoTime());
+        if (route.points().size() < 2) {
+            syncTo(officer);
+            return Result.no("mcacrime.guard.patrol.reroll_failed");
+        }
+        GuardTask fresh = new GuardTask(UUID.randomUUID(), commission.dimension(), commission.villageId(),
+                GuardTask.Kind.PATROL, null, null, route.points(), route.labels(), 0, officer.getUUID(),
+                GuardTask.State.ACCEPTED, now, now + taskExpiryTicks(), 0);
+        store.put(fresh);
+        syncTo(officer, 100, null);
+        announcePatrolStart(officer, store, commission, fresh, now);
+        return Result.ok("mcacrime.guard.patrol.rerolled", fresh.waypoints().size());
     }
 
     /**
@@ -537,6 +642,23 @@ public final class GuardService {
             CustodyService.release(server, subject, CustodyReleaseReason.ADMIN);
             TetherService.detachHeldBy(server, officer, TetherService.DetachReason.RELEASED);
         }
+    }
+
+    /** Releases any suspect held under an officer's task when the officer dies; patrols survive death. */
+    static void onOfficerDeath(ServerPlayer officer) {
+        if (officer == null || officer.getServer() == null) {
+            return;
+        }
+        GuardStore store = store(officer.getServer());
+        if (store == null || !ServerMutationGate.allows(officer.getServer())) {
+            return;
+        }
+        for (GuardTask task : store.tasks()) {
+            if (task.heldBy(officer.getUUID()) && task.subject() != null) {
+                releaseOfficerCustody(officer.getServer(), officer.getUUID(), task.subject());
+            }
+        }
+        syncTo(officer);
     }
 
     // --- authority ---------------------------------------------------------------------------------------------------
@@ -698,14 +820,17 @@ public final class GuardService {
         if (bounty) {
             amount = 0L;
             note = "mcacrime.guard.note.bounty";
-        } else if (now - store.lastHandover(officer.getUUID(), subject.getUUID()) < REPEAT_HANDOVER_TICKS) {
-            amount = 0L;
-            note = "mcacrime.guard.note.repeat";
         } else {
-            CrimeRecord charge = task.caseId() == null ? null : data.recordById(task.caseId()).orElse(null);
-            if (charge != null && officer.getUUID().equals(charge.victim())) {
+            long lastHandover = store.lastHandover(officer.getUUID(), subject.getUUID());
+            if (lastHandover != Long.MIN_VALUE && now - lastHandover < REPEAT_HANDOVER_TICKS) {
                 amount = 0L;
-                note = "mcacrime.guard.note.own_case";
+                note = "mcacrime.guard.note.repeat";
+            } else {
+                CrimeRecord charge = task.caseId() == null ? null : data.recordById(task.caseId()).orElse(null);
+                if (charge != null && officer.getUUID().equals(charge.victim())) {
+                    amount = 0L;
+                    note = "mcacrime.guard.note.own_case";
+                }
             }
         }
         store.noteHandover(officer.getUUID(), subject.getUUID(), now);
@@ -779,28 +904,48 @@ public final class GuardService {
 
     /** Marks a task done and pays its reward once. */
     static Result complete(ServerPlayer officer, GuardTask task, long amount, String note) {
+        return complete(officer, task, amount, note, null);
+    }
+
+    static Result complete(ServerPlayer officer, GuardTask task, long amount, String note,
+                           @Nullable BlockPos lastReachedPos) {
         MinecraftServer server = officer.getServer();
         GuardStore store = store(server);
         if (store == null) {
             return Result.no("mcacrime.guard.read_only");
         }
         store.put(task.finish(GuardTask.State.DONE));
+        GuardCommission commission = store.commission(officer.getUUID());
+        if (commission != null && commission.active()) {
+            commission = commission.withCompletedTask();
+            store.put(commission);
+        }
         long now = server.overworld().getGameTime();
-        if (store.record(new GuardReward(task.id(), officer.getUUID(), amount, 0L, task.kind().id(), note, now))) {
+        if (store.record(new GuardReward(task.id(), officer.getUUID(), amount, 0L, task.kind().id(), note, now,
+                Currencies.active().id().toString()))) {
             deliver(officer, store);
         }
         if (!note.isEmpty()) {
             officer.sendSystemMessage(Component.translatable(note).withStyle(ChatFormatting.GRAY));
         }
+        if (commission != null) {
+            officer.sendSystemMessage(Component.translatable("mcacrime.guard.shift_summary",
+                    Component.translatable(commission.rank().translationKey()), commission.completedTasks())
+                    .withStyle(ChatFormatting.DARK_AQUA));
+        }
+        syncTo(officer, 0, lastReachedPos);
         return Result.ok("mcacrime.guard.task.done", Component.translatable("mcacrime.guard.kind." + task.kind().id()));
     }
 
-    /** Pays whatever is owed to {@code officer}, as far as their inventory and the currency allow. */
+    /** Pays whatever is owed to {@code officer}, as far as their inventory and each reward's currency allow. */
     static long deliver(ServerPlayer officer, GuardStore store) {
         long total = 0L;
-        Currency currency = Currencies.active();
         for (GuardReward reward : store.rewardsFor(officer.getUUID())) {
             if (reward.settled()) {
+                continue;
+            }
+            Currency currency = rewardCurrency(reward);
+            if (currency == null) {
                 continue;
             }
             long owed = reward.owed();
@@ -825,10 +970,23 @@ public final class GuardService {
         return total;
     }
 
+    @Nullable
+    private static Currency rewardCurrency(GuardReward reward) {
+        if (reward.currency().isEmpty()) {
+            return Currencies.active();
+        }
+        ResourceLocation parsed = ResourceLocation.tryParse(reward.currency());
+        return parsed == null ? null : Currencies.byId(parsed).orElse(null);
+    }
+
     /** {@code /crime guard collect}: whatever is still owed. */
     public static long collect(ServerPlayer officer) {
         GuardStore store = store(officer.getServer());
-        return store == null || !ServerMutationGate.allows(officer.getServer()) ? 0L : deliver(officer, store);
+        long paid = store == null || !ServerMutationGate.allows(officer.getServer()) ? 0L : deliver(officer, store);
+        if (paid > 0L) {
+            syncTo(officer);
+        }
+        return paid;
     }
 
     static long rewardFor(GuardTask task) {
@@ -848,7 +1006,7 @@ public final class GuardService {
 
     // --- the tick --------------------------------------------------------------------------------------------------------
 
-    /** Once a second: patrol progress, and commissions whose village is gone. */
+    /** Once a second: patrol progress, task expiry, and commissions whose village is gone. */
     public static void tick(MinecraftServer server) {
         if (server == null || !enabled() || ++tickCounter < 20) {
             return;
@@ -859,6 +1017,23 @@ public final class GuardService {
             return;
         }
         long now = server.overworld().getGameTime();
+        // Periodically expire accepted tasks and check dissolved villages when MCA is present.
+        if (++villageCheckCounter >= 5) {
+            villageCheckCounter = 0;
+            expireTasks(server, store, now);
+            if (McaHandles.available()) {
+                for (GuardCommission commission : store.commissions()) {
+                    if (!commission.active()) {
+                        continue;
+                    }
+                    ServerLevel level = JailService.resolveLevel(server, commission.dimension());
+                    if (level != null && McaHandles.village(level, commission.villageId()) == null) {
+                        end(server, commission, GuardCommission.Status.RESIGNED,
+                                "mcacrime.guard.reason.village_gone");
+                    }
+                }
+            }
+        }
         for (ServerPlayer officer : server.getPlayerList().getPlayers()) {
             GuardTask task = currentTask(officer).orElse(null);
             if (task == null || task.kind() != GuardTask.Kind.PATROL || onDuty(officer) == null
@@ -868,22 +1043,65 @@ public final class GuardService {
             if (task.progress() >= task.waypoints().size()) {
                 continue;
             }
-            BlockPos next = task.waypoints().get(task.progress());
-            if (officer.position().distanceToSqr(next.getX() + 0.5D, officer.getY(), next.getZ() + 0.5D)
-                    > WAYPOINT_RADIUS * WAYPOINT_RADIUS) {
+            int idx = task.progress();
+            BlockPos next = task.waypoints().get(idx);
+            BlockPos snapped = PatrolPointFinder.resnapIfNeeded(officer.serverLevel(), next);
+            if (!snapped.equals(next)) {
+                task = task.withWaypoint(idx, snapped);
+                store.put(task);
+                next = snapped;
+                syncTo(officer);
+            }
+            double dx = officer.getX() - (next.getX() + 0.5D);
+            double dz = officer.getZ() - (next.getZ() + 0.5D);
+            if (dx * dx + dz * dz > WAYPOINT_RADIUS * WAYPOINT_RADIUS
+                    || Math.abs(officer.getY() - next.getY()) > WAYPOINT_VERTICAL_RADIUS) {
                 continue;
             }
+            officer.serverLevel().sendParticles(officer, ParticleTypes.HAPPY_VILLAGER, true,
+                    next.getX() + 0.5D, next.getY() + 1.0D, next.getZ() + 0.5D, 12, 0.45D, 0.45D, 0.45D, 0.04D);
             GuardTask advanced = task.advance();
             store.put(advanced);
             if (advanced.progress() >= advanced.waypoints().size()) {
-                boolean cooled = now - store.lastPatrol(officer.getUUID()) >= patrolCooldownTicks();
-                store.notePatrol(officer.getUUID(), now);
+                long lastPatrol = store.lastPatrol(officer.getUUID());
+                boolean cooled = lastPatrol == Long.MIN_VALUE || now - lastPatrol >= patrolCooldownTicks();
+                if (cooled) {
+                    store.notePatrol(officer.getUUID(), now);
+                }
+                CrimeSounds.toPlayer(officer, SoundEvents.PLAYER_LEVELUP, 0.75F, 1.15F);
                 officer.sendSystemMessage(complete(officer, advanced, cooled ? rewardFor(advanced) : 0L,
-                        cooled ? "" : "mcacrime.guard.note.patrol_cooldown").message());
+                        cooled ? "" : "mcacrime.guard.note.patrol_cooldown", next).message());
             } else {
                 BlockPos after = advanced.waypoints().get(advanced.progress());
-                officer.displayClientMessage(Component.translatable("mcacrime.guard.patrol.next", advanced.progress() + 1,
-                        advanced.waypoints().size(), after.getX(), after.getY(), after.getZ()), true);
+                CrimeSounds.toPlayer(officer, SoundEvents.EXPERIENCE_ORB_PICKUP, 0.7F, 1.25F);
+                officer.displayClientMessage(Component.translatable("mcacrime.guard.patrol.next",
+                        advanced.progress(), advanced.waypoints().size(), after.getX(), after.getY(), after.getZ()), true);
+                String label = formatWaypointLabel(advanced, advanced.progress());
+                int dist = horizontalDistance(officer.blockPosition(), after);
+                String dir = PatrolPointFinder.cardinalDirection(officer.blockPosition(), after);
+                officer.sendSystemMessage(Component.translatable("mcacrime.guard.patrol.next_chat",
+                        advanced.progress(), advanced.waypoints().size(), label, after.getX(), after.getY(),
+                        after.getZ(), dir, dist).withStyle(ChatFormatting.AQUA));
+                syncTo(officer, 40, next);
+            }
+        }
+    }
+
+    private static void expireTasks(MinecraftServer server, GuardStore store, long now) {
+        for (GuardTask task : store.tasks()) {
+            if (task.state() == GuardTask.State.ACCEPTED && now >= task.expiresAt()) {
+                store.put(task.finish(GuardTask.State.ENDED));
+                if (task.assignee() != null && task.subject() != null) {
+                    releaseOfficerCustody(server, task.assignee(), task.subject());
+                }
+                if (task.assignee() != null) {
+                    ServerPlayer officer = server.getPlayerList().getPlayer(task.assignee());
+                    if (officer != null) {
+                        officer.sendSystemMessage(Component.translatable("mcacrime.guard.task.expired")
+                                .withStyle(ChatFormatting.YELLOW));
+                        syncTo(officer);
+                    }
+                }
             }
         }
     }
@@ -935,6 +1153,56 @@ public final class GuardService {
         return lines;
     }
 
+    /** Syncs the player's current guard commission and active task state to their client. */
+    public static void syncTo(@Nullable ServerPlayer player) {
+        syncTo(player, 0, null);
+    }
+
+    public static void syncTo(@Nullable ServerPlayer player, int pingTicks, @Nullable BlockPos lastReachedPos) {
+        if (player == null || player.getServer() == null) {
+            return;
+        }
+        CrimeNetwork.sendGuardStatus(player, buildStatusPacket(player.getServer(), player, pingTicks, lastReachedPos));
+    }
+
+    public static GuardStatusS2CPacket buildStatusPacket(MinecraftServer server, ServerPlayer player,
+                                                         int pingTicks, @Nullable BlockPos lastReachedPos) {
+        GuardStore store = store(server);
+        GuardCommission commission = store == null ? null : store.commission(player.getUUID());
+        if (commission == null) {
+            return GuardStatusS2CPacket.empty();
+        }
+        long owed = 0L;
+        for (GuardReward reward : store.rewardsFor(player.getUUID())) {
+            owed += reward.owed();
+        }
+        GuardTask task = currentTask(player).orElse(null);
+        long now = player.level().getGameTime();
+        boolean hasTask = task != null && commission.onDuty();
+        long remaining = hasTask ? Math.max(0L, task.expiresAt() - now) : 0L;
+        String summary = hasTask ? describe(server, task).getString() : "";
+        return new GuardStatusS2CPacket(
+                true,
+                commission.status().name().toLowerCase(Locale.ROOT),
+                commission.onDuty(),
+                commission.villageName(),
+                commission.rank().translationKey(),
+                commission.completedTasks(),
+                owed,
+                hasTask,
+                hasTask ? task.shortId() : "",
+                hasTask ? task.kind().id() : "",
+                hasTask ? task.dimension() : commission.dimension(),
+                summary,
+                remaining,
+                hasTask ? task.progress() : 0,
+                hasTask ? task.waypoints() : List.of(),
+                hasTask ? task.waypointLabels() : List.of(),
+                pingTicks,
+                lastReachedPos
+        );
+    }
+
     /** The officer's status as chat lines. */
     public static List<Component> statusLines(ServerPlayer player) {
         List<Component> lines = new ArrayList<>();
@@ -947,19 +1215,116 @@ public final class GuardService {
         lines.add(Component.translatable("mcacrime.guard.status.line", commission.villageName(),
                 Component.translatable("mcacrime.guard.status." + commission.status().name().toLowerCase(Locale.ROOT)),
                 Component.translatable(commission.onDuty() ? "mcacrime.help.state.on" : "mcacrime.help.state.off")));
+        lines.add(Component.translatable("mcacrime.guard.status.rank",
+                Component.translatable(commission.rank().translationKey()), commission.completedTasks(),
+                payRateText()).withStyle(ChatFormatting.GRAY));
+        lines.add(Component.translatable(commission.onDuty()
+                ? "mcacrime.guard.rules.on_duty" : "mcacrime.guard.rules.off_duty").withStyle(ChatFormatting.DARK_GRAY));
         if (!commission.reason().isEmpty() && !commission.active()) {
             lines.add(Component.translatable(commission.reason()).withStyle(ChatFormatting.GRAY));
         }
-        currentTask(player).ifPresent(task -> lines.add(Component.translatable("mcacrime.guard.status.task",
-                describe(player.getServer(), task))));
-        long owed = 0L;
+        currentTask(player).ifPresent(task -> {
+            lines.add(Component.translatable("mcacrime.guard.status.task", describe(player.getServer(), task))
+                    .withStyle(ChatFormatting.AQUA));
+            if (task.kind() == GuardTask.Kind.PATROL) {
+                appendPatrolWaypointLines(lines, player, task);
+            }
+        });
+        java.util.Map<ResourceLocation, Long> owedByCurrency = new java.util.LinkedHashMap<>();
         for (GuardReward reward : store.rewardsFor(player.getUUID())) {
-            owed += reward.owed();
+            if (reward.settled()) continue;
+            Currency resolved = rewardCurrency(reward);
+            ResourceLocation cid = resolved != null ? resolved.id()
+                    : (reward.currency().isEmpty() ? Currencies.active().id() : ResourceLocation.tryParse(reward.currency()));
+            if (cid != null) {
+                owedByCurrency.merge(cid, reward.owed(), Long::sum);
+            }
         }
-        if (owed > 0L) {
-            lines.add(Component.translatable("mcacrime.guard.owed", Currencies.active().format(owed)));
-        }
+        owedByCurrency.forEach((cid, amt) -> {
+            if (amt > 0L) {
+                Currency c = Currencies.byId(cid).orElse(Currencies.active());
+                lines.add(Component.translatable("mcacrime.guard.owed", c.format(amt)));
+            }
+        });
         return lines;
+    }
+
+    /** Concise guard duty lines included inside {@code /crime status}. */
+    public static List<Component> crimeStatusLines(ServerPlayer player) {
+        List<Component> lines = new ArrayList<>();
+        GuardStore store = store(player.getServer());
+        GuardCommission commission = store == null ? null : store.commission(player.getUUID());
+        if (commission == null) {
+            return lines;
+        }
+        lines.add(Component.translatable("mcacrime.guard.status.line", commission.villageName(),
+                Component.translatable("mcacrime.guard.status." + commission.status().name().toLowerCase(Locale.ROOT)),
+                Component.translatable(commission.onDuty() ? "mcacrime.help.state.on" : "mcacrime.help.state.off")));
+        currentTask(player).ifPresent(task -> {
+            lines.add(Component.translatable("mcacrime.guard.status.task", describe(player.getServer(), task))
+                    .withStyle(ChatFormatting.AQUA));
+            if (task.kind() == GuardTask.Kind.PATROL) {
+                appendPatrolWaypointLines(lines, player, task);
+            }
+        });
+        return lines;
+    }
+
+    private static void appendPatrolWaypointLines(List<Component> lines, ServerPlayer player, GuardTask task) {
+        boolean sameDim = player.level().dimension().location().equals(task.dimension());
+        List<BlockPos> pts = task.waypoints();
+        for (int i = 0; i < pts.size(); i++) {
+            BlockPos pos = pts.get(i);
+            String label = formatWaypointLabel(task, i);
+            String stateKey = i < task.progress() ? "mcacrime.guard.patrol.wp.done"
+                    : i == task.progress() ? "mcacrime.guard.patrol.wp.next"
+                    : "mcacrime.guard.patrol.wp.pending";
+            ChatFormatting color = i < task.progress() ? ChatFormatting.GREEN
+                    : i == task.progress() ? ChatFormatting.GOLD : ChatFormatting.GRAY;
+            if (sameDim) {
+                int dist = horizontalDistance(player.blockPosition(), pos);
+                String dir = PatrolPointFinder.cardinalDirection(player.blockPosition(), pos);
+                lines.add(Component.translatable("mcacrime.guard.patrol.wp_line",
+                        Component.translatable(stateKey), i + 1, label,
+                        pos.getX(), pos.getY(), pos.getZ(), dir, dist).withStyle(color));
+            } else {
+                lines.add(Component.translatable("mcacrime.guard.patrol.wp_line_dim",
+                        Component.translatable(stateKey), i + 1, label,
+                        pos.getX(), pos.getY(), pos.getZ(), task.dimension().getPath()).withStyle(color));
+            }
+        }
+        lines.add(Component.translatable("mcacrime.guard.patrol.actions_hint").withStyle(ChatFormatting.DARK_GRAY));
+    }
+
+    private static Component payRateText() {
+        Currency currency = Currencies.active();
+        try {
+            McaCrimeConfig.Common c = McaCrimeConfig.COMMON;
+            int patrol = c.guardRewardPatrol.get();
+            int handover = c.guardRewardHandover.get();
+            int recovery = c.guardRewardRecovery.get();
+            int rescue = c.guardRewardRescue.get();
+            int investigation = c.guardRewardInvestigation.get();
+            int min = Math.min(patrol, Math.min(handover, Math.min(recovery, Math.min(rescue, investigation))));
+            int max = Math.max(patrol, Math.max(handover, Math.max(recovery, Math.max(rescue, investigation))));
+            if (min == max) {
+                return currency.format(min);
+            }
+            return Component.translatable("mcacrime.guard.pay_range", currency.format(min), currency.format(max));
+        } catch (IllegalStateException notLoaded) {
+            return Component.translatable("mcacrime.guard.pay_range", currency.format(2L), currency.format(8L));
+        }
+    }
+
+    static String formatWaypointLabel(GuardTask task, int index) {
+        String label = task.labelAt(index);
+        return label.isEmpty() ? ("Point #" + (index + 1)) : label;
+    }
+
+    static int horizontalDistance(BlockPos from, BlockPos to) {
+        double dx = to.getX() - from.getX();
+        double dz = to.getZ() - from.getZ();
+        return (int) Math.round(Math.sqrt(dx * dx + dz * dz));
     }
 
     static Component name(MinecraftServer server, ResourceLocation dimension, UUID id) {

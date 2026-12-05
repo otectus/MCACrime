@@ -97,6 +97,8 @@ public final class RansomService {
             return Outcome.refused(refuse(captor, "mcacrime.ransom.victimgone"));
         }
         long now = victim.level().getGameTime();
+        net.minecraft.resources.ResourceLocation holdDim = record.getHoldDim() != null
+                ? record.getHoldDim() : victim.level().dimension().location();
         OptionalInt villageId = McaCompat.getHomeVillageId(victim);
         Optional<PayerResolver.Candidate> payerOpt = PayerResolver.resolve(
                 gatherCandidates(server, victim, captor), c.enableVillageRansomFallback.get());
@@ -105,7 +107,7 @@ public final class RansomService {
         }
         PayerResolver.Candidate payer = payerOpt.get();
         long amount = RansomCalculator.amount(c.ransomBaseAmount.get(), tierMultiplier(payer.tier()));
-        if (!cooldownsReady(world, victimId, payer.uuid(), villageId, now)) {
+        if (!cooldownsReady(world, victimId, payer.uuid(), holdDim, villageId, now)) {
             return Outcome.refused(refuse(captor, "mcacrime.ransom.cooldown"));
         }
         UUID demandId = UUID.randomUUID();
@@ -113,12 +115,12 @@ public final class RansomService {
         if (payer.tier() == PayerTier.VILLAGE_AUTHORITY) {
             String treasury = treasuryKey(record, villageId);
             if (!EconomicTransactionService.transferTreasuryToPlayer(world, demandId,
-                    TransactionReason.RANSOM, treasury, c.villageTreasuryInitialBalance.get(), captor,
+                    TransactionReason.VILLAGE_RANSOM, treasury, c.villageTreasuryInitialBalance.get(), captor,
                     amount, now)) {
                 return Outcome.refused(refuse(captor, "mcacrime.ransom.treasury_empty"));
             }
             settle(server, record, captor, victim, demandId, amount);
-            stampCooldowns(world, victimId, null, villageId, now);
+            stampCooldowns(world, victimId, null, holdDim, villageId, now);
             captor.sendSystemMessage(Component.translatable("mcacrime.ransom.village", Currencies.active().format(amount)));
             return new Outcome(1, amount);
         }
@@ -127,7 +129,7 @@ public final class RansomService {
         RansomState state = new RansomState(demandId, victimId, captor.getUUID(), payer.uuid(),
                 payer.tier(), amount, now, now + ttl);
         world.putRansom(state);
-        stampCooldowns(world, victimId, payer.uuid(), villageId, now);
+        stampCooldowns(world, victimId, payer.uuid(), holdDim, villageId, now);
 
         captor.sendSystemMessage(Component.translatable("mcacrime.ransom.demanded", Currencies.active().format(amount)));
         ServerPlayer payerPlayer = server.getPlayerList().getPlayer(payer.uuid());
@@ -406,11 +408,13 @@ public final class RansomService {
     }
 
     private static boolean cooldownsReady(CrimeWorldData world, UUID victim, @Nullable UUID payer,
-                                          OptionalInt villageId, long now) {
+                                          net.minecraft.resources.ResourceLocation dimension, OptionalInt villageId,
+                                          long now) {
         McaCrimeConfig.Common c = McaCrimeConfig.COMMON;
         long lastVictim = world.ransomCooldown(victimKey(victim));
         long lastFamily = payer != null ? world.ransomCooldown(payerKey(payer)) : 0L;
-        long lastVillage = villageId.isPresent() ? world.ransomCooldown(villageKey(villageId.getAsInt())) : 0L;
+        long lastVillage = villageId.isPresent()
+                ? world.ransomCooldown(villageKey(dimension, villageId.getAsInt())) : 0L;
         return RansomCooldowns.ready(now,
                 lastVictim, c.ransomCooldownPerVictimTicks.get(),
                 lastFamily, c.ransomCooldownPerFamilyTicks.get(),
@@ -418,12 +422,13 @@ public final class RansomService {
     }
 
     private static void stampCooldowns(CrimeWorldData world, UUID victim, @Nullable UUID payer,
-                                       OptionalInt villageId, long now) {
+                                       net.minecraft.resources.ResourceLocation dimension, OptionalInt villageId,
+                                       long now) {
         world.stampRansomCooldown(victimKey(victim), now);
         if (payer != null) {
             world.stampRansomCooldown(payerKey(payer), now);
         }
-        villageId.ifPresent(id -> world.stampRansomCooldown(villageKey(id), now));
+        villageId.ifPresent(id -> world.stampRansomCooldown(villageKey(dimension, id), now));
     }
 
     private static String victimKey(UUID victim) {
@@ -434,13 +439,19 @@ public final class RansomService {
         return "payer:" + payer;
     }
 
-    private static String villageKey(int villageId) {
-        return "village:" + villageId;
+    private static String villageKey(@Nullable net.minecraft.resources.ResourceLocation dimension, int villageId) {
+        return "village:" + (dimension == null ? "minecraft:overworld" : dimension) + ":" + villageId;
     }
 
     private static String treasuryKey(CustodyRecord record, OptionalInt villageId) {
         return (record.getHoldDim() == null ? "minecraft:overworld" : record.getHoldDim().toString())
                 + ":" + (villageId.isPresent() ? villageId.getAsInt() : "unincorporated");
+    }
+
+    /** Whether {@code payerId} currently has an open ransom demand awaiting payment. */
+    public static boolean hasPendingDemandFor(@Nullable MinecraftServer server, UUID payerId) {
+        return server != null && payerId != null
+                && findOpenDemandForPayer(CrimeWorldData.get(server), payerId) != null;
     }
 
     @Nullable

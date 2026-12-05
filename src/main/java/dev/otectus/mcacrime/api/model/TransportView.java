@@ -29,9 +29,14 @@ public record TransportView(UUID tetherId, UUID subject, String kind, Optional<U
     public TransportView {
         kind = kind == null ? "" : kind;
         holder = holder == null ? Optional.empty() : holder;
-        anchorPos = anchorPos == null ? Optional.empty() : anchorPos;
+        anchorPos = anchorPos == null ? Optional.empty() : anchorPos.map(long[]::clone);
         dimension = dimension == null ? Optional.empty() : dimension;
         maxLength = Double.isFinite(maxLength) ? Math.max(0.0D, maxLength) : 0.0D;
+    }
+
+    @Override
+    public Optional<long[]> anchorPos() {
+        return anchorPos.map(long[]::clone);
     }
 
     /** Whether this hold exists because somebody is being walked somewhere by the law. */

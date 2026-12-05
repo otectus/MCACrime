@@ -12,11 +12,13 @@ import dev.otectus.mcacrime.locks.LockTargetNormalizer;
 import dev.otectus.mcacrime.state.world.CrimeWorldData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.DoorBlock;
@@ -25,6 +27,7 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * The padlock item: places a {@link PadlockEntity} on a block the lock tag allows (M3.4, ledger L01).
@@ -37,6 +40,8 @@ import java.util.Optional;
  */
 public class PadlockItem extends Item {
 
+    public static final String TAG_LOCK_ID = "LockId";
+
     public PadlockItem(Properties properties) {
         super(properties);
     }
@@ -48,7 +53,7 @@ public class PadlockItem extends Item {
             return InteractionResult.sidedSuccess(level.isClientSide());
         }
         BlockPos clicked = context.getClickedPos();
-        if (!level.getBlockState(clicked).is(LockTags.LOCKABLE_BLOCKS)) {
+        if (!LockTags.isLockable(level.getBlockState(clicked))) {
             player.displayClientMessage(Component.translatable("mcacrime.lock.unsupported_block"), true);
             return InteractionResult.FAIL;
         }
@@ -67,7 +72,26 @@ public class PadlockItem extends Item {
             player.displayClientMessage(Component.translatable(foreign), true);
             return InteractionResult.FAIL;
         }
-        Optional<LockRecord> lock = LockService.create(data, target, player.getUUID());
+        ItemStack stack = context.getItemInHand();
+        Optional<LockRecord> lock = Optional.empty();
+        boolean reusedDetached = false;
+        CustomData customData = stack.get(DataComponents.CUSTOM_DATA);
+        if (customData != null && customData.contains(TAG_LOCK_ID)) {
+            var tag = customData.copyTag();
+            if (tag.hasUUID(TAG_LOCK_ID)) {
+                UUID existingId = tag.getUUID(TAG_LOCK_ID);
+                Optional<LockRecord> existing = LockService.byId(data, existingId);
+                if (existing.isPresent() && !existing.get().target().present()) {
+                    LockService.setReinforced(data, existingId, false);
+                    LockService.setLocked(data, existingId, true);
+                    lock = LockService.moveTo(data, existingId, target);
+                    reusedDetached = lock.isPresent();
+                }
+            }
+        }
+        if (lock.isEmpty()) {
+            lock = LockService.create(data, target, player.getUUID());
+        }
         if (lock.isEmpty()) {
             return InteractionResult.FAIL;
         }
@@ -86,16 +110,26 @@ public class PadlockItem extends Item {
         }
         PadlockEntity padlock = new PadlockEntity(level, hangOn, hangs);
         if (!padlock.survives() || !padlock.bindLock(lock.get().lockId())) {
-            LockService.forget(data, lock.get().lockId());
+            rollbackFailedPlacement(data, lock.get().lockId(), reusedDetached);
+            return InteractionResult.FAIL;
+        }
+        if (!level.addFreshEntity(padlock)) {
+            rollbackFailedPlacement(data, lock.get().lockId(), reusedDetached);
             return InteractionResult.FAIL;
         }
         padlock.playPlacementSound();
-        level.addFreshEntity(padlock);
-        ItemStack stack = context.getItemInHand();
         if (!player.isCreative()) {
             stack.shrink(1);
         }
         player.displayClientMessage(Component.translatable("mcacrime.lock.padlock_placed"), true);
         return InteractionResult.CONSUME;
+    }
+
+    private static void rollbackFailedPlacement(CrimeWorldData data, UUID lockId, boolean reusedDetached) {
+        if (reusedDetached) {
+            LockService.detach(data, lockId);
+        } else {
+            LockService.forget(data, lockId);
+        }
     }
 }

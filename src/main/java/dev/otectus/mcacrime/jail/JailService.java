@@ -115,6 +115,11 @@ public final class JailService {
             existing.setSentenceHeat(dev.otectus.mcacrime.engine.CrimeState.getHeat(player));
             // An extension is time added for charges that were not part of the original term, so those
             // charges join it. Without this they would be served alongside it and settled by nothing.
+            MinecraftServer server = player.getServer();
+            if (server != null && existing.getSentenceId() != null) {
+                CrimeWorldData.get(server).bindSentence(player.getUUID(), existing.getSentenceId(),
+                        server.overworld().getGameTime());
+            }
             dev.otectus.mcacrime.engine.CrimeState.flushDeferredHeat(player);
             CrimeNetwork.sendSelfStatus(player);
             return true; // sentence update; no duplicate PlayerJailedEvent
@@ -275,6 +280,21 @@ public final class JailService {
         }
         JailState finished = data.getJail();
         MinecraftServer server = player.getServer();
+        UUID finishedSentenceId = finished == null ? null : finished.getSentenceId();
+        dev.otectus.mcacrime.api.model.CrimeCommunityKey finishedCommunity = null;
+        if (server != null && finishedSentenceId != null) {
+            CrimeWorldData world = CrimeWorldData.get(server);
+            finishedCommunity = world.casesForSentence(player.getUUID(), finishedSentenceId).stream()
+                    .map(dev.otectus.mcacrime.ledger.CrimeRecord::communityKey)
+                    .flatMap(Optional::stream)
+                    .findFirst()
+                    .orElseGet(() -> world.decreesOf(player.getUUID()).stream()
+                            .filter(d -> finishedSentenceId.equals(d.sentenceId()))
+                            .map(dev.otectus.mcacrime.decree.Decree::community)
+                            .findFirst()
+                            .orElseGet(() -> dev.otectus.mcacrime.integration.TownsteadReactions
+                                    .communityFor(server, player.getUUID()).orElse(null)));
+        }
         // Read before anything below resolves the cases it is partly computed from.
         long obligation = obligation(server, player, finished);
         data.setJail(null);
@@ -315,6 +335,15 @@ public final class JailService {
         // for every listener after it, which used to be able to leave a prisoner in a standing cell with
         // an open custody record. Each step is guarded on its own.
         CellReleaseHandler.cleanUp(server, player, reason);
+        if (server != null && finishedSentenceId != null) {
+            dev.otectus.mcacrime.state.world.PropertyEscrow.releaseCustodyHold(
+                    CrimeWorldData.get(server), player.getUUID(), finishedSentenceId);
+            dev.otectus.mcacrime.engine.CrimeReconciler.deliverEscrow(player, server);
+        }
+        if (reason == ReleaseReason.SENTENCE_SERVED) {
+            dev.otectus.mcacrime.integration.TownsteadReactions.onSentenceServed(
+                    server, player, finishedSentenceId, finishedCommunity);
+        }
         // Walking out of a cell into a mugging is the version of NPC crime that reads as the mod
         // punishing a player twice for the same sentence (0.7.0).
         dev.otectus.mcacrime.mug.npc.MugProtection.grant(player,
@@ -585,16 +614,13 @@ public final class JailService {
         }
         ServerLevel level = resolveLevel(server, jail.getJailDim());
         BlockPos near = jail.getJailAnchor() == null ? player.blockPosition() : jail.getJailAnchor();
-        if (level == null) {
+        if (level == null || !dev.otectus.mcacrime.facility.PermanentJails.temporaryCellsAllowed(server)) {
             return false;
         }
         CellBuilder.Outcome outcome = HoldingCellService.provisionChecked(level, near, player.getUUID(),
                 jail.getSentenceId());
         HoldingCell cell = outcome.cell();
-        if (cell == null || !dev.otectus.mcacrime.facility.PermanentJails.temporaryCellsAllowed(server)) {
-            if (cell != null) {
-                HoldingCellService.dismantle(server, player.getUUID());
-            }
+        if (cell == null) {
             return false;
         }
         cell.setLegacyBound(true);

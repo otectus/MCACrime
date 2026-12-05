@@ -3,7 +3,7 @@ package dev.otectus.mcacrime.guard;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 
@@ -17,23 +17,24 @@ import java.util.UUID;
  * One task on a village's guard board (0.8.0 review G2). Built only from information the village's guards could
  * lawfully act on, and accepted by at most one officer at a time.
  *
- * @param id         stable identity, which is also the reward receipt's id
- * @param dimension  the village's dimension
- * @param villageId  the village
- * @param kind       what the task is
- * @param subject    who it concerns: the suspect, the witness, the thief holding goods, the captive; null for a patrol
- * @param caseId     the case it answers, when there is one
- * @param waypoints  a patrol's route, in order; empty otherwise
- * @param progress   a patrol's next waypoint index
- * @param assignee   the officer who accepted it, or null while open
- * @param state      open, accepted, done or ended
- * @param createdAt  game time it was posted
- * @param expiresAt  game time it lapses if not done
- * @param revision   bumped on every change
+ * @param id             stable identity, which is also the reward receipt's id
+ * @param dimension      the village's dimension
+ * @param villageId      the village
+ * @param kind           what the task is
+ * @param subject        who it concerns: the suspect, the witness, the thief holding goods, the captive; null for a patrol
+ * @param caseId         the case it answers, when there is one
+ * @param waypoints      a patrol's route, in order; empty otherwise
+ * @param waypointLabels optional human-readable labels matching {@code waypoints}
+ * @param progress       a patrol's next waypoint index
+ * @param assignee       the officer who accepted it, or null while open
+ * @param state          open, accepted, done or ended
+ * @param createdAt      game time it was posted
+ * @param expiresAt      game time it lapses if not done
+ * @param revision       bumped on every change
  */
 public record GuardTask(UUID id, ResourceLocation dimension, int villageId, Kind kind, @Nullable UUID subject,
-                        @Nullable UUID caseId, List<BlockPos> waypoints, int progress, @Nullable UUID assignee,
-                        State state, long createdAt, long expiresAt, int revision) {
+                        @Nullable UUID caseId, List<BlockPos> waypoints, List<String> waypointLabels, int progress,
+                        @Nullable UUID assignee, State state, long createdAt, long expiresAt, int revision) {
 
     public enum Kind {
         /** Walk a route of the village's waypoints, in order. */
@@ -74,10 +75,31 @@ public record GuardTask(UUID id, ResourceLocation dimension, int villageId, Kind
         }
     }
 
+    public GuardTask(UUID id, ResourceLocation dimension, int villageId, Kind kind, @Nullable UUID subject,
+                     @Nullable UUID caseId, List<BlockPos> waypoints, int progress, @Nullable UUID assignee,
+                     State state, long createdAt, long expiresAt, int revision) {
+        this(id, dimension, villageId, kind, subject, caseId, waypoints, List.of(), progress, assignee, state,
+                createdAt, expiresAt, revision);
+    }
+
     public GuardTask {
         waypoints = List.copyOf(waypoints.size() > 8 ? waypoints.subList(0, 8) : waypoints);
+        List<String> cleanLabels = new ArrayList<>();
+        if (waypointLabels != null) {
+            int limit = Math.min(8, waypointLabels.size());
+            for (int i = 0; i < limit; i++) {
+                String raw = waypointLabels.get(i);
+                String safe = raw == null ? "" : raw.trim();
+                cleanLabels.add(safe.length() > 48 ? safe.substring(0, 48) : safe);
+            }
+        }
+        waypointLabels = List.copyOf(cleanLabels);
         progress = Math.max(0, progress);
         revision = Math.max(0, revision);
+    }
+
+    public String labelAt(int index) {
+        return index >= 0 && index < waypointLabels.size() ? waypointLabels.get(index) : "";
     }
 
     public boolean live(long now) {
@@ -89,23 +111,33 @@ public record GuardTask(UUID id, ResourceLocation dimension, int villageId, Kind
     }
 
     public GuardTask accept(UUID officer) {
-        return new GuardTask(id, dimension, villageId, kind, subject, caseId, waypoints, progress, officer,
-                State.ACCEPTED, createdAt, expiresAt, revision + 1);
+        return new GuardTask(id, dimension, villageId, kind, subject, caseId, waypoints, waypointLabels, progress,
+                officer, State.ACCEPTED, createdAt, expiresAt, revision + 1);
     }
 
     public GuardTask reopen() {
-        return new GuardTask(id, dimension, villageId, kind, subject, caseId, waypoints, 0, null, State.OPEN, createdAt,
-                expiresAt, revision + 1);
+        return new GuardTask(id, dimension, villageId, kind, subject, caseId, waypoints, waypointLabels, 0, null,
+                State.OPEN, createdAt, expiresAt, revision + 1);
     }
 
     public GuardTask advance() {
-        return new GuardTask(id, dimension, villageId, kind, subject, caseId, waypoints, progress + 1, assignee, state,
-                createdAt, expiresAt, revision + 1);
+        return new GuardTask(id, dimension, villageId, kind, subject, caseId, waypoints, waypointLabels, progress + 1,
+                assignee, state, createdAt, expiresAt, revision + 1);
+    }
+
+    public GuardTask withWaypoint(int index, BlockPos pos) {
+        if (index < 0 || index >= waypoints.size() || pos == null || pos.equals(waypoints.get(index))) {
+            return this;
+        }
+        List<BlockPos> copy = new ArrayList<>(waypoints);
+        copy.set(index, pos);
+        return new GuardTask(id, dimension, villageId, kind, subject, caseId, copy, waypointLabels, progress,
+                assignee, state, createdAt, expiresAt, revision + 1);
     }
 
     public GuardTask finish(State end) {
-        return new GuardTask(id, dimension, villageId, kind, subject, caseId, waypoints, progress, assignee, end,
-                createdAt, expiresAt, revision + 1);
+        return new GuardTask(id, dimension, villageId, kind, subject, caseId, waypoints, waypointLabels, progress,
+                assignee, end, createdAt, expiresAt, revision + 1);
     }
 
     /** The short id shown on the board and typed after {@code /crime guard accept}. */
@@ -128,6 +160,11 @@ public record GuardTask(UUID id, ResourceLocation dimension, int villageId, Kind
         ListTag route = new ListTag();
         waypoints.forEach(pos -> route.add(dev.otectus.mcacrime.util.BlockPosNbt.write(pos)));
         tag.put("waypoints", route);
+        if (!waypointLabels.isEmpty()) {
+            ListTag labels = new ListTag();
+            waypointLabels.forEach(l -> labels.add(StringTag.valueOf(l)));
+            tag.put("waypointLabels", labels);
+        }
         tag.putInt("progress", progress);
         if (assignee != null) {
             tag.putUUID("assignee", assignee);
@@ -153,9 +190,16 @@ public record GuardTask(UUID id, ResourceLocation dimension, int villageId, Kind
         for (int i = 0; i < list.size() && route.size() < 8; i++) {
             route.add(dev.otectus.mcacrime.util.BlockPosNbt.read(list.getCompound(i)));
         }
+        List<String> labels = new ArrayList<>();
+        if (tag.contains("waypointLabels", Tag.TAG_LIST)) {
+            ListTag labelList = tag.getList("waypointLabels", Tag.TAG_STRING);
+            for (int i = 0; i < labelList.size() && labels.size() < 8; i++) {
+                labels.add(labelList.getString(i));
+            }
+        }
         return new GuardTask(tag.getUUID("id"), dimension, tag.getInt("village"), Kind.parse(tag.getString("kind")),
                 tag.hasUUID("subject") ? tag.getUUID("subject") : null, tag.hasUUID("case") ? tag.getUUID("case") : null,
-                route, tag.getInt("progress"), tag.hasUUID("assignee") ? tag.getUUID("assignee") : null,
+                route, labels, tag.getInt("progress"), tag.hasUUID("assignee") ? tag.getUUID("assignee") : null,
                 State.parse(tag.getString("state")), tag.getLong("created"), tag.getLong("expires"),
                 tag.getInt("revision"));
     }

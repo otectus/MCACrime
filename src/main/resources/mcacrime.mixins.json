@@ -19,7 +19,8 @@
     "ThiefPoiValidationMixin"
   ],
   "client": [
-    "client.RestraintPoseMixin"
+    "client.RestraintPoseMixin",
+    "client.ScreenAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

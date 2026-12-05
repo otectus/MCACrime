@@ -342,7 +342,7 @@ public final class EvidenceService {
         Access access = access(viewer, record);
         List<Component> lines = new ArrayList<>();
         if (access == Access.NONE) {
-            lines.add(Component.translatable("mcacrime.evidence.outcome.not_permitted"));
+            lines.add(Component.translatable("mcacrime.evidence.outcome.not_permitted", shortId(record.id())));
             return lines;
         }
         List<EvidenceAttachment> all = store(viewer.getServer()).forCase(record.id());

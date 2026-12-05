@@ -27,6 +27,7 @@ public final class FriskSession extends Session {
     /** How many committed transfer ids are remembered, so a replay cannot be re-applied. */
     private static final int REMEMBERED_TRANSFERS = 64;
 
+    private final UUID episodeId = UUID.randomUUID();
     private final int subjectEntityId;
     @Nullable
     private final UUID custodyId;
@@ -36,6 +37,7 @@ public final class FriskSession extends Session {
 
     private int containerId = -1;
     private long lastTransferTick = Long.MIN_VALUE;
+    private boolean criminalTheftRecorded;
     private final Set<UUID> applied = new HashSet<>();
     private final Deque<UUID> appliedOrder = new ArrayDeque<>();
 
@@ -50,6 +52,18 @@ public final class FriskSession extends Session {
         this.view = view == null ? List.of() : List.copyOf(view);
         // Fail honest: a session that does not know what it is reads as a theft, never as evidence.
         this.kind = kind == null ? SeizureKind.CRIMINAL_SEIZURE : kind;
+    }
+
+    public UUID episodeId() {
+        return episodeId;
+    }
+
+    public boolean markCriminalTheftRecorded() {
+        if (criminalTheftRecorded) {
+            return false;
+        }
+        criminalTheftRecorded = true;
+        return true;
     }
 
     public int subjectEntityId() {

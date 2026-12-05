@@ -3,6 +3,8 @@ package dev.otectus.mcacrime.network;
 import dev.otectus.mcacrime.McaCrime;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -23,16 +25,23 @@ import java.util.UUID;
  */
 public record BailQuoteS2CPacket(UUID menuId, int menuRevision, UUID targetId, long cost,
                                  String relativeName, String offenceKey, long remainingTicks,
-                                 String releaseConditionKey) implements CustomPacketPayload {
+                                 String releaseConditionKey, Component costText) implements CustomPacketPayload {
+
+    public BailQuoteS2CPacket(UUID menuId, int menuRevision, UUID targetId, long cost,
+                              String relativeName, String offenceKey, long remainingTicks,
+                              String releaseConditionKey) {
+        this(menuId, menuRevision, targetId, cost, relativeName, offenceKey, remainingTicks,
+                releaseConditionKey, null);
+    }
 
     /** A villager display name is player-facing text, not the 32767 an unbounded write would allow. */
-    public static final int MAX_NAME_LENGTH = 64;
+    public static final int MAX_NAME_LENGTH = PacketBounds.MAX_DISPLAY_LENGTH;
     /** The two keys are namespaced ids looked up on the client, never shown raw. */
-    public static final int MAX_KEY_LENGTH = 128;
+    public static final int MAX_KEY_LENGTH = PacketBounds.MAX_ID_LENGTH;
 
     public static final Type<BailQuoteS2CPacket> TYPE = new Type<>(McaCrime.id("bail_quote"));
 
-    /** Eight fields, beyond what {@code StreamCodec.composite} carries, so written by hand. */
+    /** Nine fields, beyond what {@code StreamCodec.composite} carries, so written by hand. */
     public static final StreamCodec<RegistryFriendlyByteBuf, BailQuoteS2CPacket> STREAM_CODEC =
             StreamCodec.of(BailQuoteS2CPacket::write, BailQuoteS2CPacket::read);
 
@@ -42,6 +51,7 @@ public record BailQuoteS2CPacket(UUID menuId, int menuRevision, UUID targetId, l
         releaseConditionKey = releaseConditionKey == null ? "" : releaseConditionKey;
         cost = Math.max(0L, cost);
         remainingTicks = Math.max(0L, remainingTicks);
+        costText = costText == null ? Component.literal(Long.toString(cost)) : costText;
     }
 
     private static void write(RegistryFriendlyByteBuf buf, BailQuoteS2CPacket msg) {
@@ -53,6 +63,7 @@ public record BailQuoteS2CPacket(UUID menuId, int menuRevision, UUID targetId, l
         ByteBufCodecs.stringUtf8(MAX_KEY_LENGTH).encode(buf, msg.offenceKey());
         buf.writeVarLong(msg.remainingTicks());
         ByteBufCodecs.stringUtf8(MAX_KEY_LENGTH).encode(buf, msg.releaseConditionKey());
+        ComponentSerialization.STREAM_CODEC.encode(buf, msg.costText());
     }
 
     private static BailQuoteS2CPacket read(RegistryFriendlyByteBuf buf) {
@@ -60,7 +71,8 @@ public record BailQuoteS2CPacket(UUID menuId, int menuRevision, UUID targetId, l
                 ByteBufCodecs.VAR_INT.decode(buf), UUIDUtil.STREAM_CODEC.decode(buf), buf.readVarLong(),
                 ByteBufCodecs.stringUtf8(MAX_NAME_LENGTH).decode(buf),
                 ByteBufCodecs.stringUtf8(MAX_KEY_LENGTH).decode(buf), buf.readVarLong(),
-                ByteBufCodecs.stringUtf8(MAX_KEY_LENGTH).decode(buf));
+                ByteBufCodecs.stringUtf8(MAX_KEY_LENGTH).decode(buf),
+                ComponentSerialization.STREAM_CODEC.decode(buf));
     }
 
     @Override

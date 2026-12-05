@@ -103,7 +103,11 @@ public final class CustodyCareService {
             // Nothing tracks this villager's needs, so custody has nothing to answer for. A record that
             // somehow entered recovery before the capability went away is let back out rather than left
             // suspended forever.
-            return record.exitRecovery() ? Result.RECOVERED : Result.SKIPPED;
+            if (record.exitRecovery()) {
+                data.setDirty();
+                return Result.RECOVERED;
+            }
+            return Result.SKIPPED;
         }
 
         BlockPos hold = record.getHoldPos() == null ? prisoner.blockPosition() : record.getHoldPos();

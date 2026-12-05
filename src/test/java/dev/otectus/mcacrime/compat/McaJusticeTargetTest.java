@@ -84,7 +84,7 @@ class McaJusticeTargetTest {
             }
         }
         assertEquals(supplied, jars, "every supplied fleet jar must be verified");
-        assertTrue(jars >= 5, "all five mca_probe_versions builds must be verified, found " + jars);
+        assertTrue(jars >= 6, "all six mca_probe_versions builds must be verified, found " + jars);
     }
 
     /**
@@ -145,21 +145,37 @@ class McaJusticeTargetTest {
         assertEquals(1, hooks, path + ": exactly one killing heart hook");
     }
 
-    /** The friend test inside hurt is passed through friendlyToMca, exactly once (0.7.7). */
+    /** The friend test (hurt->isFriend in <=7.7, notifyNearbyGuards->isVillageFriendly in 7.8+) is passed through friendlyToMca once. */
     private static void assertGuardAlertHooked(String path, ClassNode node) {
         int hooks = 0;
+        boolean sawNotifyCallInHurt = false;
+        boolean sawModernHook = false;
         for (MethodNode method : node.methods) {
             for (var insn : method.instructions.toArray()) {
+                if (insn instanceof MethodInsnNode call && method.name.equals("mcacrime$native$hurt")
+                        && call.name.equals("notifyNearbyGuards")
+                        && call.desc.equals("(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/LivingEntity;)V")) {
+                    sawNotifyCallInHurt = true;
+                }
                 if (insn instanceof MethodInsnNode call && call.name.equals("friendlyToMca")) {
                     assertEquals("(Z)Z", call.desc, path);
-                    assertTrue(call.getPrevious() instanceof MethodInsnNode friend && friend.name.equals("isFriend")
-                            && friend.desc.equals("(Lnet/minecraft/world/entity/EntityType;)Z"),
+                    AbstractInsnNode prev = call.getPrevious();
+                    assertTrue(prev instanceof MethodInsnNode friend && (
+                            (friend.name.equals("isFriend") && friend.desc.equals("(Lnet/minecraft/world/entity/EntityType;)Z"))
+                                    || (friend.name.equals("isVillageFriendly") && friend.desc.equals("(Lnet/minecraft/world/entity/Entity;)Z")
+                                    && method.name.equals("notifyNearbyGuards"))),
                             path + ": the guard-alert hook must sit directly after MCA's friend test");
+                    if (prev instanceof MethodInsnNode friend && friend.name.equals("isVillageFriendly")) {
+                        sawModernHook = true;
+                    }
                     hooks++;
                 }
             }
         }
         assertEquals(1, hooks, path + ": exactly one guard-alert hook");
+        if (sawModernHook) {
+            assertTrue(sawNotifyCallInHurt, path + ": hurt must invoke notifyNearbyGuards when using 7.8.0+ hook");
+        }
     }
 
     /** The native wrappers hand the raw damage to the scope, and a death hands none. */

@@ -76,10 +76,6 @@ public final class FenceGoodsRegistry {
         readTag(built, CrimeItemTags.FENCE_BUYS, defaultPrice, false, true);
         blacklistTag(built, CrimeItemTags.FENCE_BLACKLIST);
 
-        for (FencePriceLoader.FencePrice price : FencePriceLoader.prices()) {
-            built.contribute(price.item(), price.base(), price.sells(), price.buys(),
-                    price.sellsStated(), price.buysStated());
-        }
         for (IllicitGoodsProvider provider : PROVIDERS) {
             try {
                 provider.contribute(built);
@@ -87,6 +83,10 @@ public final class FenceGoodsRegistry {
                 CrimeDebug.compat("illicit-goods provider {} threw and was skipped: {}",
                         provider.getClass().getName(), t.toString());
             }
+        }
+        for (FencePriceLoader.FencePrice price : FencePriceLoader.prices()) {
+            built.contribute(price.item(), price.base(), price.sells(), price.buys(),
+                    price.sellsStated(), price.buysStated());
         }
         active = built;
         CrimeDebug.crime("fence goods rebuilt: {} tradeable item(s), {} blacklisted",

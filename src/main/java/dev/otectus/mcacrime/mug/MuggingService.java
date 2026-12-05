@@ -43,7 +43,7 @@ public final class MuggingService {
      */
     public static boolean wasMugging(UUID killer, UUID victim, long now) {
         Long stamp = RECENT.remove(new MugKey(killer, victim));
-        return stamp != null && now - stamp < MUG_WINDOW_TICKS;
+        return stamp != null && now >= stamp && now - stamp < MUG_WINDOW_TICKS;
     }
 
     /** Nonconsuming provenance read: a totem/canceled death must not erase the overt threat. */
@@ -56,8 +56,13 @@ public final class MuggingService {
         RECENT.keySet().removeIf(k -> k.mugger().equals(player));
     }
 
+    public static void clearRuntime() {
+        RECENT.clear();
+    }
+
     private static void sweep(long now) {
-        RECENT.entrySet().removeIf(entry -> now - entry.getValue() > MUG_WINDOW_TICKS * 4L);
+        RECENT.entrySet().removeIf(entry -> now >= entry.getValue()
+                && now - entry.getValue() > MUG_WINDOW_TICKS * 4L);
     }
 
 }

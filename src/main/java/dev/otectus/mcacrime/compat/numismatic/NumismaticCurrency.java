@@ -50,11 +50,15 @@ public final class NumismaticCurrency implements Currency {
     private final MethodHandle getValue;
     private final MethodHandle silentModify;
     private final MethodHandle modify;
+    @javax.annotation.Nullable
+    private final MethodHandle getAsValidStacks;
 
-    private NumismaticCurrency(MethodHandle getValue, MethodHandle silentModify, MethodHandle modify) {
+    private NumismaticCurrency(MethodHandle getValue, MethodHandle silentModify, MethodHandle modify,
+                               @javax.annotation.Nullable MethodHandle getAsValidStacks) {
         this.getValue = getValue;
         this.silentModify = silentModify;
         this.modify = modify;
+        this.getAsValidStacks = getAsValidStacks;
     }
 
     /**
@@ -74,8 +78,16 @@ public final class NumismaticCurrency implements Currency {
                 MethodType.methodType(void.class, Player.class, long.class));
         MethodHandle modify = lookup.findStatic(holder, "modify",
                 MethodType.methodType(void.class, Player.class, long.class));
+        MethodHandle getAsValidStacks = null;
+        try {
+            Class<?> converter = Class.forName("tallestred.numismaticoverhaul.currency.CurrencyConverter");
+            getAsValidStacks = lookup.findStatic(converter, "getAsValidStacks",
+                    MethodType.methodType(List.class, long.class));
+        } catch (Throwable ignored) {
+            // Older or shaded builds without CurrencyConverter still keep purse transactions working.
+        }
 
-        Currencies.register(new NumismaticCurrency(getValue, silentModify, modify));
+        Currencies.register(new NumismaticCurrency(getValue, silentModify, modify, getAsValidStacks));
         McaCrime.LOGGER.info("MCA: Crime registered the Numismatic Overhaul purse as '{}' "
                 + "(amounts are in bronze).", ID);
     }
@@ -131,21 +143,61 @@ public final class NumismaticCurrency implements Currency {
 
     @Override
     public Component format(long amount) {
-        return Component.translatable("mcacrime.currency.numismatic", amount);
+        long clamped = Math.max(0L, amount);
+        if (clamped == 0L) {
+            return Component.translatable("mcacrime.currency.numismatic.bronze", 0L);
+        }
+        long gold = clamped / 10_000L;
+        long silver = (clamped % 10_000L) / 100L;
+        long bronze = clamped % 100L;
+        net.minecraft.network.chat.MutableComponent out = Component.empty();
+        boolean first = true;
+        if (gold > 0L) {
+            out.append(Component.translatable("mcacrime.currency.numismatic.gold", gold));
+            first = false;
+        }
+        if (silver > 0L) {
+            if (!first) out.append(", ");
+            out.append(Component.translatable("mcacrime.currency.numismatic.silver", silver));
+            first = false;
+        }
+        if (bronze > 0L) {
+            if (!first) out.append(", ");
+            out.append(Component.translatable("mcacrime.currency.numismatic.bronze", bronze));
+        }
+        return out;
     }
 
     @Override
     public boolean hasItemForm() {
-        return false; // a purse balance; coins are minted on withdrawal, not by us
+        return getAsValidStacks != null;
     }
 
     @Override
+    @SuppressWarnings("unchecked")
     public List<ItemStack> toStacks(long amount) {
-        return List.of();
+        if (amount <= 0L || getAsValidStacks == null) {
+            return List.of();
+        }
+        try {
+            List<ItemStack> raw = (List<ItemStack>) getAsValidStacks.invoke(amount);
+            if (raw == null || raw.isEmpty()) {
+                return List.of();
+            }
+            java.util.ArrayList<ItemStack> copy = new java.util.ArrayList<>(raw.size());
+            for (ItemStack stack : raw) {
+                if (stack != null && !stack.isEmpty()) {
+                    copy.add(stack.copy());
+                }
+            }
+            return List.copyOf(copy);
+        } catch (Throwable failure) {
+            return List.of();
+        }
     }
 
     @Override
     public long stacksNeeded(long amount) {
-        return 0L;
+        return toStacks(amount).size();
     }
 }

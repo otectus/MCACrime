@@ -46,7 +46,7 @@ public final class FamilyBailScreen extends Screen {
         int buttonY = top + PANEL_H - 28;
 
         addRenderableWidget(Button.builder(
-                        Component.translatable("gui.mcacrime.bail.pay", quote.cost()), b -> {
+                        Component.translatable("gui.mcacrime.bail.pay", quote.costText()), b -> {
                             send();
                             if (minecraft != null) minecraft.setScreen(null);
                         })
@@ -91,7 +91,7 @@ public final class FamilyBailScreen extends Screen {
         line(graphics, left, top + 26, "gui.mcacrime.bail.relative", Component.literal(quote.relativeName()));
         line(graphics, left, top + 40, "gui.mcacrime.bail.offence",
                 Component.translatable(quote.offenceKey()));
-        line(graphics, left, top + 54, "gui.mcacrime.bail.cost", Component.literal(String.valueOf(quote.cost())));
+        line(graphics, left, top + 54, "gui.mcacrime.bail.cost", quote.costText());
         line(graphics, left, top + 68, "gui.mcacrime.bail.remaining",
                 Component.literal(TickFormat.compact(quote.remainingTicks())));
         graphics.drawString(font, Component.translatable(quote.releaseConditionKey()), left + 8, top + 86,

@@ -50,6 +50,7 @@ public final class ApologizeActionHandler implements CrimeActionHandler {
         if (!VictimMemoryService.apologize(level.getServer(), target.getUUID(), actor.id(), level.getGameTime()))
             return ActionResult.rejected("mcacrime.apologize.not_needed");
         if (McaCompat.getHearts(actor.asPlayer(), target) < 0) McaCompat.addHearts(actor.asPlayer(), target, 1);
+        dev.otectus.mcacrime.audio.CrimeSounds.amends(target);
         actor.sendMessage(Component.translatable("mcacrime.apologize.done"));
         return ActionResult.accepted("mcacrime.apologize.done");
     }

@@ -312,7 +312,8 @@ public final class DeviceLoading {
     }
 
     private static Refusal eligibility(ServerLevel level, CrimeWorldData data, Device device, LivingEntity subject) {
-        if (!subject.isAlive() || !RestraintService.restrainable(subject)) {
+        if (!subject.isAlive() || !RestraintService.restrainable(subject)
+                || !RestraintService.hostileTargetPermitted(subject)) {
             return Refusal.NOT_ELIGIBLE;
         }
         if (subject.level() != level) {

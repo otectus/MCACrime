@@ -315,6 +315,14 @@ public final class CrimeWorldData extends SavedData {
     /** How old a world may be when MCA: Crime first sees it and still count as new: one in-game day. */
     public static final long NEW_WORLD_TICKS = 24_000L;
 
+    /** External fiscal warrants' receipt outbox, consumer cursors and pending releases (0.8.2). */
+    private final dev.otectus.mcacrime.decree.ExternalWarrantLedger externalWarrants =
+            new dev.otectus.mcacrime.decree.ExternalWarrantLedger(this::setDirty, () -> !frozen());
+
+    public dev.otectus.mcacrime.decree.ExternalWarrantLedger externalWarrants() {
+        return externalWarrants;
+    }
+
     /** Royal decrees by id (0.7.8, schema 17). Never a crime record: see {@code decree/Decree}. */
     private final Map<UUID, dev.otectus.mcacrime.decree.Decree> decrees = new LinkedHashMap<>();
     // --- 0.7.5 (schema 15): the physical-restraint half of the model (§1.5) -----------------------
@@ -883,6 +891,9 @@ public final class CrimeWorldData extends SavedData {
     }
 
     public void removeCustody(UUID captive) {
+        if (frozen()) {
+            return;
+        }
         if (custody.remove(captive) != null) {
             setDirty();
         }
@@ -908,6 +919,9 @@ public final class CrimeWorldData extends SavedData {
     }
 
     public void removeRansom(UUID victim) {
+        if (frozen()) {
+            return;
+        }
         if (ransoms.remove(victim) != null) {
             setDirty();
         }
@@ -1333,6 +1347,9 @@ public final class CrimeWorldData extends SavedData {
     }
 
     public boolean dropDeadLetter(UUID operationId) {
+        if (frozen()) {
+            return false;
+        }
         if (deadLetters.removeIf(operation -> operation.operationId().equals(operationId))) {
             setDirty();
             return true;
@@ -2307,25 +2324,44 @@ public final class CrimeWorldData extends SavedData {
         return false;
     }
 
-    /** The one open decree against {@code offender} in {@code community}, if any. */
+    /**
+     * The one open royal decree against {@code offender} in {@code community}, if any. External fiscal warrants (0.8.2)
+     * are not royal decrees: a ruler's menu, withdrawal and payment never see them; see {@link #openDecrees}.
+     */
     public Optional<dev.otectus.mcacrime.decree.Decree> openDecree(@Nullable UUID offender,
                                                                    @Nullable CrimeCommunityKey community) {
         if (offender == null || community == null) {
             return Optional.empty();
         }
         for (dev.otectus.mcacrime.decree.Decree decree : decrees.values()) {
-            if (decree.open() && offender.equals(decree.offender()) && community.equals(decree.community())) {
+            if (decree.open() && !decree.isExternal() && offender.equals(decree.offender()) && community.equals(decree.community())) {
                 return Optional.of(decree);
             }
         }
         return Optional.empty();
     }
 
+    /** Every open decree, royal first then external, against {@code offender} in {@code community} (guards' view). */
+    public List<dev.otectus.mcacrime.decree.Decree> openDecrees(@Nullable UUID offender, @Nullable CrimeCommunityKey community) {
+        List<dev.otectus.mcacrime.decree.Decree> royal = new ArrayList<>();
+        List<dev.otectus.mcacrime.decree.Decree> external = new ArrayList<>();
+        if (offender == null || community == null) {
+            return royal;
+        }
+        for (dev.otectus.mcacrime.decree.Decree decree : decrees.values()) {
+            if (decree.open() && offender.equals(decree.offender()) && community.equals(decree.community())) {
+                (decree.isExternal() ? external : royal).add(decree);
+            }
+        }
+        royal.addAll(external);
+        return royal;
+    }
+
     /** How many decrees one capital holds open. */
     public int openDecreeCount(@Nullable UUID capitalId) {
         int count = 0;
         for (dev.otectus.mcacrime.decree.Decree decree : decrees.values()) {
-            if (decree.open() && decree.capitalId().equals(capitalId)) {
+            if (decree.open() && !decree.isExternal() && decree.capitalId().equals(capitalId)) {
                 count++;
             }
         }
@@ -2339,7 +2375,7 @@ public final class CrimeWorldData extends SavedData {
             return last;
         }
         for (dev.otectus.mcacrime.decree.Decree decree : decrees.values()) {
-            if (!decree.open() && offender.equals(decree.offender()) && community.equals(decree.community())) {
+            if (!decree.open() && !decree.isExternal() && offender.equals(decree.offender()) && community.equals(decree.community())) {
                 last = Math.max(last, decree.resolvedAt());
             }
         }
@@ -2846,8 +2882,12 @@ public final class CrimeWorldData extends SavedData {
         tag.put("serviceContracts", serviceContractList);
         // 0.7.8 (schema 17). Absent in every world written before this release, and absent reads as empty.
         ListTag decreeList = new ListTag();
-        decrees.values().forEach(decree -> decreeList.add(decree.save()));
+        ListTag externalList = new ListTag();
+        // External fiscal warrants (0.8.2) are kept apart, so an older MCA: Crime never reads one as a royal decree.
+        decrees.values().forEach(decree -> (decree.isExternal() ? externalList : decreeList).add(decree.save()));
         tag.put("decrees", decreeList);
+        tag.put("externalDecrees", externalList);
+        tag.put("externalWarrantState", externalWarrants.save());
         // 0.8.0 review (schema 19). Absent in every older world; the 18->19 step writes the legacy policy.
         permanentJailStore.save(tag);
         guardStore.save(tag);
@@ -3382,7 +3422,9 @@ public final class CrimeWorldData extends SavedData {
         }
         warnOverflow("service contract", data.serviceContracts.size(), MAX_SERVICE_CONTRACTS);
 
-        ListTag decreeList = tag.getList("decrees", Tag.TAG_COMPOUND);
+        ListTag decreeList = tag.getList("decrees", Tag.TAG_COMPOUND).copy();
+        decreeList.addAll(tag.getList("externalDecrees", Tag.TAG_COMPOUND));
+        data.externalWarrants.load(tag.getCompound("externalWarrantState"));
         for (int i = 0; i < decreeList.size(); i++) {
             dev.otectus.mcacrime.decree.Decree decree = dev.otectus.mcacrime.decree.Decree.load(decreeList.getCompound(i));
             if (decree != null) {

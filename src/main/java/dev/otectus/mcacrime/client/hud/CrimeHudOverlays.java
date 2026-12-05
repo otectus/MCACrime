@@ -5,13 +5,17 @@ import dev.otectus.mcacrime.McaCrime;
 import dev.otectus.mcacrime.McaCrimeConfig;
 import dev.otectus.mcacrime.client.ClientActionData;
 import dev.otectus.mcacrime.client.ClientCaptiveData;
+import dev.otectus.mcacrime.client.ClientGuardData;
 import dev.otectus.mcacrime.client.ClientSelfData;
 import dev.otectus.mcacrime.client.NameColors;
 import dev.otectus.mcacrime.client.screen.CrimeSprites;
+import dev.otectus.mcacrime.guard.PatrolPointFinder;
 import dev.otectus.mcacrime.util.TickFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
@@ -55,6 +59,9 @@ public final class CrimeHudOverlays {
         event.registerAbove(VanillaGuiLayers.HOTBAR, McaCrime.id("crime_restraint"),
                 (graphics, deltaTracker) ->
                         renderRestraints(graphics, graphics.guiWidth(), graphics.guiHeight()));
+        event.registerAbove(VanillaGuiLayers.HOTBAR, McaCrime.id("guard_patrol_hud"),
+                (graphics, deltaTracker) ->
+                        renderGuardDuty(graphics, graphics.guiWidth(), graphics.guiHeight()));
     }
 
     /**
@@ -65,7 +72,9 @@ public final class CrimeHudOverlays {
      * up by, rather than both being placed from the same edge and colliding on a small window.
      */
     private static void renderRestraints(GuiGraphics graphics, int width, int height) {
-        if (suppressed() || !McaCrimeConfig.CLIENT.hudRestraintPanel.get()) return;
+        if (suppressed()
+                || Minecraft.getInstance().screen instanceof net.minecraft.client.gui.screens.ChatScreen
+                || !McaCrimeConfig.CLIENT.hudRestraintPanel.get()) return;
         Minecraft mc = Minecraft.getInstance();
         java.util.List<RestraintHudSection.Row> rows =
                 RestraintHudSection.rows(mc.player.getUUID());
@@ -80,8 +89,9 @@ public final class CrimeHudOverlays {
 
         int boxW = RestraintHudSection.width(mc);
         int boxH = RestraintHudSection.height(rows.size());
-        CrimeHudLayout.Placement place = CrimeHudLayout.place(anchor(), width, height, boxW, boxH,
-                offsetX(), offsetY() + boxH + PAD);
+        int stackOffset = statusStackOffset(mc, width, height);
+        CrimeHudLayout.Placement place = CrimeHudLayout.placeStacked(anchor(), width, height, boxW, boxH,
+                offsetX(), offsetY(), stackOffset);
         graphics.pose().pushPose();
         graphics.pose().translate(place.x(), place.y(), 0);
         graphics.pose().scale(place.scale(), place.scale(), 1F);
@@ -164,16 +174,16 @@ public final class CrimeHudOverlays {
     // ------------------------------------------------------------------ status indicator
 
     /** Standing, Heat and Wanted at a glance, so the player is never guessing what the law thinks. */
-    private static void renderStatus(GuiGraphics graphics, int width, int height) {
-        if (suppressed() || Minecraft.getInstance().screen instanceof net.minecraft.client.gui.screens.ChatScreen) return;
+    private record StatusPanel(boolean showHeat, Component heat, Component custody, int width, int height) {}
+
+    private static StatusPanel statusPanel(Minecraft mc) {
         // Nothing at all when there is nothing to say: a lawful player with no Heat should not have a
         // permanent badge telling them so.
         boolean interesting = ClientSelfData.heat() > 0 || ClientSelfData.wanted() || ClientSelfData.legalTarget();
         boolean showHeat = interesting && McaCrimeConfig.CLIENT.hudStatusIndicator.get();
         Component custody = McaCrimeConfig.CLIENT.hudCustodyIndicator.get() ? custodyLine() : null;
-        if (!showHeat && custody == null) return;
+        if (!showHeat && custody == null) return null;
 
-        Minecraft mc = Minecraft.getInstance();
         Component heat = Component.translatable("gui.mcacrime.hud.heat", ClientSelfData.heat());
         Component badge = ClientSelfData.legalTarget()
                 ? Component.translatable("gui.mcacrime.hud.legal_target")
@@ -185,8 +195,43 @@ public final class CrimeHudOverlays {
         if (custody != null) lineWidth = Math.max(lineWidth, mc.font.width(custody));
         int boxW = lineWidth + PAD * 2;
         int boxH = (showHeat && custody != null ? 20 : 10) + PAD * 2;
+        return new StatusPanel(showHeat, heat, custody, boxW, boxH);
+    }
 
-        CrimeHudLayout.Placement place = CrimeHudLayout.place(anchor(), width, height, boxW, boxH,
+    private static int statusStackOffset(Minecraft mc, int width, int height) {
+        StatusPanel status = statusPanel(mc);
+        if (status == null) return 0;
+        if (anchor() == HudAnchor.BOTTOM_LEFT) {
+            CrimeHudLayout.Placement p = CrimeHudLayout.place(anchor(), width, height,
+                    status.width(), status.height(), offsetX(), offsetY());
+            return (int) Math.ceil(status.height() * p.scale()) + PAD;
+        }
+        return status.height() + PAD;
+    }
+
+    private static int topRightStackOffset(Minecraft mc, int width, int height) {
+        if (anchor() != HudAnchor.TOP_RIGHT) return 6;
+        int yOffset = offsetY();
+        StatusPanel status = statusPanel(mc);
+        if (status != null) {
+            yOffset += status.height() + PAD;
+        }
+        if (McaCrimeConfig.CLIENT.hudRestraintPanel.get()) {
+            java.util.List<RestraintHudSection.Row> rows = RestraintHudSection.rows(mc.player.getUUID());
+            if (!rows.isEmpty()) {
+                yOffset += RestraintHudSection.height(rows.size()) + PAD;
+            }
+        }
+        return yOffset;
+    }
+
+    private static void renderStatus(GuiGraphics graphics, int width, int height) {
+        if (suppressed() || Minecraft.getInstance().screen instanceof net.minecraft.client.gui.screens.ChatScreen) return;
+        Minecraft mc = Minecraft.getInstance();
+        StatusPanel status = statusPanel(mc);
+        if (status == null) return;
+
+        CrimeHudLayout.Placement place = CrimeHudLayout.place(anchor(), width, height, status.width(), status.height(),
                 offsetX(), offsetY());
         graphics.pose().pushPose();
         graphics.pose().translate(place.x(), place.y(), 0);
@@ -194,13 +239,15 @@ public final class CrimeHudOverlays {
         int x = 0;
         int y = 0;
 
-        CrimeSprites.hudPlate(graphics, x, y, boxW, boxH);
+        CrimeSprites.hudPlate(graphics, x, y, status.width(), status.height());
         // The band line stays a fill: it is one pixel tall and carries a colour, so a sprite for it
         // would be the same pixels plus a texture bind.
-        CrimeSprites.rule(graphics, x, y, boxW,
+        CrimeSprites.rule(graphics, x, y, status.width(),
                 0xFF000000 | (NameColors.rgb(ClientSelfData.band()) & 0xFFFFFF));
-        if (showHeat) graphics.drawString(mc.font, heat, PAD, PAD, 0xFFCCCCCC, false);
-        if (custody != null) graphics.drawString(mc.font, custody, PAD, PAD + (showHeat ? 10 : 0), 0xFFFFB060, false);
+        if (status.showHeat()) graphics.drawString(mc.font, status.heat(), PAD, PAD, 0xFFCCCCCC, false);
+        if (status.custody() != null) {
+            graphics.drawString(mc.font, status.custody(), PAD, PAD + (status.showHeat() ? 10 : 0), 0xFFFFB060, false);
+        }
         graphics.pose().popPose();
     }
 
@@ -224,5 +271,102 @@ public final class CrimeHudOverlays {
         }
 
         return line;
+    }
+
+    // ------------------------------------------------------------------ guard duty / patrol tracker
+
+    private static void renderGuardDuty(GuiGraphics graphics, int width, int height) {
+        if (suppressed() || Minecraft.getInstance().screen instanceof net.minecraft.client.gui.screens.ChatScreen) {
+            return;
+        }
+        if (McaCrimeConfig.CLIENT.patrolWaypointStyle.get() == McaCrimeConfig.PatrolWaypointStyle.OFF) {
+            return;
+        }
+        if (!ClientGuardData.hasTask()) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        boolean patrol = ClientGuardData.isPatrol();
+        Component header;
+        Component line2;
+        if (patrol) {
+            int total = ClientGuardData.waypoints().size();
+            int done = Math.min(total, ClientGuardData.progress());
+            header = Component.translatable("gui.mcacrime.hud.patrol.progress", done, total,
+                    ClientGuardData.villageName());
+            BlockPos next = ClientGuardData.nextWaypoint();
+            if (next == null) {
+                line2 = Component.translatable("gui.mcacrime.hud.patrol.complete");
+            } else if (!mc.level.dimension().location().equals(ClientGuardData.taskDimension())) {
+                line2 = Component.translatable("gui.mcacrime.hud.patrol.wrong_dimension",
+                        ClientGuardData.taskDimension().getPath());
+            } else {
+                double dx = (next.getX() + 0.5D) - mc.player.getX();
+                double dz = (next.getZ() + 0.5D) - mc.player.getZ();
+                int dist = (int) Math.round(Math.sqrt(dx * dx + dz * dz));
+                String arrow = relativeArrow(mc.player.getYRot(), dx, dz);
+                String cardinal = PatrolPointFinder.cardinalDirection(mc.player.blockPosition(), next);
+                String label = ClientGuardData.labelAt(ClientGuardData.progress());
+                String targetName = label.isEmpty()
+                        ? next.getX() + ", " + next.getY() + ", " + next.getZ()
+                        : label;
+                line2 = Component.translatable("gui.mcacrime.hud.patrol.target",
+                        arrow, cardinal, dist, targetName);
+            }
+        } else {
+            header = Component.translatable("gui.mcacrime.hud.guard_task",
+                    Component.translatable("mcacrime.guard.kind." + ClientGuardData.taskKind()),
+                    ClientGuardData.villageName());
+            line2 = Component.literal(ClientGuardData.taskSummary());
+        }
+
+        long rem = ClientGuardData.ticksRemaining();
+        Component line3 = rem > 0L && rem <= 2400L
+                ? Component.translatable("gui.mcacrime.hud.patrol.expires", TickFormat.clock(rem))
+                : null;
+
+        int boxW = Math.max(mc.font.width(header), mc.font.width(line2));
+        if (line3 != null) {
+            boxW = Math.max(boxW, mc.font.width(line3));
+        }
+        boxW += PAD * 2 + 2;
+        int lines = line3 != null ? 3 : 2;
+        int boxH = lines * 10 + PAD * 2;
+
+        int yOffset = topRightStackOffset(mc, width, height);
+        int xOffset = anchor() == HudAnchor.TOP_RIGHT ? offsetX() : 6;
+        CrimeHudLayout.Placement place = CrimeHudLayout.place(HudAnchor.TOP_RIGHT, width, height, boxW, boxH,
+                xOffset, yOffset);
+        graphics.pose().pushPose();
+        graphics.pose().translate(place.x(), place.y(), 0);
+        graphics.pose().scale(place.scale(), place.scale(), 1F);
+        CrimeSprites.hudPlate(graphics, 0, 0, boxW, boxH);
+        CrimeSprites.rule(graphics, 0, 0, boxW, 0xFFFFC845);
+        graphics.drawString(mc.font, header, PAD, PAD, 0xFFFFE082, false);
+        graphics.drawString(mc.font, line2, PAD, PAD + 10, 0xFFE6EDF3, false);
+        if (line3 != null) {
+            graphics.drawString(mc.font, line3, PAD, PAD + 20, 0xFFFFA85C, false);
+        }
+        graphics.pose().popPose();
+    }
+
+    /** Eight-way relative arrow from player facing yaw to target delta (dx, dz). */
+    public static String relativeArrow(float playerYawDeg, double dx, double dz) {
+        if (dx * dx + dz * dz < 1.0D) {
+            return "*";
+        }
+        double targetYaw = Math.toDegrees(Math.atan2(-dx, dz));
+        double rel = Mth.wrapDegrees(targetYaw - playerYawDeg);
+        int sector = Math.floorMod((int) Math.round(rel / 45.0D), 8);
+        return switch (sector) {
+            case 0 -> "\u2191";
+            case 1 -> "\u2197";
+            case 2 -> "\u2192";
+            case 3 -> "\u2198";
+            case 4 -> "\u2193";
+            case 5 -> "\u2199";
+            case 6 -> "\u2190";
+            default -> "\u2196";
+        };
     }
 }

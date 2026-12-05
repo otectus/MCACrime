@@ -15,6 +15,7 @@ import dev.otectus.mcacrime.locks.LockTargetNormalizer;
 import dev.otectus.mcacrime.state.world.CrimeWorldData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -37,6 +38,7 @@ import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -190,7 +192,7 @@ public class PadlockEntity extends HangingEntity implements LockHolder, IEntityW
     /** A padlock only hangs on a block the {@code mcacrime:lockable_blocks} tag names. */
     public boolean onSuitableBlock() {
         try {
-            return level().getBlockState(this.pos).is(LockTags.LOCKABLE_BLOCKS);
+            return dev.otectus.mcacrime.locks.LockTags.isLockable(level().getBlockState(this.pos));
         } catch (RuntimeException unloaded) {
             return true; // an unloaded chunk is not a missing block; wait rather than drop
         }
@@ -343,7 +345,9 @@ public class PadlockEntity extends HangingEntity implements LockHolder, IEntityW
             return false;
         }
         reinforcedWith = id;
-        stack.shrink(1);
+        if (!player.isCreative()) {
+            stack.shrink(1);
+        }
         CrimeWorldData data = LockService.data(level());
         if (lockId != null) {
             LockService.setReinforced(data, lockId, true);
@@ -369,6 +373,7 @@ public class PadlockEntity extends HangingEntity implements LockHolder, IEntityW
         detaching = true;
         dropStacks();
         CrimeWorldData data = LockService.data(level());
+        LockService.setReinforced(data, lockId, false);
         LockService.detach(data, lockId);
         playSound(SoundEvents.CHAIN_BREAK, 1.0F, 1.0F);
         discard();
@@ -389,6 +394,7 @@ public class PadlockEntity extends HangingEntity implements LockHolder, IEntityW
             dropReinforcement();
         }
         CrimeWorldData data = LockService.data(level());
+        LockService.setReinforced(data, lockId, false);
         LockService.detach(data, lockId);
         CrimeSounds.lockPicked(level(), this.pos);
         discard();
@@ -446,13 +452,20 @@ public class PadlockEntity extends HangingEntity implements LockHolder, IEntityW
         }
         detaching = true;
         dropStacks();
-        LockService.detach(LockService.data(level()), lockId);
+        CrimeWorldData data = LockService.data(level());
+        LockService.setReinforced(data, lockId, false);
+        LockService.detach(data, lockId);
         playSound(SoundEvents.CHAIN_BREAK, 1.0F, 1.0F);
     }
 
     private void dropStacks() {
         if (!generated) {
-            spawnAtLocation(new ItemStack(CrimeItems.PADLOCK.get()), 0.0F);
+            ItemStack drop = new ItemStack(CrimeItems.PADLOCK.get());
+            if (lockId != null) {
+                UUID boundLockId = lockId;
+                CustomData.update(DataComponents.CUSTOM_DATA, drop, tag -> tag.putUUID(TAG_LOCK_ID, boundLockId));
+            }
+            spawnAtLocation(drop, 0.0F);
         }
         dropReinforcement();
     }

@@ -147,12 +147,26 @@ public final class TownsteadReactions {
         if (server == null) {
             return;
         }
+        UUID sentenceId = dev.otectus.mcacrime.state.CrimeAttachments.getIfPresent(player)
+                .map(dev.otectus.mcacrime.state.PlayerCrimeData::getJail)
+                .map(dev.otectus.mcacrime.jail.JailState::getSentenceId)
+                .orElse(null);
         CrimeCommunityKey community = communityFor(server, player.getUUID()).orElse(null);
-        if (community == null) {
+        onSentenceServed(server, player, sentenceId, community);
+    }
+
+    /**
+     * Queues {@code CUSTODY_ENDED} using a snapshotted sentence id and community captured before
+     * release clears the player's jail and marks their bound cases served (BUG-005).
+     */
+    public static void onSentenceServed(@Nullable MinecraftServer server, @Nullable ServerPlayer player,
+                                        @Nullable UUID sentenceId, @Nullable CrimeCommunityKey community) {
+        if (server == null || player == null || community == null) {
             return;
         }
+        Object subjectKey = sentenceId != null ? sentenceId : player.getUUID();
         enqueue(server, TownsteadReactionEvent.CUSTODY_ENDED, community, levelOf(server, player),
-                player.blockPosition(), sentenceKey(player));
+                player.blockPosition(), subjectKey);
     }
 
     // ------------------------------------------------------------------ enqueue

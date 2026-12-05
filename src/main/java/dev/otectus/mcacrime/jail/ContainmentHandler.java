@@ -2,8 +2,10 @@ package dev.otectus.mcacrime.jail;
 
 import dev.otectus.mcacrime.McaCrime;
 import dev.otectus.mcacrime.state.CrimeAttachments;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.event.entity.EntityTeleportEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -43,6 +45,26 @@ public final class ContainmentHandler {
                 JailRegion.contains(jail.getJailAnchor(), jail.getJailRadius(), jail.getJailDim(),
                         event.getPos(), posDim))) {
             event.setCanceled(true); // can't mine out of a CONTAINMENT/REINFORCED jail
+        }
+    }
+
+    @SubscribeEvent
+    public static void onTeleport(EntityTeleportEvent event) {
+        if (event instanceof EntityTeleportEvent.TeleportCommand
+                || event instanceof EntityTeleportEvent.SpreadPlayersCommand) {
+            return;
+        }
+        if (!(event.getEntity() instanceof ServerPlayer player)) {
+            return;
+        }
+        JailState jail = CrimeAttachments.get(player).getJail();
+        if (jail == null || jail.isCuffEscape() || JailConfine.mode(jail) == JailContainmentMode.PHYSICAL) {
+            return;
+        }
+        ResourceLocation dim = player.level().dimension().location();
+        BlockPos target = BlockPos.containing(event.getTargetX(), event.getTargetY(), event.getTargetZ());
+        if (!JailRegion.contains(jail.getJailAnchor(), jail.getJailRadius(), jail.getJailDim(), target, dim)) {
+            event.setCanceled(true);
         }
     }
 

@@ -33,40 +33,40 @@ public final class CaptiveActionScreen extends CrimeInteractionScreen {
 
     @Override
     protected int extraHeaderHeight() {
-        return HEADER_LINES * 11 + 4;
+        return HEADER_LINES * 12 + 4;
     }
 
     @Override
     protected void renderExtraHeader(GuiGraphics graphics, int left, int top, int width) {
-        int y = top;
+        int y = top + 2;
 
         String captor = ClientCaptiveData.captor();
         graphics.drawString(font, captor.isEmpty()
                         ? Component.translatable("gui.mcacrime.captive.held_by_unknown")
                         : Component.translatable("gui.mcacrime.captive.held_by", captor),
                 left, y, PanelColours.TEXT, false);
-        y += 11;
+        y += 12;
 
         graphics.drawString(font, Component.translatable(
                         ClientCaptiveData.lawful() ? "gui.mcacrime.captive.lawful" : "gui.mcacrime.captive.unlawful"),
                 left, y, ClientCaptiveData.lawful()
                         ? PanelColours.TEXT_MUTED : PanelColours.onPanel(UNLAWFUL), false);
-        y += 11;
+        y += 12;
+
+        boolean channelling = ClientActionData.channelling();
+        Component progress = channelling ? Component.translatable("gui.mcacrime.captive.working") : null;
+        int capMaxW = channelling ? Math.max(40, width - font.width(progress) - 6) : width;
 
         long cap = ClientCaptiveData.capRemainingTicks();
-        if (cap > 0L) {
-            graphics.drawString(font,
-                    Component.translatable("gui.mcacrime.captive.cap", TickFormat.clock(cap)),
-                    left, y, PanelColours.TEXT_MUTED, false);
-        } else {
-            graphics.drawString(font, Component.translatable("gui.mcacrime.captive.cap_none"),
-                    left, y, PanelColours.TEXT_DISABLED, false);
-        }
+        Component capText = cap > 0L
+                ? Component.translatable("gui.mcacrime.captive.cap", TickFormat.clock(cap))
+                : Component.translatable("gui.mcacrime.captive.cap_none");
+        graphics.drawString(font, font.plainSubstrByWidth(capText.getString(), capMaxW),
+                left, y, PanelColours.TEXT_MUTED, false);
 
         // The escape bar, when one is running, is drawn by the HUD overlay rather than duplicated here:
         // a captive working at their restraints is usually looking at the world, not at this panel.
-        if (ClientActionData.channelling()) {
-            Component progress = Component.translatable("gui.mcacrime.captive.working");
+        if (progress != null) {
             graphics.drawString(font, progress, left + width - font.width(progress), y,
                     PanelColours.TEXT_MUTED, false);
         }

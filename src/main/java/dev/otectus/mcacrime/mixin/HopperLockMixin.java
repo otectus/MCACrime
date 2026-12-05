@@ -38,13 +38,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(HopperBlockEntity.class)
 public abstract class HopperLockMixin {
 
-    /** Extraction: the container a hopper is pulling from, one block above it. */
+    /** Extraction: the container a hopper is pulling from above, or inserting into a locked hopper block. */
     @Inject(method = "suckInItems", at = @At("HEAD"), cancellable = true)
     private static void mcacrime$lockedSourceYieldsNothing(Level level, Hopper hopper,
                                                            CallbackInfoReturnable<Boolean> cir) {
         BlockPos above = BlockPos.containing(hopper.getLevelX(), hopper.getLevelY() + 1.0D,
                 hopper.getLevelZ());
-        if (LockProtection.blocksAutomation(level, above, LockAutomationPolicy.Operation.EXTRACT)) {
+        if (LockProtection.blocksAutomation(level, above, LockAutomationPolicy.Operation.EXTRACT)
+                || (hopper instanceof HopperBlockEntity be
+                && LockProtection.blocksAutomation(level, be.getBlockPos(), LockAutomationPolicy.Operation.INSERT))) {
             cir.setReturnValue(Boolean.FALSE);
         }
     }
@@ -59,7 +61,8 @@ public abstract class HopperLockMixin {
             return;
         }
         BlockPos target = pos.relative(state.getValue(HopperBlock.FACING));
-        if (LockProtection.blocksAutomation(level, target, LockAutomationPolicy.Operation.INSERT)) {
+        if (LockProtection.blocksAutomation(level, pos, LockAutomationPolicy.Operation.EXTRACT)
+                || LockProtection.blocksAutomation(level, target, LockAutomationPolicy.Operation.INSERT)) {
             cir.setReturnValue(Boolean.FALSE);
         }
     }

@@ -2,8 +2,10 @@ package dev.otectus.mcacrime.enforcement;
 
 import dev.otectus.mcacrime.McaCrime;
 import dev.otectus.mcacrime.McaCrimeConfig;
+import dev.otectus.mcacrime.ai.NpcAwareness;
 import dev.otectus.mcacrime.compat.McaCompat;
 import dev.otectus.mcacrime.crime.type.CrimeIds;
+import dev.otectus.mcacrime.detect.EntitySelectors;
 import dev.otectus.mcacrime.detect.WitnessResult;
 import dev.otectus.mcacrime.incident.IncidentService;
 import dev.otectus.mcacrime.item.contraband.ContrabandInventoryScanner;
@@ -106,12 +108,13 @@ public final class ContrabandSearchService {
             }
             boolean suspicious = OutlawResolver.resolve(player).lawfulCombatTarget();
             AABB box = player.getBoundingBox().inflate(radius);
-            for (LivingEntity guard : level.getEntitiesOfClass(LivingEntity.class, box, McaCompat::isGuard)) {
+            for (LivingEntity guard : level.getEntitiesOfClass(LivingEntity.class, box,
+                    entity -> EntitySelectors.isAvailableResponder(entity) && NpcAwareness.canRespondAsGuard(entity))) {
                 UUID guardId = guard.getUUID();
                 if (!busy.add(guardId)) {
                     continue; // one candidate per guard per pass
                 }
-                boolean lineOfSight = guard.hasLineOfSight(player);
+                boolean lineOfSight = NpcAwareness.canSeeNow(guard, player);
                 Watch previous = WATCHES.get(guardId);
                 long carried = previous != null && player.getUUID().equals(previous.player())
                         ? previous.losTicks() : 0L;
@@ -221,8 +224,10 @@ public final class ContrabandSearchService {
     private static void charge(ServerLevel level, ServerPlayer player, List<ContrabandProbe> listed,
                                long fingerprint, long now, boolean perStack) {
         McaCrimeConfig.Common c = McaCrimeConfig.COMMON;
-        Long karma = c.contrabandKarma.get() < 0L ? null : -Math.abs(c.contrabandKarma.get());
-        Long heat = c.contrabandHeat.get() < 0L ? null : c.contrabandHeat.get();
+        int rawKarma = c.contrabandKarma.get();
+        int rawHeat = c.contrabandHeat.get();
+        Long karma = rawKarma < 0 ? null : -Math.abs((long) rawKarma);
+        Long heat = rawHeat < 0 ? null : (long) rawHeat;
         Set<ResourceLocation> charged = new LinkedHashSet<>();
         for (ContrabandProbe probe : listed) {
             if (!perStack && !charged.isEmpty()) {

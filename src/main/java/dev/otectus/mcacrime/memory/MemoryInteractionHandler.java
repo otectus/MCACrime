@@ -148,7 +148,26 @@ public final class MemoryInteractionHandler {
         }
         if (afraid && CrimeReactionService.stateOf(villager.getUUID()) == VictimReactionState.CALM)
             CrimeReactionService.trigger(player.serverLevel(), villager, player.getUUID(), VictimReactionState.FLEEING, null);
+        // Because MCA's normal interaction screen was blocked above, still grant Crime menu access when
+        // the player is armed, configured for MENU_ONLY apologies, or holds a guard/custody reason on them.
+        if (shouldFallbackToCrimeMenu(player, villager)) {
+            CrimeActionService.openMenu(player, villager.getUUID());
+        }
         return true;
+    }
+
+    private static boolean shouldFallbackToCrimeMenu(ServerPlayer player, LivingEntity villager) {
+        if (WeaponDetector.drawnWeapon(player).isPresent()) {
+            return true;
+        }
+        if (McaCrimeConfig.COMMON.emptyHandApologyMode.get() == ApologyInteractionPolicy.Mode.MENU_ONLY) {
+            return true;
+        }
+        if (CustodyRegistry.isCaptive(player.getServer(), villager.getUUID())) {
+            return true;
+        }
+        var task = dev.otectus.mcacrime.guard.GuardService.currentTask(player).orElse(null);
+        return task != null && villager.getUUID().equals(task.subject());
     }
 
     /**

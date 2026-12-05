@@ -208,4 +208,9 @@ public final class CrimeMaintenanceSweep {
     public static void clearAll() {
         lastRunAt = Long.MIN_VALUE;
     }
+
+    /** Resets the sweep timer on server shutdown. */
+    public static void reset() {
+        clearAll();
+    }
 }

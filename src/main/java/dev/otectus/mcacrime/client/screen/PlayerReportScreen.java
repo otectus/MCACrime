@@ -40,8 +40,10 @@ public final class PlayerReportScreen extends Screen {
         for (int slot = 0; slot < PAGE_SIZE && start + slot < rows.size(); slot++) {
             int index = start + slot;
             var row = rows.get(index);
-            Component label = Component.empty().append(row.suspectName()).append(" — ")
+            Component base = Component.empty().append(row.suspectName()).append(" — ")
                     .append(Component.translatable(crimeKey(row)));
+            Component label = index == selected
+                    ? Component.literal("> ").append(base).append(" <") : base;
             addRenderableWidget(Button.builder(label, button -> { selected = index; rebuild(); })
                     .bounds(left + 10, top + 30 + slot * 23, PANEL_W - 20, 20).build());
         }
@@ -81,14 +83,15 @@ public final class PlayerReportScreen extends Screen {
         graphics.drawCenteredString(font, title, left + PANEL_W / 2, top + 10, PanelColours.TEXT);
         if (packet.menu().choices().isEmpty()) {
             graphics.drawCenteredString(font, Component.translatable(packet.menu().emptyReasonKey()),
-                    left + PANEL_W / 2, top + 70, PanelColours.TEXT_MUTED);
-        } else if (selected >= 0) {
+                    left + PANEL_W / 2, top + 70, PanelColours.TEXT);
+        } else if (selected >= 0 && selected < packet.menu().choices().size()) {
             var row = packet.menu().choices().get(selected);
             graphics.drawString(font, font.plainSubstrByWidth(row.area().getString(), 130),
-                    left + 12, top + 151, PanelColours.TEXT_MUTED, false);
-            graphics.drawString(font, Component.translatable("gui.mcacrime.report.age",
-                    TickFormat.compact(Math.max(0L, packet.menu().issuedAt() - row.occurredAt()))),
-                    left + 150, top + 151, PanelColours.TEXT_MUTED, false);
+                    left + 12, top + 150, PanelColours.TEXT, false);
+            Component age = Component.translatable("gui.mcacrime.report.age",
+                    TickFormat.compact(Math.max(0L, packet.menu().issuedAt() - row.occurredAt())));
+            graphics.drawString(font, font.plainSubstrByWidth(age.getString(), PANEL_W - 162),
+                    left + 150, top + 150, PanelColours.TEXT, false);
         }
     }
 

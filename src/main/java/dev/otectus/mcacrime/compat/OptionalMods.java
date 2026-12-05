@@ -76,7 +76,7 @@ public final class OptionalMods {
                 "Silence drains the magic pool through compat/mana, version-probed");
         adapted("ars_nouveau", "Ars Nouveau",
                 "Silence drains the mana capability through compat/mana, version-probed");
-        adapted("mana-and-artifice", "Mana and Artifice",
+        adapted("mna", "Mana and Artifice",
                 "Silence drains the casting resource through compat/mana, version-probed");
 
         // Inventory providers: a real adapter, because a search has to be able to see those slots.
@@ -84,6 +84,8 @@ public final class OptionalMods {
                 "curio slots become searchable through compat/inventory, version-probed");
         adapted("cosmeticarmorreworked", "Cosmetic Armor Reworked",
                 "cosmetic slots become searchable through compat/inventory, version-probed");
+        adapted("immersive_jewelry", "Immersive Jewelry",
+                "built-in jewelry slots become searchable through compat/inventory when active, version-probed");
 
         // Downed-state mod: a real adapter, because "downed" is a state only it knows about.
         adapted("playerrevive", "PlayerRevive",
@@ -156,19 +158,47 @@ public final class OptionalMods {
      * the question an operator actually has is "what is MCA: Crime doing about the mods I run".
      */
     public static List<String> report() {
+        boolean adaptersEnabled = optionalAdaptersEnabled();
         List<String> lines = new ArrayList<>();
         for (Entry entry : TABLE.values()) {
             if (!installed(entry.modId())) {
                 continue;
             }
+            String outcome = switch (entry.support()) {
+                case ADAPTED -> adaptedOutcome(entry.modId(), adaptersEnabled);
+                case ENFORCED -> "covered by server-side enforcement";
+                case NO_CLAIM -> "no support claimed";
+            };
             lines.add("MCA: Crime — " + entry.displayName() + " " + version(entry.modId()) + ": "
-                    + switch (entry.support()) {
-                        case ADAPTED -> "adapted";
-                        case ENFORCED -> "covered by server-side enforcement";
-                        case NO_CLAIM -> "no support claimed";
-                    }
-                    + " (" + entry.note() + ")");
+                    + outcome + " (" + entry.note() + ")");
         }
         return lines;
+    }
+
+    private static boolean optionalAdaptersEnabled() {
+        try {
+            return dev.otectus.mcacrime.McaCrimeConfig.COMMON.optionalAdaptersEnabled.get();
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    private static String adaptedOutcome(String modId, boolean adaptersEnabled) {
+        if ("epicfight".equals(modId) || CapitalsBridge.MOD_ID.equals(modId)) {
+            return "adapted";
+        }
+        if (!adaptersEnabled) {
+            return "disabled by config";
+        }
+        if (ManaCompat.SUPPORTED_MOD_IDS.contains(modId)) {
+            return ManaCompat.isBound(modId) ? "adapted" : "unsupported build — Silence drains nothing";
+        }
+        if (InventoryCompat.SUPPORTED_MOD_IDS.contains(modId)) {
+            return InventoryCompat.isBound(modId) ? "adapted" : "unsupported build — slots not searchable";
+        }
+        if ("playerrevive".equals(modId)) {
+            return ReviveCompat.isBound() ? "adapted" : "unsupported build — downed state unavailable";
+        }
+        return "adapted";
     }
 }

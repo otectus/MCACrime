@@ -472,6 +472,7 @@ public final class GuardEnforcement {
         NpcCriminalPursuit.clearAll();
         NpcCustodyService.clearAll();
         BountyService.clearAll();
+        dev.otectus.mcacrime.state.world.CrimeMaintenanceSweep.reset();
     }
 
     /** A direct victim/witness report gives nearby guards a bounded basis to challenge this player. */

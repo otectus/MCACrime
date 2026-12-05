@@ -303,6 +303,7 @@ ext.townsteadProbeNamedPairs = [
         // property          : [label, the MCA build that jar is paired with]
         'townstead076Jar'    : ['published-0.7.6', '7.7.36-beta.3+1.21.1'],
         'townstead080Jar'    : ['0.8.0', '7.7.37+1.21.1'],
+        'townstead081Jar'    : ['published-0.8.1', '7.8.0-beta.1+1.21.1'],
 ]
 ext.townsteadProbePairs = []
 townsteadProbeNamedPairs.each { property, pair ->
@@ -349,7 +350,7 @@ tasks.register('townsteadProbeTest', Test) {
     onlyIf {
         if (townsteadProbePairs.isEmpty() && !requireTownsteadProbe) {
             logger.lifecycle('townsteadProbeTest: no Townstead jar supplied (-Ptownstead076Jar, -Ptownstead080Jar, '
-                    + 'or -PtownsteadJar with -PtownsteadMca); skipping (nothing to probe against).')
+                    + '-Ptownstead081Jar, or -PtownsteadJar with -PtownsteadMca); skipping (nothing to probe against).')
             return false
         }
         true
@@ -578,6 +579,10 @@ def apiReadModel = [
         'dev/otectus/mcacrime/decree/DecreeProvenance',
         'dev/otectus/mcacrime/decree/DecreeReason',
         'dev/otectus/mcacrime/decree/DecreeState',
+        // 0.8.2: an external fiscal warrant rides on a decree, and CrimeWorldData names its ledger.
+        'dev/otectus/mcacrime/decree/ExternalWarrant',
+        'dev/otectus/mcacrime/decree/ExternalWarrantLedger',
+        'dev/otectus/mcacrime/decree/ExternalWarrantLedger$Receipt',
         'dev/otectus/mcacrime/detention/DetentionKind',
         'dev/otectus/mcacrime/detention/DetentionRecord',
         'dev/otectus/mcacrime/dialogue/DialogueContext',
@@ -750,7 +755,9 @@ tasks.register('checkJarContents') {
         def forbidden = ['net/minecraftforge/', 'net/conczin/mca/', 'forge/net/conczin/mca/',
                          'forge/net/mca/', 'net/mca/', 'dev/architectury/', 'me/shedaniel/',
                          'dev/otectus/mcareputation/', 'dev/otectus/mcaquests/',
-                         'dev/otectus/mcaconversations/', 'org/junit/', 'melonslise/locks/',
+                         'dev/otectus/mcaconversations/', 'dev/otectus/mcakingdoms/',
+                         'dev/otectus/mcacorpses/', 'com/majesttyx/mcacapitals/',
+                         'io/github/mortuusars/', 'org/junit/', 'melonslise/locks/',
                          'com/aetherianartificer/townstead/',
                          'dev/otectus/mcacrime/gametest/']
         // Text entries whose expanded content is inspected below (spec 13.4).

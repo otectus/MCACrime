@@ -192,6 +192,21 @@ public final class FenceMerchant implements Merchant {
         // Only the client-side merchant is ever told its offers; the server built these and keeps them.
     }
 
+    /** Marks any offers whose persisted stock has run out or whose epoch rotated as out of stock. */
+    public void syncStock() {
+        boolean currentEpoch = stock.isCurrent(epoch);
+        for (MerchantOffer offer : offers) {
+            FenceOffer origin = origins.get(offer);
+            if (origin == null) {
+                continue;
+            }
+            String offerId = FenceStockRecord.offerId(origin.item(), origin.playerSells());
+            if (!currentEpoch || stock.uses(offerId) >= maxUses) {
+                offer.setToOutOfStock();
+            }
+        }
+    }
+
     @Override
     public void notifyTrade(MerchantOffer offer) {
         FenceOffer origin = origins.get(offer);
@@ -204,6 +219,7 @@ public final class FenceMerchant implements Merchant {
         // is to spend nothing and say nothing.
         String offerId = FenceStockRecord.offerId(origin.item(), origin.playerSells());
         if (!stock.isCurrent(epoch) || !stock.tryConsume(offerId, maxUses)) {
+            offer.setToOutOfStock();
             CrimeDebug.crime("fence {} refused a trade of {}: stock exhausted or the stocking changed",
                     fenceId(), origin.item());
             return;

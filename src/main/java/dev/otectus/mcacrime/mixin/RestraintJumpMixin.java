@@ -1,7 +1,7 @@
 package dev.otectus.mcacrime.mixin;
 
+import dev.otectus.mcacrime.enforcement.RestraintHandlers;
 import dev.otectus.mcacrime.restraint.RestraintAction;
-import dev.otectus.mcacrime.restraint.RestraintService;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -28,10 +28,10 @@ public abstract class RestraintJumpMixin {
     @Inject(method = "jumpFromGround", at = @At("HEAD"), cancellable = true)
     private void mcacrime$restraintBlocksJump(CallbackInfo ci) {
         LivingEntity self = (LivingEntity) (Object) this;
-        if (!(self instanceof ServerPlayer)) {
+        if (!(self instanceof ServerPlayer player)) {
             return; // the server decides; the client's own attempt is corrected by the server anyway
         }
-        if (!RestraintService.policy(self).permits(RestraintAction.JUMP)) {
+        if (!RestraintHandlers.permits(player, RestraintAction.JUMP)) {
             ci.cancel();
         }
     }

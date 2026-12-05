@@ -87,7 +87,7 @@ class MixinConfigTest {
                 "ThiefBrainMixin",
                 "ThiefGossipMixin",
                 "ThiefPoiValidationMixin"), mixins(CONFIG, "mixins"));
-        assertEquals(List.of("client.RestraintPoseMixin"), mixins(CONFIG, "client"));
+        assertEquals(List.of("client.RestraintPoseMixin", "client.ScreenAccessor"), mixins(CONFIG, "client"));
     }
 
     /**

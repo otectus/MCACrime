@@ -6,6 +6,7 @@ import dev.otectus.mcacrime.client.ClientCriminalJobData;
 import dev.otectus.mcacrime.client.ClientWeaponPolicy;
 import dev.otectus.mcacrime.compat.McaCompat;
 import dev.otectus.mcacrime.job.CriminalJob;
+import dev.otectus.mcacrime.mixin.client.ScreenAccessor;
 import dev.otectus.mcacrime.network.CrimeNetwork;
 import dev.otectus.mcacrime.network.RequestActionMenuC2SPacket;
 import net.minecraft.client.Minecraft;
@@ -18,41 +19,44 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.api.distmarker.Dist;
-import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
-
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
 /**
- * Client-only, package-root-neutral bridge that contributes a real narrated widget to MCA's interaction
- * screen without replacing MCA JSON or sending MCA packets. The screen-init event keeps the shipped
- * jar independent of MCA's client package names; the server still validates the exact UUID.
+ * Client-only, package-root-neutral bridge that injects a "Crime" button into MCA's native villager
+ * interaction screen ({@code InteractScreen}) without modifying MCA assets or naming any MCA type.
  *
- * <p>This button stays a stock {@link Button}, drawn from vanilla's own widget texture, and is the one
- * place in the mod that deliberately does <em>not</em> use {@code CrimeSprites}. It is the only button
- * we draw inside somebody else's screen: matching this mod's chrome would make it the one foreign
- * element in MCA's panel, which is the opposite of what a bridge is for.
- *
- * <p>Since 0.5.1 the button sits at the bottom, under MCA's own widgets rather than at a hardcoded
- * offset: the panel is a different height on different MCA builds and at different GUI scales, so the
- * placement is measured from the widgets actually on the screen and only falls back to the screen edge
- * when there are none. Unarmed players may open peaceful options, including apologies. The server
- * filters coercive actions when a drawn weapon is required.
- *
- * <p>The gate here is convenience only. {@code CrimeActionService.openMenu} re-checks it against the
- * server's own config and action availability, so a client that skips the button gains nothing.
+ * <p>MCA's {@code InteractScreen#init()} adds no widgets; the server response ({@code GetInteractDataResponse})
+ * calls {@code setLayout("main")} a tick later, which runs {@code clearWidgets()}. Subscribing to both
+ * {@link ScreenEvent.Init.Post} and {@link ScreenEvent.Render.Pre} re-inserts the button whenever MCA
+ * builds or returns to its {@code "main"} layout, while avoiding overlaps with MCA, Townstead, and
+ * companion addon buttons (such as MCA: Quests).
  */
 @EventBusSubscriber(modid = McaCrime.MOD_ID, value = Dist.CLIENT)
 public final class McaInteractionScreenBridge {
     private static volatile boolean applied;
     private static volatile boolean warned;
 
-    /** The screen the live button belongs to, so the per-frame refresh stops when it closes. */
+    private static final String INTERACT_SCREEN_SUFFIX = ".client.gui.InteractScreen";
+    private static final String MAIN_LAYOUT_MARKER = "gui.button.interact";
+    private static final String TALK_BUTTON = "gui.button.talk";
+    private static final Component CRIME_LABEL = Component.translatable("gui.mcacrime.crime.button");
+
+    private static final int DEFAULT_WIDTH = 80;
+    private static final int DEFAULT_HEIGHT = 20;
+    private static final int TOP_MARGIN = 6;
+    private static final int SCREEN_EDGE_MARGIN = 4;
+
+    /** The screen the live button belongs to, so frame updates stay scoped. */
     @Nullable
     private static Screen host;
     @Nullable
@@ -60,20 +64,20 @@ public final class McaInteractionScreenBridge {
     @Nullable
     private static UUID target;
 
-    private static final int BUTTON_WIDTH = 100;
-    private static final int BUTTON_HEIGHT = 20;
-    /** Clear of MCA's own widgets, close enough to still read as part of the same panel. */
-    private static final int GAP = 4;
-
     private McaInteractionScreenBridge() {}
 
+    /** Pure layout slot for the Crime button. */
+    public record Slot(int x, int y, int width, int height) {}
+
+    /** Pure bounds snapshot of an existing widget on the screen. */
+    public record Bounds(int x, int y, int width, int height, boolean visible) {
+        boolean overlaps(int ox, int oy, int ow, int oh) {
+            return visible && x < ox + ow && x + width > ox && y < oy + oh && y + height > oy;
+        }
+    }
+
     /**
-     * Whether the button can be clicked, and what to explain when it cannot.
-     *
-     * <p>Pure, and separated from the widget precisely because it is the part with rules in it: the
-     * matrix is unit tested and the screen code below is left with nothing but placement.
-     *
-     * @param tooltipKey the line to show, or {@code null} when the button needs no explanation
+     * Whether the button can be clicked, and what tooltip explains its state.
      */
     public record ButtonState(boolean active, @Nullable String tooltipKey) {
 
@@ -83,10 +87,6 @@ public final class McaInteractionScreenBridge {
             return compute(targetFound, armed, fence, allowOffHand, true);
         }
 
-        /**
-         * The weapon policy changes the available rows, never access to peaceful actions.
-         * The off-hand parameter is retained for callers using the existing signature.
-         */
         public static ButtonState compute(boolean targetFound, boolean armed, boolean fence,
                                           boolean allowOffHand, boolean weaponRequired) {
             boolean effectivelyArmed = armed || !weaponRequired;
@@ -101,71 +101,197 @@ public final class McaInteractionScreenBridge {
         }
     }
 
-    /**
-     * Whether a screen gets the button, asked in an order that is safe at any point of the lifecycle
-     * (0.7.7).
-     *
-     * <p>The screen-init event fires for every screen the game opens, including the loader's error
-     * screen when mod loading has failed -- which happens before the client config is loaded. Reading
-     * the config first threw there and replaced the loader's report with a crash of our own. So: the
-     * screen is checked first and the config is never touched for any other screen; then the config's
-     * loaded state; only then its value. A false here is never remembered, so the next MCA screen after
-     * the config loads is decided afresh.
-     */
     public static boolean shouldAttach(String screenClass, BooleanSupplier configLoaded, BooleanSupplier enabled) {
         return isInteractScreen(screenClass) && configLoaded.getAsBoolean() && enabled.getAsBoolean();
     }
 
     /** MCA's interaction screen, by its class name's tail: its package root moves between releases. */
-    public static boolean isInteractScreen(String screenClass) {
-        return screenClass != null && screenClass.endsWith(".client.gui.InteractScreen");
+    public static boolean isInteractScreen(@Nullable String screenClass) {
+        return screenClass != null && screenClass.endsWith(INTERACT_SCREEN_SUFFIX);
     }
 
     @SubscribeEvent
     public static void onScreenInit(ScreenEvent.Init.Post event) {
-        Screen screen = event.getScreen();
+        tryPlace(event.getScreen());
+    }
+
+    @SubscribeEvent
+    public static void onScreenRender(ScreenEvent.Render.Pre event) {
+        tryPlace(event.getScreen());
+    }
+
+    @SubscribeEvent
+    public static void onScreenClosing(ScreenEvent.Closing event) {
+        if (event.getScreen() == host) {
+            clearAttachment();
+        }
+    }
+
+    @SubscribeEvent
+    public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+        clearAttachment();
+    }
+
+    private static void clearAttachment() {
+        host = null;
+        button = null;
+        target = null;
+    }
+
+    private static void detach(Screen screen, @Nullable Button targetButton) {
+        if (targetButton == null) {
+            return;
+        }
+        ScreenAccessor lists = (ScreenAccessor) screen;
+        lists.mcacrime$getRenderables().remove(targetButton);
+        lists.mcacrime$getChildren().remove(targetButton);
+        lists.mcacrime$getNarratables().remove(targetButton);
+    }
+
+    private static void tryPlace(Screen screen) {
+        if (screen == null) {
+            return;
+        }
         String name = screen.getClass().getName();
         if (!shouldAttach(name, McaCrimeConfig::clientLoaded,
                 () -> McaCrimeConfig.CLIENT.showButtonOnMcaScreen.get())) {
             return;
         }
+        Button interact = findButton(screen, MAIN_LAYOUT_MARKER);
+        if (interact == null || !interact.visible) {
+            // Either waiting on GetInteractDataResponse or viewing a sub-menu (e.g. interact/work/gift).
+            if (host == screen) {
+                detach(screen, button);
+                clearAttachment();
+            }
+            return;
+        }
+
         Entity villager = findVillager(screen);
         if (villager == null) {
             warnOnce(name);
             return;
         }
         UUID villagerId = villager.getUUID();
-        Button crime = Button.builder(Component.translatable("gui.mcacrime.crime.button"), b -> {
-                    // A disabled button never fires, but the send is guarded anyway: this is the packet
-                    // the server would have to reject, and not sending it is cheaper than refusing it.
-                    if (b.active) {
-                        CrimeNetwork.sendToServer(new RequestActionMenuC2SPacket(villagerId));
-                    }
-                })
-                .bounds(anchorX(screen), anchorY(screen), BUTTON_WIDTH, BUTTON_HEIGHT)
-                .build();
-        refresh(crime, villagerId);
-        event.addListener(crime);
-        host = screen;
-        button = crime;
-        target = villagerId;
-        applied = true;
+        Button talk = findButton(screen, TALK_BUTTON);
+
+        Button existingCrime = (host == screen && button != null && screen.children().contains(button))
+                ? button : findButton(screen, CRIME_LABEL);
+
+        List<Bounds> others = new ArrayList<>();
+        for (GuiEventListener child : screen.children()) {
+            if (child instanceof AbstractWidget widget && widget != existingCrime && widget.visible) {
+                others.add(new Bounds(widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight(), true));
+            }
+        }
+
+        Slot slot = computeSlot(
+                screen.width,
+                screen.height,
+                new Bounds(interact.getX(), interact.getY(), interact.getWidth(), interact.getHeight(), interact.visible),
+                talk == null ? null : new Bounds(talk.getX(), talk.getY(), talk.getWidth(), talk.getHeight(), talk.visible),
+                others,
+                McaCrimeConfig.CLIENT.crimeButtonAnchor.get());
+
+        if (existingCrime == null) {
+            Button crime = Button.builder(CRIME_LABEL, b -> {
+                        if (b.active) {
+                            CrimeNetwork.sendToServer(new RequestActionMenuC2SPacket(villagerId));
+                        }
+                    })
+                    .bounds(slot.x(), slot.y(), slot.width(), slot.height())
+                    .build();
+            refresh(crime, villagerId);
+            ScreenAccessor lists = (ScreenAccessor) screen;
+            lists.mcacrime$getRenderables().add(crime);
+            lists.mcacrime$getChildren().add(crime);
+            lists.mcacrime$getNarratables().add(crime);
+            host = screen;
+            button = crime;
+            target = villagerId;
+            applied = true;
+        } else {
+            if (existingCrime.getX() != slot.x() || existingCrime.getY() != slot.y()
+                    || existingCrime.getWidth() != slot.width() || existingCrime.getHeight() != slot.height()) {
+                existingCrime.setPosition(slot.x(), slot.y());
+                existingCrime.setWidth(slot.width());
+                existingCrime.setHeight(slot.height());
+            }
+            refresh(existingCrime, villagerId);
+            host = screen;
+            button = existingCrime;
+            target = villagerId;
+        }
     }
 
     /**
-     * Re-evaluates the gate every frame the screen is up.
-     *
-     * <p>Every frame rather than on an event, because "a weapon is drawn" is two hand reads and there
-     * is no client-side event that covers swapping the off-hand, scrolling the hotbar, and a policy
-     * packet arriving. A button that stays grey for a second after the sword is out reads as broken.
+     * Computes a collision-free slot matching MCA's native button sizing and spacing.
      */
-    @SubscribeEvent
-    public static void onScreenRender(ScreenEvent.Render.Pre event) {
-        Button crime = button;
-        if (crime == null || host == null || event.getScreen() != host) {
-            return;
+    public static Slot computeSlot(int screenWidth, int screenHeight, Bounds interact,
+                                   @Nullable Bounds talk, List<Bounds> others,
+                                   McaCrimeConfig.CrimeButtonAnchor anchor) {
+        int width = interact.width() > 0 ? interact.width() : DEFAULT_WIDTH;
+        int height = interact.height() > 0 ? interact.height() : DEFAULT_HEIGHT;
+        int rowStride = (talk != null && talk.y() != interact.y())
+                ? Math.abs(interact.y() - talk.y())
+                : height + 2;
+        if (rowStride < height) {
+            rowStride = height + 2;
         }
-        refresh(crime, target);
+
+        if (anchor == McaCrimeConfig.CrimeButtonAnchor.TOP_RIGHT) {
+            int x = Math.max(SCREEN_EDGE_MARGIN, screenWidth - width - TOP_MARGIN);
+            int y = TOP_MARGIN;
+            while (overlapsAny(x, y, width, height, others) && y + rowStride + height <= screenHeight - SCREEN_EDGE_MARGIN) {
+                y += rowStride;
+            }
+            return new Slot(x, y, width, height);
+        }
+
+        int x = interact.x();
+        int y = interact.y() + rowStride;
+        while (overlapsAny(x, y, width, height, others)) {
+            y += rowStride;
+        }
+        // If stacking below MCA's/addon's column hits the bottom edge on small GUI scales, step one column left.
+        if (y + height > screenHeight - SCREEN_EDGE_MARGIN) {
+            int altX = Math.max(SCREEN_EDGE_MARGIN, x - (width + 4));
+            int altY = interact.y();
+            while (overlapsAny(altX, altY, width, height, others)
+                    && altY + rowStride + height <= screenHeight - SCREEN_EDGE_MARGIN) {
+                altY += rowStride;
+            }
+            if (!overlapsAny(altX, altY, width, height, others)
+                    && altY + height <= screenHeight - SCREEN_EDGE_MARGIN) {
+                return new Slot(altX, altY, width, height);
+            }
+            y = Math.max(SCREEN_EDGE_MARGIN, screenHeight - height - SCREEN_EDGE_MARGIN);
+        }
+        return new Slot(x, y, width, height);
+    }
+
+    private static boolean overlapsAny(int x, int y, int width, int height, List<Bounds> others) {
+        for (Bounds other : others) {
+            if (other.overlaps(x, y, width, height)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Nullable
+    private static Button findButton(Screen screen, String translationKey) {
+        return findButton(screen, Component.translatable(translationKey));
+    }
+
+    @Nullable
+    private static Button findButton(Screen screen, Component message) {
+        for (GuiEventListener child : screen.children()) {
+            if (child instanceof Button candidate && message.equals(candidate.getMessage())) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     private static void refresh(Button crime, @Nullable UUID villagerId) {
@@ -180,40 +306,8 @@ public final class McaInteractionScreenBridge {
                 : Tooltip.create(Component.translatable(state.tooltipKey())));
     }
 
-    private static int anchorX(Screen screen) {
-        return McaCrimeConfig.CLIENT.crimeButtonAnchor.get() == McaCrimeConfig.CrimeButtonAnchor.TOP_RIGHT
-                ? Math.max(4, screen.width - 106)
-                : screen.width / 2 - BUTTON_WIDTH / 2;
-    }
-
-    /**
-     * The bottom of MCA's own layout, plus a gap — measured, not assumed. A build whose panel already
-     * reaches the bottom of the screen pins the button to the last row that still fits rather than
-     * pushing it off the edge.
-     */
-    private static int anchorY(Screen screen) {
-        if (McaCrimeConfig.CLIENT.crimeButtonAnchor.get() == McaCrimeConfig.CrimeButtonAnchor.TOP_RIGHT) {
-            return 6;
-        }
-        int floor = screen.height - 24;
-        int maxBottom = Integer.MIN_VALUE;
-        for (GuiEventListener child : screen.children()) {
-            if (child instanceof AbstractWidget widget) {
-                maxBottom = Math.max(maxBottom, widget.getY() + widget.getHeight());
-            }
-        }
-        return maxBottom == Integer.MIN_VALUE ? floor : Math.min(maxBottom + GAP, floor);
-    }
-
     public static boolean wasApplied() { return applied; }
 
-    /**
-     * One line, once, when MCA's screen no longer carries a villager we can find.
-     *
-     * <p>The bridge is optional and the screen is somebody else's, so the failure is soft: MCA's own
-     * interaction screen must keep working. But silent softness is indistinguishable from the config
-     * being off, which is the state this log exists to rule out.
-     */
     private static void warnOnce(String screenClass) {
         if (warned) return;
         warned = true;
@@ -221,13 +315,7 @@ public final class McaInteractionScreenBridge {
                 + "MCA's interaction screen has probably changed shape.", screenClass);
     }
 
-    /**
-     * The villager the screen is about, found by the type of a field's value rather than by its name.
-     *
-     * <p>Names are the one thing an update is free to change, and MCA's field is a {@code VillagerLike}
-     * rather than an {@code Entity}, so the declared type is no safer. What does hold is that the value
-     * is the villager entity itself, which {@code McaCompat} can recognise.
-     */
+    @Nullable
     private static Entity findVillager(Screen screen) {
         Class<?> type = screen.getClass();
         while (type != null && type != Object.class) {
@@ -235,7 +323,18 @@ public final class McaInteractionScreenBridge {
                 try {
                     field.setAccessible(true);
                     Object value = field.get(screen);
-                    if (value instanceof Entity entity && McaCompat.isMcaVillager(entity)) return entity;
+                    if (value instanceof Entity entity && McaCompat.isMcaVillager(entity)) {
+                        return entity;
+                    }
+                    if (value != null && !(value instanceof Entity)) {
+                        try {
+                            Object asEntity = value.getClass().getMethod("asEntity").invoke(value);
+                            if (asEntity instanceof Entity entity && McaCompat.isMcaVillager(entity)) {
+                                return entity;
+                            }
+                        } catch (ReflectiveOperationException | RuntimeException ignored) {
+                        }
+                    }
                 } catch (ReflectiveOperationException | RuntimeException ignored) {
                     // Try the next field; an MCA layout change must not break the base interaction screen.
                 }

@@ -8,7 +8,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 
 import org.jetbrains.annotations.Nullable;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,8 +37,15 @@ public final class LockService {
     private LockService() {
     }
 
+    /** Maximum cached position-to-lock entries retained in memory to bound negative lookup growth. */
+    static final int MAX_INDEX_ENTRIES = 4096;
     /** The cached position → lock id index, and the store it was built from. */
-    private static final Map<String, UUID> INDEX = new HashMap<>();
+    private static final Map<String, UUID> INDEX = new LinkedHashMap<>(256, 0.75F, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, UUID> eldest) {
+            return size() > MAX_INDEX_ENTRIES;
+        }
+    };
     private static final UUID ABSENT = new UUID(0L, 0L);
     @Nullable
     private static CrimeWorldData indexedStore;
@@ -340,6 +346,11 @@ public final class LockService {
             }
         }
         return orphans;
+    }
+
+    /** Drops the position index on server shutdown. */
+    public static void clearRuntime() {
+        invalidate();
     }
 
     /** Drops the position index. Called on every mutation, and safe to call at any time. */

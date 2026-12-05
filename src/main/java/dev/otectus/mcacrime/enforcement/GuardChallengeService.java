@@ -135,7 +135,7 @@ public final class GuardChallengeService {
         DispositionService.Offer offer = DispositionService.offer(CrimeWorldData.get(server), decision,
                 CrimeState.getHeat(player), CrimeState.getBand(player), now, SettlementPolicy.Settings.fromConfig(),
                 dev.otectus.mcacrime.economy.Currencies.active().id().toString(),
-                dev.otectus.mcacrime.decree.DecreeSettings.fromConfig().guardFine());
+                dev.otectus.mcacrime.decree.DecreeService.guardFine(server, decision.decree()));
 
         GuardChallenge challenge = new GuardChallenge(UUID.randomUUID(), guard.getUUID(), player.getUUID(),
                 jurisdiction, open.size(), offer.payableAmount(), offer.payable(), now,
@@ -260,11 +260,12 @@ public final class GuardChallengeService {
     private static GuardChallenge refreshIfChanged(ServerPlayer player, GuardChallenge challenge, long now) {
         ServerLevel level = player.serverLevel();
         LivingEntity guard = (LivingEntity) level.getEntity(challenge.guardId());
+        var liveDecision = JusticeService.forGuard(level, guard, player);
         DispositionService.Offer live = DispositionService.offer(CrimeWorldData.get(level.getServer()),
-                JusticeService.forGuard(level, guard, player), CrimeState.getHeat(player), CrimeState.getBand(player),
+                liveDecision, CrimeState.getHeat(player), CrimeState.getBand(player),
                 now, SettlementPolicy.Settings.fromConfig(),
                 dev.otectus.mcacrime.economy.Currencies.active().id().toString(),
-                dev.otectus.mcacrime.decree.DecreeSettings.fromConfig().guardFine());
+                dev.otectus.mcacrime.decree.DecreeService.guardFine(level.getServer(), liveDecision.decree()));
         if (DispositionService.current(challenge.offer(), live, now)) return challenge;
         GuardChallenge updated = challenge.refresh(live);
         OPEN.put(player.getUUID(), updated);

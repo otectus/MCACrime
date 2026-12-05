@@ -38,6 +38,9 @@ public final class McaJusticeMixinPlugin implements IMixinConfigPlugin, Opcodes 
      * every other hook and only loses the guard-alert suppression, which is reported as its own capability.
      */
     static final String FRIEND_TEST = "(Lnet/minecraft/world/entity/EntityType;)Z";
+    /** MCA 7.8.0 extracted guard alerting from hurt into static notifyNearbyGuards(LivingEntity, LivingEntity). */
+    static final String NOTIFY_GUARDS_DESC = "(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/LivingEntity;)V";
+    static final String VILLAGE_FRIENDLY_DESC = "(Lnet/minecraft/world/entity/Entity;)Z";
     /** Marker added to {@link #APPLIED} when the guard-alert hook was applied. */
     public static final String GUARD_ALERT = "VillagerEntityMCA#guard_alert";
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("mcacrime-native-justice");
@@ -83,6 +86,10 @@ public final class McaJusticeMixinPlugin implements IMixinConfigPlugin, Opcodes 
         return (method.access & ACC_STATIC) == 0 && method.name.equals("hurt")
                 && method.desc.equals("(" + DAMAGE + "F)Z") && count(method, "modHearts", "(I)V") == 1;
     }
+    private static boolean notifyGuardsSite(MethodNode method) {
+        return (method.access & ACC_STATIC) != 0 && method.name.equals("notifyNearbyGuards")
+                && method.desc.equals(NOTIFY_GUARDS_DESC) && count(method, "isVillageFriendly", VILLAGE_FRIENDLY_DESC) == 1;
+    }
     private static boolean deathSite(MethodNode method) {
         return (method.access & ACC_STATIC) == 0 && method.name.equals("die")
                 && method.desc.equals("(" + DAMAGE + ")V") && count(method, "onDeath", "(" + DAMAGE + ")V") == 1
@@ -107,10 +114,13 @@ public final class McaJusticeMixinPlugin implements IMixinConfigPlugin, Opcodes 
         transform(node); APPLIED.add(target.substring(target.lastIndexOf('.') + 1));
         if (guardAlert) APPLIED.add(GUARD_ALERT);
     }
-    /** Whether this villager class has the one friend test the guard-alert hook needs (0.7.7). */
+    /** Whether this villager class has the friend test the guard-alert hook needs (0.7.7 legacy or 7.8.0+). */
     public static boolean guardAlertSite(ClassNode node) {
-        return node.name.endsWith("/VillagerEntityMCA")
-                && node.methods.stream().anyMatch(m -> hurtSite(m) && count(m, "isFriend", FRIEND_TEST) == 1);
+        if (!node.name.endsWith("/VillagerEntityMCA")) return false;
+        boolean legacy = node.methods.stream().anyMatch(m -> hurtSite(m) && count(m, "isFriend", FRIEND_TEST) == 1);
+        boolean modern = node.methods.stream().anyMatch(m -> hurtSite(m) && count(m, "notifyNearbyGuards", NOTIFY_GUARDS_DESC) == 1)
+                && node.methods.stream().anyMatch(McaJusticeMixinPlugin::notifyGuardsSite);
+        return legacy || modern;
     }
     public static void transform(ClassNode node) {
         for (MethodNode method : List.copyOf(node.methods)) {
@@ -126,6 +136,9 @@ public final class McaJusticeMixinPlugin implements IMixinConfigPlugin, Opcodes 
                         for (var insn : method.instructions.toArray()) if (insn instanceof MethodInsnNode call && call.name.equals("isFriend") && call.desc.equals(FRIEND_TEST))
                             method.instructions.insert(insn, new MethodInsnNode(INVOKESTATIC, CONTEXT, "friendlyToMca", "(Z)Z", false));
                     wrap(node, method, false);
+                } else if (notifyGuardsSite(method)) {
+                    for (var insn : method.instructions.toArray()) if (insn instanceof MethodInsnNode call && call.name.equals("isVillageFriendly") && call.desc.equals(VILLAGE_FRIENDLY_DESC))
+                        method.instructions.insert(insn, new MethodInsnNode(INVOKESTATIC, CONTEXT, "friendlyToMca", "(Z)Z", false));
                 } else if (deathSite(method)) {
                     for (var insn : method.instructions.toArray()) if (insn instanceof MethodInsnNode call && call.name.equals("pushHearts") && call.desc.equals("(Ljava/util/UUID;I)V")) {
                         int local = method.maxLocals++;

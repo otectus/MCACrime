@@ -111,6 +111,9 @@ public final class RestraintService {
         if (!self && !withinApplicationReach(actor, subject)) {
             return ApplicationTransaction.Refusal.OUT_OF_REACH;
         }
+        if (!self && !hostileTargetPermitted(subject)) {
+            return ApplicationTransaction.Refusal.NOT_VULNERABLE;
+        }
         CrimeWorldData data = data(subject);
         if (!self && !VulnerabilityGates.permits(VulnerabilityGates.configured(),
                 vulnerability(subject, data))) {
@@ -273,6 +276,9 @@ public final class RestraintService {
                 || source == null || source.isEmpty() || !restrainable(subject)) {
             return ApplicationTransaction.Result.refused(ApplicationTransaction.Refusal.NO_SUBJECT);
         }
+        if (!hostileTargetPermitted(subject)) {
+            return ApplicationTransaction.Result.refused(ApplicationTransaction.Refusal.NOT_VULNERABLE);
+        }
         ResourceLocation definitionId = CrimeItems.familyFor(source)
                 .flatMap(family -> ApplicationTransaction.definitionFor(family, slot))
                 .orElse(null);
@@ -329,6 +335,9 @@ public final class RestraintService {
         if (level == null || trapPos == null || subject == null || slot == null || armedBy == null
                 || payload == null || payload.isEmpty() || !restrainable(subject)) {
             return ApplicationTransaction.Result.refused(ApplicationTransaction.Refusal.NO_SUBJECT);
+        }
+        if (!hostileTargetPermitted(subject)) {
+            return ApplicationTransaction.Result.refused(ApplicationTransaction.Refusal.NOT_VULNERABLE);
         }
         ResourceLocation definitionId = CrimeItems.familyFor(payload)
                 .flatMap(family -> ApplicationTransaction.definitionFor(family, slot))
@@ -599,6 +608,20 @@ public final class RestraintService {
             returns = true;
         }
         return returns ? AppliedRestraint.ReturnPolicy.DROP_AT_SUBJECT : AppliedRestraint.ReturnPolicy.NONE;
+    }
+
+    public static boolean hostileTargetPermitted(@Nullable LivingEntity subject) {
+        if (subject == null) {
+            return false;
+        }
+        if (!subject.isBaby() && !(McaCompat.isMcaVillager(subject) && !McaCompat.isAdult(subject))) {
+            return true;
+        }
+        try {
+            return McaCrimeConfig.COMMON.allowHostileActionsAgainstChildren.get();
+        } catch (IllegalStateException e) {
+            return false;
+        }
     }
 
     private static boolean allowSelfApplication() {

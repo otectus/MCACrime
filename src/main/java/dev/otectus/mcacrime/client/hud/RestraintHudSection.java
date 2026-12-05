@@ -48,8 +48,12 @@ public final class RestraintHudSection {
      *
      * @param label    the restraint's own name
      * @param fraction how much of it is left, 0..1
+     * @param keyless  true when this restraint can be peeled off without a key
      */
-    public record Row(Component label, float fraction) {
+    public record Row(Component label, float fraction, boolean keyless) {
+        public Row(Component label, float fraction) {
+            this(label, fraction, false);
+        }
     }
 
     /**
@@ -68,9 +72,16 @@ public final class RestraintHudSection {
         }
         for (RestraintSlot slot : RestraintSlot.values()) {
             view.slot(slot).ifPresent(slotView -> rows.add(new Row(
-                    name(slotView.definitionId()), slotView.durabilityFraction())));
+                    name(slotView.definitionId()), slotView.durabilityFraction(), isKeyless(slotView.definitionId()))));
         }
         return rows;
+    }
+
+    private static boolean isKeyless(net.minecraft.resources.ResourceLocation definitionId) {
+        return RestraintDefinitions.get(definitionId)
+                .map(def -> def.keyItem().isEmpty()
+                        && def.family().flatMap(RestraintDefinitions::keyItemFor).isEmpty())
+                .orElse(false);
     }
 
     /**
@@ -90,13 +101,15 @@ public final class RestraintHudSection {
 
     /** The panel's height for {@code rowCount} rows, or 0 when there is nothing to draw. */
     public static int height(int rowCount) {
-        return rowCount <= 0 ? 0 : PAD * 2 + 10 + rowCount * ROW_HEIGHT;
+        return rowCount <= 0 ? 0 : PAD * 2 + 10 + rowCount * ROW_HEIGHT + 10;
     }
 
     /** The panel's width, which is fixed: a ragged panel that resizes per restraint reads as a glitch. */
     public static int width(Minecraft mc) {
-        return PAD * 2 + Math.max(BAR_WIDTH, mc.font.width(
-                Component.translatable("mcacrime.hud.restraint.struggle")));
+        int hintWidth = Math.max(
+                mc.font.width(Component.translatable("mcacrime.hud.restraint.struggle")),
+                mc.font.width(Component.translatable("mcacrime.hud.restraint.keyless")));
+        return PAD * 2 + Math.max(BAR_WIDTH, hintWidth);
     }
 
     /** Draws the panel at the origin of the current pose. */
@@ -120,5 +133,9 @@ public final class RestraintHudSection {
             CrimeSprites.bar(graphics, PAD, y + 9, BAR_WIDTH, row.fraction());
             y += ROW_HEIGHT;
         }
+        boolean allKeyless = rows.stream().allMatch(Row::keyless);
+        Component hint = Component.translatable(
+                allKeyless ? "mcacrime.hud.restraint.keyless" : "mcacrime.hud.restraint.struggle");
+        graphics.drawString(mc.font, hint, PAD, y + 1, 0xFFA8B3BD, false);
     }
 }

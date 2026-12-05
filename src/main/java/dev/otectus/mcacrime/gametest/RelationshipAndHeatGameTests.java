@@ -304,23 +304,23 @@ public final class RelationshipAndHeatGameTests {
      * the click, ahead of MCA's screen as on Forge, and the plain half opens no second menu.
      */
     @GameTest(template = "cell_parity")
-    public static void anArmedPreciseClickOpensExactlyOneCrimeMenu(GameTestHelper helper) {
+    public static void anArmedClickLeavesMcaOpenAndMenuOpensOnDemand(GameTestHelper helper) {
         var villager = villager(helper);
         var sent = new ArrayList<Packet<?>>();
         var player = player(helper, sent);
         try {
-            helper.assertTrue(McaCrimeConfig.COMMON.weaponTriggerEnabled.get(), "The regression needs the armed trigger on");
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_SWORD));
             var precise = new PlayerInteractEvent.EntityInteractSpecific(player, InteractionHand.MAIN_HAND, villager,
                     net.minecraft.world.phys.Vec3.ZERO);
             NeoForge.EVENT_BUS.post(precise);
-            helper.assertTrue(precise.isCanceled(), "The armed click reached MCA's screen instead of the Crime menu");
+            helper.assertFalse(precise.isCanceled(), "Armed right-click should leave MCA's screen accessible");
             var echo = new PlayerInteractEvent.EntityInteract(player, InteractionHand.MAIN_HAND, villager);
             NeoForge.EVENT_BUS.post(echo);
-            helper.assertTrue(echo.isCanceled(), "The plain half of the armed click was answered differently");
+            helper.assertFalse(echo.isCanceled(), "Plain armed click should leave MCA's screen accessible");
+            CrimeActionService.openMenu(player, villager.getUUID());
             long menus = sent.stream().filter(p -> p instanceof ClientboundCustomPayloadPacket payload
                     && payload.payload() instanceof ActionMenuS2CPacket).count();
-            helper.assertTrue(menus == 1, "One armed click opened " + menus + " Crime menus");
+            helper.assertTrue(menus == 1, "Requesting the Crime menu opened " + menus + " Crime menus");
         } finally {
             CrimeActionService.forgetMenu(player.getUUID());
             ActionSessionManager.forgetActor(player.getUUID());

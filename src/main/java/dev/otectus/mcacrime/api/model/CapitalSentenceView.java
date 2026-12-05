@@ -28,9 +28,14 @@ public record CapitalSentenceView(UUID subject, boolean subjectIsPlayer, UUID se
                                   Optional<long[]> device, long expiresAt) {
 
     public CapitalSentenceView {
-        device = device == null ? Optional.empty() : device;
+        device = device == null ? Optional.empty() : device.map(long[]::clone);
         holdingTicks = Math.max(0L, holdingTicks);
         expiresAt = Math.max(0L, expiresAt);
+    }
+
+    @Override
+    public Optional<long[]> device() {
+        return device.map(long[]::clone);
     }
 
     /** How long is left of the ceremony window at {@code now}, or zero when none is running. */

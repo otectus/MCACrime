@@ -7,6 +7,7 @@ import dev.otectus.mcacrime.locks.LockHolder;
 import dev.otectus.mcacrime.locks.LockInteractions;
 import dev.otectus.mcacrime.locks.LockProtection;
 import dev.otectus.mcacrime.locks.LockRecord;
+import dev.otectus.mcacrime.locks.LockService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
@@ -283,6 +284,17 @@ public class CellDoorBlock extends DoorBlock implements EntityBlock {
         return state.getValue(HALF) == DoubleBlockHalf.LOWER
                 ? new LockableBlockEntity(pos, state)
                 : null;
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean moved) {
+        if (!state.is(newState.getBlock()) && !level.isClientSide()
+                && state.getValue(HALF) == DoubleBlockHalf.LOWER
+                && level.getBlockEntity(pos) instanceof LockableBlockEntity doorBe) {
+            doorBe.lockId().ifPresent(id -> LockService.detach(LockService.data(level), id));
+        }
+        super.onRemove(state, level, pos, newState, moved);
     }
 
     /**

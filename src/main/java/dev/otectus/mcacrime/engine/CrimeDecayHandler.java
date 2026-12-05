@@ -95,9 +95,10 @@ public final class CrimeDecayHandler {
         }
         long perStep = McaCrimeConfig.COMMON.heatDecayPerMinute.get();
         if (perStep > 0L && data.getHeat() > 0L) {
-            CrimeState.addHeat(player, -(perStep * steps)); // clamps at 0; fires wanted edge
+            CrimeState.addHeat(player, -dev.otectus.mcacrime.util.SafeMath.mulSat(perStep, steps)); // clamps at 0; fires wanted edge
         }
-        data.setLastHeatDecayTick(data.getLastHeatDecayTick() + steps * HEAT_PERIOD_TICKS);
+        data.setLastHeatDecayTick(dev.otectus.mcacrime.util.SafeMath.addSat(
+                data.getLastHeatDecayTick(), dev.otectus.mcacrime.util.SafeMath.mulSat(steps, HEAT_PERIOD_TICKS)));
     }
 
     private static void applyKarmaDecay(ServerPlayer player, PlayerCrimeData data, long online) {
@@ -114,6 +115,7 @@ public final class CrimeDecayHandler {
                 CrimeState.addKarma(player, delta, KarmaSource.DECAY); // clamps; recomputes band; fires event
             }
         }
-        data.setLastKarmaDecayTick(data.getLastKarmaDecayTick() + steps * KARMA_PERIOD_TICKS);
+        data.setLastKarmaDecayTick(dev.otectus.mcacrime.util.SafeMath.addSat(
+                data.getLastKarmaDecayTick(), dev.otectus.mcacrime.util.SafeMath.mulSat(steps, KARMA_PERIOD_TICKS)));
     }
 }

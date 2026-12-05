@@ -12,19 +12,21 @@ import java.util.UUID;
  * officer's powers. One per player, for one village (dimension plus MCA village id), never inferred from a badge,
  * a band or a nameplate.
  *
- * @param officer      the player
- * @param dimension    the village's dimension
- * @param villageId    the MCA village id
- * @param status       active, suspended, revoked or resigned
- * @param revision     bumped on every change, so a screen or a task that captured an older one is stale
- * @param issuedAt     game time of the commission
- * @param endedAt      game time it was suspended, revoked or resigned; 0 while active
- * @param onDuty       whether the officer is on duty now
- * @param reason       why it was suspended or revoked, a translation key or empty
- * @param villageName  the village's name when the commission was issued, for presentation
+ * @param officer        the player
+ * @param dimension      the village's dimension
+ * @param villageId      the MCA village id
+ * @param status         active, suspended, revoked or resigned
+ * @param revision       bumped on every change, so a screen or a task that captured an older one is stale
+ * @param issuedAt       game time of the commission
+ * @param endedAt        game time it was suspended, revoked or resigned; 0 while active
+ * @param onDuty         whether the officer is on duty now
+ * @param reason         why it was suspended or revoked, a translation key or empty
+ * @param villageName    the village's name when the commission was issued, for presentation
+ * @param completedTasks total guard tasks completed under this commission (0.8.1)
  */
 public record GuardCommission(UUID officer, ResourceLocation dimension, int villageId, Status status, int revision,
-                              long issuedAt, long endedAt, boolean onDuty, String reason, String villageName) {
+                              long issuedAt, long endedAt, boolean onDuty, String reason, String villageName,
+                              int completedTasks) {
 
     public enum Status {
         ACTIVE, SUSPENDED, REVOKED, RESIGNED;
@@ -39,10 +41,16 @@ public record GuardCommission(UUID officer, ResourceLocation dimension, int vill
         }
     }
 
+    public GuardCommission(UUID officer, ResourceLocation dimension, int villageId, Status status, int revision,
+                           long issuedAt, long endedAt, boolean onDuty, String reason, String villageName) {
+        this(officer, dimension, villageId, status, revision, issuedAt, endedAt, onDuty, reason, villageName, 0);
+    }
+
     public GuardCommission {
         reason = reason == null ? "" : reason;
         villageName = villageName == null ? "" : villageName.length() > 48 ? villageName.substring(0, 48) : villageName;
         revision = Math.max(0, revision);
+        completedTasks = Math.max(0, completedTasks);
     }
 
     public boolean active() {
@@ -53,14 +61,28 @@ public record GuardCommission(UUID officer, ResourceLocation dimension, int vill
         return active() && dimension.equals(dim) && villageId == village;
     }
 
+    public GuardRank rank() {
+        return GuardRank.forCompleted(completedTasks);
+    }
+
     public GuardCommission duty(boolean on) {
         return new GuardCommission(officer, dimension, villageId, status, revision + 1, issuedAt, endedAt, on && active(),
-                reason, villageName);
+                reason, villageName, completedTasks);
     }
 
     public GuardCommission end(Status next, long now, String why) {
         return new GuardCommission(officer, dimension, villageId, next, revision + 1, issuedAt, now, false, why,
-                villageName);
+                villageName, completedTasks);
+    }
+
+    public GuardCommission withCompletedTask() {
+        return new GuardCommission(officer, dimension, villageId, status, revision + 1, issuedAt, endedAt, onDuty,
+                reason, villageName, completedTasks + 1);
+    }
+
+    public GuardCommission reinstate() {
+        return new GuardCommission(officer, dimension, villageId, Status.ACTIVE, revision + 1, issuedAt, 0L, false,
+                "", villageName, completedTasks);
     }
 
     public CompoundTag save() {
@@ -75,6 +97,9 @@ public record GuardCommission(UUID officer, ResourceLocation dimension, int vill
         tag.putBoolean("duty", onDuty);
         tag.putString("reason", reason);
         tag.putString("villageName", villageName);
+        if (completedTasks > 0) {
+            tag.putInt("completedTasks", completedTasks);
+        }
         return tag;
     }
 
@@ -90,6 +115,7 @@ public record GuardCommission(UUID officer, ResourceLocation dimension, int vill
         Status status = Status.parse(tag.getString("status"));
         return new GuardCommission(tag.getUUID("officer"), dimension, tag.getInt("village"), status,
                 tag.getInt("revision"), tag.getLong("issued"), tag.getLong("ended"),
-                tag.getBoolean("duty") && status == Status.ACTIVE, tag.getString("reason"), tag.getString("villageName"));
+                tag.getBoolean("duty") && status == Status.ACTIVE, tag.getString("reason"),
+                tag.getString("villageName"), Math.max(0, tag.getInt("completedTasks")));
     }
 }

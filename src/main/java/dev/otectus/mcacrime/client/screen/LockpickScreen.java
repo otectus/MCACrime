@@ -85,11 +85,9 @@ public final class LockpickScreen extends Screen {
         return false;
     }
 
-    @Override
-    public void tick() {
-        super.tick();
+    private void advanceDrain() {
         long now = System.nanoTime();
-        float seconds = Math.min(0.25F, (now - lastDrainNanos) / 1_000_000_000F);
+        float seconds = Math.min(0.25F, Math.max(0F, (now - lastDrainNanos) / 1_000_000_000F));
         lastDrainNanos = now;
         // The same expression the server runs, at twenty ticks a second, purely so the bar is not a
         // staircase between packets. The server's number wins on every phase message.
@@ -133,9 +131,10 @@ public final class LockpickScreen extends Screen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partial) {
-        // 1.21.1 hands the background the same pointer and partial tick the render does, because the
-        // blur it may draw is itself animated.
-        renderBackground(graphics, mouseX, mouseY, partial);
+        advanceDrain();
+        // 1.21.1's Screen.render calls renderBackground once; drawing the dial after super.render
+        // renders it on top of the blurred backdrop without calling renderBackground twice.
+        super.render(graphics, mouseX, mouseY, partial);
         aimDegrees = angleTo(mouseX, mouseY);
         int cx = width / 2;
         int cy = height / 2;
@@ -155,7 +154,6 @@ public final class LockpickScreen extends Screen {
 
         graphics.drawCenteredString(font, title, cx, cy - DIAL_RADIUS - 26, 0xFFFFFF);
         graphics.drawCenteredString(font, message, cx, barY + BAR_HEIGHT + 6, 0xA0A0A0);
-        super.render(graphics, mouseX, mouseY, partial);
     }
 
     /** One radial line, drawn as short filled segments: no texture, no model, no resource to ship. */

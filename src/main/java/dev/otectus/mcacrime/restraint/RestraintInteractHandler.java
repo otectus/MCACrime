@@ -61,6 +61,7 @@ public final class RestraintInteractHandler {
         APPLY_RESTRAINT,
         KEY_REMOVAL,
         LOCKPICK,
+        CUTTING_REMOVAL,
         KEYLESS_REMOVAL,
         ESCORT_START
     }
@@ -75,6 +76,14 @@ public final class RestraintInteractHandler {
     public static Route route(boolean operatorTool, boolean restraintItem,
                               boolean matchingKey, boolean lockpick, boolean emptyHand,
                               boolean crouching, boolean subjectRestrained) {
+        return route(operatorTool, restraintItem, matchingKey, lockpick, false, emptyHand, crouching,
+                subjectRestrained);
+    }
+
+    /** Overload including {@code cuttingTool} for right-click cutting removal. */
+    public static Route route(boolean operatorTool, boolean restraintItem,
+                              boolean matchingKey, boolean lockpick, boolean cuttingTool,
+                              boolean emptyHand, boolean crouching, boolean subjectRestrained) {
         if (operatorTool) {
             return Route.OPERATOR_TOOL;
         }
@@ -86,6 +95,9 @@ public final class RestraintInteractHandler {
         }
         if (lockpick && subjectRestrained) {
             return Route.LOCKPICK;
+        }
+        if (cuttingTool && subjectRestrained) {
+            return Route.CUTTING_REMOVAL;
         }
         if (emptyHand && crouching && subjectRestrained) {
             return Route.KEYLESS_REMOVAL;
@@ -158,7 +170,8 @@ public final class RestraintInteractHandler {
                 RemovalService.isOperatorTool(stack),
                 CrimeItems.familyFor(stack).isPresent(),
                 matchingKey,
-                stack.getItem() instanceof LockpickItem,
+                dev.otectus.mcacrime.locks.LockInteractions.isLockpick(stack),
+                !stack.isEmpty() && stack.is(dev.otectus.mcacrime.item.RestraintTags.CUTTING_TOOLS),
                 stack.isEmpty(),
                 actor.isCrouching(),
                 restrained);
@@ -177,7 +190,7 @@ public final class RestraintInteractHandler {
         return switch (route) {
             case OPERATOR_TOOL -> operatorTool(actor, subject, slot);
             case APPLY_RESTRAINT -> applyOrChannel(actor, subject, hand, slot, stack);
-            case KEY_REMOVAL, KEYLESS_REMOVAL -> remove(actor, subject, slot, stack, route);
+            case KEY_REMOVAL, CUTTING_REMOVAL, KEYLESS_REMOVAL -> remove(actor, subject, slot, stack, route);
             // The pick opens a server-owned session against this exact worn instance (M3.3). It never
             // removes anything here: winning the session is what does that, on the server.
             case LOCKPICK -> dev.otectus.mcacrime.lockpick.LockpickService
@@ -204,9 +217,23 @@ public final class RestraintInteractHandler {
             return false;
         }
         CrimeWorldData data = RestraintService.data(subject);
-        if (data == null
-                || !dev.otectus.mcacrime.tether.TetherService.index(data)
-                        .forHolder(actor.getUUID()).isEmpty()) {
+        if (data == null) {
+            return false;
+        }
+        boolean alreadyEscortingThis = dev.otectus.mcacrime.tether.TetherService.forSubject(data, subject.getUUID())
+                .stream()
+                .anyMatch(t -> t.kind() == dev.otectus.mcacrime.tether.TetherKind.ESCORT
+                        && actor.getUUID().equals(t.holder()));
+        if (alreadyEscortingThis) {
+            boolean ended = dev.otectus.mcacrime.tether.TetherService.endEscort(
+                    actor.getServer(), subject.getUUID(), dev.otectus.mcacrime.tether.TetherService.DetachReason.RELEASED);
+            if (ended) {
+                dev.otectus.mcacrime.audio.CrimeSounds.chainAttached(subject, false);
+            }
+            return ended;
+        }
+        if (!dev.otectus.mcacrime.tether.TetherService.index(data)
+                .forHolder(actor.getUUID()).isEmpty()) {
             return false;
         }
         boolean took = dev.otectus.mcacrime.tether.TetherService.escort(actor, subject).isPresent();
@@ -228,7 +255,7 @@ public final class RestraintInteractHandler {
             return false;
         }
         return switch (route) {
-            case OPERATOR_TOOL, APPLY_RESTRAINT, KEY_REMOVAL, LOCKPICK ->
+            case OPERATOR_TOOL, APPLY_RESTRAINT, KEY_REMOVAL, LOCKPICK, CUTTING_REMOVAL ->
                     dev.otectus.mcacrime.enforcement.RestraintHandlers.permits(actor, RestraintAction.USE_ITEM);
             case KEYLESS_REMOVAL, ESCORT_START, PASS -> true;
         };
@@ -270,13 +297,24 @@ public final class RestraintInteractHandler {
             return false;
         }
         PhysicalRestraintState state = RestraintService.state(subject);
+        if (route == Route.CUTTING_REMOVAL) {
+            boolean cuttable = state != null && state.slot(slot)
+                    .flatMap(AppliedRestraint::definition)
+                    .map(def -> def.escape().removableWithCuttingTool())
+                    .orElse(false);
+            if (!cuttable) {
+                return false;
+            }
+        }
         RemovalService.Refusal refusal = RemovalService.check(state, slot, tool, false);
         if (refusal != RemovalService.Refusal.NONE) {
             return false;
         }
-        RemovalService.Reason reason = route == Route.KEY_REMOVAL
-                ? RemovalService.Reason.KEY
-                : RemovalService.Reason.KEYLESS;
+        RemovalService.Reason reason = switch (route) {
+            case KEY_REMOVAL -> RemovalService.Reason.KEY;
+            case CUTTING_REMOVAL -> RemovalService.Reason.CUTTING_TOOL;
+            default -> RemovalService.Reason.KEYLESS;
+        };
         return RemovalService.remove(subject, slot, reason, actor).removed();
     }
 

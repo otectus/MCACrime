@@ -60,5 +60,8 @@ class ModsTomlOrderingTest {
                 "MCA: Kingdoms declares mcacrime AFTER; declaring it AFTER here stops the loader sorting mods");
         assertEquals("BEFORE", ordering.get("ultima_kingdoms"),
                 "the pre-rename id of the same mod is ordered the same way while it is still recognised");
+        assertEquals("AFTER", ordering.get("locks"));
+        assertEquals("BEFORE", ordering.get("mcacorpses"));
+        assertEquals("BEFORE", ordering.get("mcaconversations"));
     }
 }

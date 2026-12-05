@@ -197,17 +197,17 @@ does one villager's worth of work.
 | `enableDialogue` | `true` | — | Data-driven villager lines. The server picks the line and the client renders the key, so lines localise and no text crosses the wire. |
 | `dialogueCooldownTicks` | `40` | `0 … 12000` | Minimum ticks between spoken lines from one villager to one player. Per **pair**, not global, so a village reacting to a murder produces several villagers each saying something once. |
 | `speechRadius` | `16.0` | `4.0 … 64.0` | How far (blocks) a villager's spoken line carries (0.7.7). A player in another dimension, or farther away than this, hears nothing. Refusals obey it too. Before 0.7.7 a line reached its listener anywhere, so a villager whose chunk another player kept loaded could speak to somebody across the map. A line that could not be heard does not stamp the pair cooldown. |
-| `dialogueMessageFormat` | `<%1$s> %2$s` | — | How a spoken line is laid out in chat. `%1$s` is the villager's name, `%2$s` the line. A template missing either placeholder falls back to `%1$s: %2$s`. |
-| `dialogueNameColor` | `#FFC34D` | — | Hex colour (`#RRGGBB`) for the villager's name in spoken lines. An unparseable value leaves the name uncoloured. |
-| `dialogueNameBold` | `true` | — | Whether the villager's name in spoken lines is bold. |
+| `dialogueMessageFormat` | `%1$s: %2$s` | — | How a spoken line is laid out in chat. `%1$s` is the villager's name, `%2$s` the line. A template missing either placeholder falls back to `%1$s: %2$s`. |
+| `dialogueNameColor` | `""` | — | Hex colour (`#RRGGBB`) for the villager's name in spoken lines, or empty for MCA's default plain white. An unparseable value leaves the name uncoloured. |
+| `dialogueNameBold` | `false` | — | Whether the villager's name in spoken lines is bold (`false` matches MCA). |
 
 Lines live in `data/<namespace>/mcacrime/dialogue/*.json` and reload with `/reload`. A pack replaces
 a pool by declaring the same `event`. Dialogue never determines an outcome: nothing downstream
 branches on what was said, so rewriting every line cannot change what happens.
 
-The `dialogueMessageFormat`/`dialogueNameColor`/`dialogueNameBold` defaults mirror MCA Conversations'
-`chatModeMessageFormat` and its bold gold name styling, so a villager reads the same whichever mod
-is speaking.
+The `dialogueMessageFormat`/`dialogueNameColor`/`dialogueNameBold` defaults match MCA Reborn's
+native `Villager Name: Message` chat style (plain white `Villager Name: ` prefix, grey spoken
+text, and no `< >` brackets), so a villager reads the same whichever mod is speaking.
 
 ## `[antifarm]` — declared, not yet wired
 
@@ -400,11 +400,9 @@ A grant never shortens an existing protection window — the longest one already
 wins, whichever of the grants above produced it.
 
 **Changed defaults (0.7.0).** Three defaults were retuned to reduce how often a player is
-mugged: `villageThiefChance` `0.025` → `0.01`; `assignmentScanIntervalTicks` `1200` → `2400`
-(both under `[criminalJobs]`); `mugCooldownTicks` `12000` → `24000` (this table). All three are
-unchanged keys with new default values — nothing was renamed or removed. See
-[the verification doc](docs/FAMILY_CONTRABAND_MUGGING_VERIFICATION.md) for why the old values let
-one player be mugged repeatedly in a short span.
+mugged: `criminalJobs.villageThiefChance` `0.025` → `0.01`; `criminalJobs.assignmentScanIntervalTicks`
+`1200` → `2400`; `criminalJobs.thief.mugCooldownTicks` `12000` → `24000`. All three are unchanged
+keys with new default values — nothing was renamed or removed (to reduce repeated back-to-back muggings).
 
 ### `[criminalJobs.fence]`
 
@@ -537,11 +535,11 @@ server's commission record is the authority.
 | `maxOpenTasksPerVillage` | `8` | `1 … 64` | How many open tasks one village's board holds at most. |
 | `patrolCooldownTicks` | `12000` | `1200 … 240000` | Minimum ticks between two rewarded patrols by one guard. A patrol pays only when every waypoint is visited; standing still on duty earns nothing. |
 | `patrolWaypoints` | `4` | `2 … 8` | How many waypoints a patrol route has. |
-| `rewardPatrol` | `2` | `0 … 64` | Emeralds for a completed patrol. |
-| `rewardHandover` | `6` | `0 … 64` | Emeralds for delivering a lawfully captured suspect into a cell. Never paid for a cooperative re-arrest of the same person, a prisoner moved between cells, or a crime the officer or an accomplice caused. |
-| `rewardRecovery` | `4` | `0 … 64` | Emeralds for returning somebody else's stolen goods to their escrow. |
-| `rewardRescue` | `8` | `0 … 64` | Emeralds for rescuing a captive held by somebody else. |
-| `rewardInvestigation` | `3` | `0 … 64` | Emeralds for closing an interview task with a witness account. |
+| `rewardPatrol` | `2` | `0 … 64` | Reward (in active currency units) for a completed patrol. |
+| `rewardHandover` | `6` | `0 … 64` | Reward (in active currency units) for delivering a lawfully captured suspect into a cell. Never paid for a cooperative re-arrest of the same person, a prisoner moved between cells, or a crime the officer or an accomplice caused. |
+| `rewardRecovery` | `4` | `0 … 64` | Reward (in active currency units) for returning somebody else's stolen goods to their escrow. |
+| `rewardRescue` | `8` | `0 … 64` | Reward (in active currency units) for rescuing a captive held by somebody else. |
+| `rewardInvestigation` | `3` | `0 … 64` | Reward (in active currency units) for closing an interview task with a witness account. |
 | `taskExpiryTicks` | `48000` | `2400 … 1000000` | How long an accepted task stays open before it lapses. |
 
 ## `[evidence]` (0.8.0)
@@ -737,7 +735,7 @@ added here genuinely witnesses crimes and receives reports.
 
 | Option | Default | What it does |
 |---|---|---|
-| `enabled` | `true` | Right-clicking an MCA villager while holding a weapon opens the Crime menu. |
+| `enabled` | `false` | Deprecated compatibility flag (weapon right-click interception was retired in 0.8.1 in favor of the `"Crime"` button on MCA's interaction screen). Right-clicking an MCA villager now opens MCA's native screen cleanly even while armed. |
 | `requireSneak` | `false` | Also require sneaking before the menu opens. |
 | `allowOffHand` | `true` | Let an off-hand weapon open the menu too. |
 | `requireWeaponForCrimeMenu` | `true` | Require a drawn weapon for coercive menu actions. Peaceful options, including apologies, remain reachable unarmed. Individual action requirements still apply when this is off. |
@@ -1089,7 +1087,7 @@ Every setting here is a no-op when the companion mod is absent.
 | `enableReputation` | `true` | — | Record community standing through MCA: Reputation when it is installed, instead of the built-in per-village store. **With this off, MCA: Reputation keeps detecting villager assault and killing itself** — there is never a state where both record the same deed, or neither does. |
 | `mirrorReputationFallback` | `true` | — | After Reputation commits a standing change, copy the resulting score into the built-in store. Costs nothing, and means uninstalling Reputation later does not reset every player to a stranger. |
 | `suppressLocalVillagePenalty` | `true` | — | Skip the built-in village penalty for crimes Reputation is recording canonically. **Turning this off applies both, which double-counts every witnessed crime.** |
-| `locksReforgedFenceTrades` | `true` | — | Let fences stock Locks Reforged locks, picks and keys when that mod is installed. A no-op without it: nothing here names a Locks class, and the goods are looked up by registry id. Since 0.7.5 this is the whole of the Locks Reforged integration — lockpicking is native and no longer routes through that mod. |
+| `locksReforgedFenceTrades` | `true` | — | Let fences stock Locks Reforged locks, picks and keys when that mod is installed. A no-op without it: nothing here names a Locks class, and the goods are looked up by registry id. Additionally, whenever Locks Reforged is loaded, `mcacrime:lockpick` (`durability=48`, enchantability `10`) is tagged in `locks:lock_picks`, accepts Locks Reforged picks via `#locks:lock_picks`, and reflectively registers its `LockPickStats` into Locks Reforged's registry. |
 | `replayPendingOperations` | `true` | — | Retry cross-mod writes that were queued but not delivered — after a crash, or while a companion was uninstalled. Off strands pending work indefinitely. |
 | `pumpIntervalTicks` | `100` | `20 … 12000` | How often the delivery queue is checked. |
 | `pumpBudgetPerTick` | `8` | `1 … 128` | How many queued writes may be delivered in one pass. |
@@ -1190,6 +1188,7 @@ and `titles` capabilities together.
 | Option | Default | Range | What it does |
 |---|---|---|---|
 | `enabled` | `true` | — | Whether a ruler may issue royal decrees at all. |
+| `externalWarrants` | `true` | — | Whether a registered civil authority (MCA: Kingdoms' fiscal-enforcement contract, 0.8.2 / 0.9.0) may ask the guards to bring in a debtor. Independent of the Capitals master switch and of royal decrees: it lives in this table only because external warrants ride on the decree machinery. Off: no new external warrant is accepted, and every existing one is kept but not enforced. |
 | `durationTicks` | `72000` | `1200 … 2400000` | How long a decree stands, in overworld game ticks, counted whether or not the target is online (72000 is three in-game days). A decree that a running sentence answers does not lapse while that sentence runs. |
 | `cooldownTicks` | `24000` | `0 … 2400000` | How long after a decree against one player in one village ends (withdrawn, paid, served, lapsed or voided) before another may be issued against them there. `0` allows it at once. |
 | `maxOpenPerCapital` | `8` | `1 … 64` | How many decrees one capital may hold open at once. |
@@ -1507,7 +1506,7 @@ list is here only for anyone who followed the release along.
 | `nameColorMode` | `FULL` | `FULL`, `PREFIX_ONLY` | `FULL` recolours the name, but only where it is unstyled, so a nickname or formatting mod keeps its own styling. `PREFIX_ONLY` adds a marker and leaves the name alone. Neutral is never touched either way. |
 | `showPlayerCardButton` | `true` | — | Show the reputation card button in the inventory screen. |
 | `playerCardOpenByDefault` | `false` | — | Open the card automatically whenever the inventory opens. |
-| `showButtonOnMcaScreen` | `true` | — | Add the Crime button to MCA's own villager interaction screen. Off leaves the weapon trigger and the keybind as the ways in. |
+| `showButtonOnMcaScreen` | `true` | — | Add the Crime button to MCA's own villager interaction screen (the primary villager entry point as of 0.8.1). Off leaves `/crime ...` and the keybind as the ways in. |
 | `captiveScreenToggle` | `true` | — | Show the captive panel while you are being held. |
 | `confirmHostileActions` | `true` | — | Ask before a hostile action. Presentation only — the server validates every action whether or not you were asked. |
 | `hudEnabled` | `true` | — | Master switch for the on-screen HUD. Off returns everything to chat. |
@@ -1522,7 +1521,8 @@ list is here only for anyone who followed the release along.
 | `hudLayoutVersion` | `0` → `1` | `0 … 1` | Managed migration marker. On first load, the former TOP_LEFT default at offsets 4/4 becomes BOTTOM_LEFT. Custom anchor/offset combinations survive. |
 | `hudOffsetX` | `4` | `-4096 … 4096` | Horizontal nudge inward from the anchored edge — right from a left anchor, left from a right one. Clamped so an element never leaves the screen. |
 | `hudOffsetY` | `4` | `-4096 … 4096` | Vertical nudge inward from the anchored edge — down from a top anchor, up from a bottom one. Clamped the same way. |
-| `crimeButtonAnchor` | `BOTTOM` | `BOTTOM`, `TOP_RIGHT` | Where the Crime button sits on MCA's interaction screen. `BOTTOM` measures MCA's own widgets and drops in underneath them; `TOP_RIGHT` is the corner placement used before 0.5.1, kept for MCA builds whose panel reaches the bottom of the screen. |
+| `crimeButtonAnchor` | `BOTTOM` | `BOTTOM`, `TOP_RIGHT` | Where the Crime button sits on MCA's interaction screen. `BOTTOM` measures MCA's own widgets and drops in underneath them (stepping one column left if the bottom edge fills up); `TOP_RIGHT` is the corner placement used before 0.5.1, kept for MCA builds whose panel reaches the bottom of the screen. |
+| `patrolWaypointStyle` | `FULL` | `FULL`, `MINIMAL`, `HUD_ONLY`, `OFF` | Client visual guidance for active guard patrol waypoints: world beacon + particles + HUD (`FULL`), muted beacon + HUD (`MINIMAL`), HUD tracker only (`HUD_ONLY`), or disabled (`OFF`). |
 | `showNpcMuggingHud` | `true` | — | Show the bar and the hint line while a thief is mugging you. Presentation only — with it off the mugging still runs, and drawing a weapon still stops it. |
 | `maskHidesNameTag` | `true` | — | Hide the nameplate of a player wearing a mask. Presentation only: the server still knows who they are. |
 | `sandParticles` | `NORMAL` | `NORMAL`, `REDUCED`, `OFF` | How much dust a sand burst throws up. Presentation only: a blinded NPC is exactly as blind either way. |

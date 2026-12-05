@@ -96,6 +96,10 @@ public record WorkTransferContext(UUID worker, ResourceLocation taskId, String p
             return false;
         }
         if (LIVE.size() >= MAX_LIVE && !LIVE.containsKey(context.worker())) {
+            long now = server.overworld().getGameTime();
+            LIVE.values().removeIf(entry -> !entry.live(now));
+        }
+        if (LIVE.size() >= MAX_LIVE && !LIVE.containsKey(context.worker())) {
             return false;
         }
         LIVE.put(context.worker(), context);

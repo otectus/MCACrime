@@ -24,10 +24,9 @@ public final class PayRansomActionHandler implements CrimeActionHandler {
     public ActionAvailability evaluate(CrimeActor actor, LivingEntity target, ServerLevel level, long now) {
         if (actor.asPlayer() == null) return ActionAvailability.hidden("mcacrime.action.invalid_target");
         if (!actor.id().equals(target.getUUID())) return ActionAvailability.hidden("mcacrime.action.invalid_target");
-        // Whether this player is the resolved payer for an open demand is RansomService's answer, and
-        // it is deliberately not exposed as a menu availability: a demand naming somebody else is not
-        // this player's business to see.
-        return ActionAvailability.available();
+        return RansomService.hasPendingDemandFor(level.getServer(), actor.id())
+                ? ActionAvailability.available()
+                : ActionAvailability.hidden("mcacrime.ransom.none");
     }
 
     @Override
@@ -36,9 +35,8 @@ public final class PayRansomActionHandler implements CrimeActionHandler {
             return ActionResult.rejected("mcacrime.action.invalid_target");
         }
         ServerPlayer player = actor.asPlayer();
-        RansomService.Outcome result = RansomService.payOutcome(player);
-        return result.status() == 1
-                ? ActionResult.accepted("mcacrime.ransom.paid", result.amount())
+        return RansomService.pay(player) == 1
+                ? ActionResult.accepted("mcacrime.action.feedback_sent")
                 : ActionResult.rejected("mcacrime.action.feedback_sent");
     }
 

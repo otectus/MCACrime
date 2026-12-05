@@ -217,12 +217,28 @@ public class CrimeInteractionScreen extends Screen {
             if (minecraft != null) {
                 minecraft.setScreen(new CrimeConfirmationScreen(this,
                         Component.translatable(entry.labelKey()), menu.targetName(), entry.legality(),
-                        () -> send(entry)));
+                        () -> dispatchFromMenu(entry)));
             }
             return;
         }
+        dispatchFromMenu(entry);
+        if (minecraft != null && (minecraft.screen == this || minecraft.screen instanceof CrimeConfirmationScreen)) {
+            minecraft.setScreen(null);
+        }
+    }
+
+    private void dispatchFromMenu(ActionMenuEntry entry) {
+        // Close any parent MCA InteractScreen FIRST so InteractionCloseRequest clears villager.interactingPlayer
+        // on the server before StartActionC2SPacket executes (prevents stuck AI and protects Fence Trade containers).
+        if (parent != null && dev.otectus.mcacrime.compat.mca.client.McaInteractionScreenBridge
+                .isInteractScreen(parent.getClass().getName())) {
+            try {
+                parent.onClose();
+            } catch (RuntimeException ignored) {
+                // Keep dispatching even if an external screen fails to close cleanly.
+            }
+        }
         send(entry);
-        if (minecraft != null) minecraft.setScreen(null);
     }
 
     private void send(ActionMenuEntry entry) {

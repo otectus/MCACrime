@@ -2,6 +2,7 @@ package dev.otectus.mcacrime.ledger;
 
 import dev.otectus.mcacrime.McaCrime;
 import dev.otectus.mcacrime.api.event.ExecutionCarriedOutEvent;
+import dev.otectus.mcacrime.api.event.WarrantChangedEvent;
 import dev.otectus.mcacrime.captivity.CustodyRecord;
 import dev.otectus.mcacrime.detention.ExecutionAuthorization;
 import dev.otectus.mcacrime.incident.IncidentNotifications;
@@ -15,6 +16,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.common.NeoForge;
 
 import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
@@ -166,7 +168,12 @@ public final class CapitalDeathOutcome {
         }
         // Closed rather than deleted, so a stale bounty claim key still resolves to a closed warrant
         // instead of to nothing at all.
-        return data.putWarrant(warrant.closed(now)).stored();
+        Warrant closed = warrant.closed(now);
+        boolean stored = data.putWarrant(closed).stored();
+        if (stored) {
+            NeoForge.EVENT_BUS.post(new WarrantChangedEvent(subject, closed, WarrantChangedEvent.Change.CLOSED));
+        }
+        return stored;
     }
 
     /**
@@ -186,6 +193,9 @@ public final class CapitalDeathOutcome {
         List<PropertyLot> lots = new ArrayList<>(data.propertyEscrowFor(subjectId));
         int dropped = 0;
         for (PropertyLot lot : lots) {
+            if (!lot.hasStack()) {
+                continue;
+            }
             // 1.21.1: a saved stack decodes only with a registry lookup, because its components hold
             // registry references. Same lot, same drop.
             ItemStack stack = lot.stack(level.registryAccess());

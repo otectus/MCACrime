@@ -17,7 +17,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Cutting somebody else's captive free (spec §14.3).
@@ -46,6 +49,15 @@ public final class RescueActionHandler implements CrimeActionHandler {
     private static final double CUFFS_WITHOUT_KEY = 2.5D;
     /** How much faster the right key makes it. */
     private static final double WITH_KEY = 0.5D;
+
+    private record PinnedCustody(@javax.annotation.Nullable UUID custodyId, long generation) {
+    }
+
+    private static final Map<UUID, PinnedCustody> PINNED = new ConcurrentHashMap<>();
+
+    public static void clearRuntime() {
+        PINNED.clear();
+    }
 
     private static final ActionDescriptor DESCRIPTOR = ActionDescriptor.of(CrimeActionIds.RESCUE,
             ActionCategory.RESOLVE, ActionLegality.LAWFUL, ActionDuration.SHORT, false,
@@ -108,7 +120,11 @@ public final class RescueActionHandler implements CrimeActionHandler {
         ActionSession session = new ActionSession(UUID.randomUUID(), nonce, CrimeActionIds.RESCUE,
                 actor.id(), target.getUUID(), level.dimension().location(), actor.entity().position(), now,
                 channelTicks(player, record));
+        PINNED.put(session.sessionId(), new PinnedCustody(
+                record == null ? null : record.getCustodyId(),
+                record == null ? 0L : record.getGeneration()));
         if (!ActionSessionManager.begin(session)) {
+            PINNED.remove(session.sessionId());
             return ActionResult.rejected("mcacrime.action.conflict");
         }
         // No point of no return is marked. A rescue that breaks off leaves the captive exactly as they
@@ -132,13 +148,20 @@ public final class RescueActionHandler implements CrimeActionHandler {
             ActionSessionManager.cancel(session, CancelReason.LOST_SIGHT);
             return;
         }
+        if (!McaCrimeConfig.COMMON.enableRescue.get()) {
+            ActionSessionManager.cancel(session, CancelReason.REFUSED);
+            return;
+        }
         MinecraftServer server = level.getServer();
         if (server == null || !server.isSameThread()) {
             return;
         }
         CustodyRecord record = CrimeWorldData.get(server).getCustody(target.getUUID());
-        if (record == null) {
-            // Somebody else got there first, or the cap expired mid-channel. Nothing to free.
+        PinnedCustody pinned = PINNED.get(session.sessionId());
+        if (record == null || record.isLawful()
+                || (pinned != null && (!Objects.equals(pinned.custodyId(), record.getCustodyId())
+                || pinned.generation() != record.getGeneration()))) {
+            // Somebody else got there first, custody became lawful, or the captivity episode changed.
             ActionSessionManager.cancel(session, CancelReason.TARGET_GONE);
             return;
         }
@@ -147,8 +170,19 @@ public final class RescueActionHandler implements CrimeActionHandler {
         }
 
         ServerPlayer rescuer = actor.asPlayer();
+        if (rescuer != null && needsKey(server, target.getUUID()) && !CrimeItems.hasKey(rescuer)) {
+            rescuer.sendSystemMessage(Component.translatable("mcacrime.rescue.needs_key"));
+            ActionSessionManager.cancel(session, CancelReason.REFUSED);
+            return;
+        }
+        PINNED.remove(session.sessionId());
         java.util.UUID captor = record.getOwner().ownerUuid().orElse(null);
-        CustodyService.release(server, target.getUUID(), CustodyReleaseReason.RESCUED);
+        boolean released = CustodyService.release(server, target.getUUID(), CustodyReleaseReason.RESCUED,
+                session.sessionId());
+        if (!released) {
+            ActionSessionManager.cancel(session, CancelReason.TARGET_GONE);
+            return;
+        }
         // An officer's rescue task is done (0.8.0 review G2); paid only for a captor other than themselves.
         dev.otectus.mcacrime.guard.GuardService.onRescued(rescuer, target.getUUID(), captor);
         CrimeSounds.rescued(target);
@@ -162,7 +196,8 @@ public final class RescueActionHandler implements CrimeActionHandler {
                     McaCompat.addHearts(rescuer, target, hearts);
                 }
                 grantFamilyGratitude(server, rescuer, target, McaCrimeConfig.COMMON.familyHeartGain.get());
-                dev.otectus.mcacrime.relationship.RelationshipConsequences.applyRescueStanding(rescuer, target);
+                dev.otectus.mcacrime.integration.CrimeIntegrationHooks.onCaptiveRescued(
+                        server, rescuer, target, record.getCustodyId());
             }
             rescuer.sendSystemMessage(Component.translatable("mcacrime.rescue.done",
                     McaCompat.getVillagerDisplayName(target)));
@@ -174,6 +209,11 @@ public final class RescueActionHandler implements CrimeActionHandler {
         }
         ActionSessionManager.finish(session, ActionResult.accepted("mcacrime.rescue.done",
                 McaCompat.getVillagerDisplayName(target)));
+    }
+
+    @Override
+    public void cancel(ActionSession session, CancelReason reason) {
+        PINNED.remove(session.sessionId());
     }
 
     /**

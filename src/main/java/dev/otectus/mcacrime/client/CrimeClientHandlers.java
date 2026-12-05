@@ -57,15 +57,23 @@ public final class CrimeClientHandlers {
      */
     public static void onActionMenu(ActionMenuS2CPacket msg) {
         Minecraft minecraft = Minecraft.getInstance();
+        net.minecraft.client.gui.screens.Screen current = minecraft.screen;
+        if (current != null
+                && !(current instanceof CrimeInteractionScreen)
+                && !dev.otectus.mcacrime.compat.mca.client.McaInteractionScreenBridge
+                        .isInteractScreen(current.getClass().getName())
+                && !current.getClass().getName().endsWith(".RpgDialogueScreen")) {
+            return;
+        }
         boolean captivePanel = msg.kind() == ActionMenuKind.CAPTIVE
                 && McaCrimeConfig.CLIENT.captiveScreenToggle.get();
         // The screen being replaced may be a settlement mod's dialogue, which does not treat removal as
         // an ending: it queues itself to reopen over whatever took its place and only restores the
         // camera and the HUD on an explicit close. Saying so here is what makes this an explicit close.
-        TownsteadDialogueState.markExternalClose(minecraft.screen);
+        TownsteadDialogueState.markExternalClose(current);
         minecraft.setScreen(captivePanel
-                ? new CaptiveActionScreen(msg, minecraft.screen)
-                : new CrimeInteractionScreen(msg, minecraft.screen));
+                ? new CaptiveActionScreen(msg, current)
+                : new CrimeInteractionScreen(msg, current));
     }
 
     /** A bail price the player asked for: shown on its own screen, never applied by the client. */
@@ -174,6 +182,10 @@ public final class CrimeClientHandlers {
         Minecraft minecraft = Minecraft.getInstance();
         minecraft.setScreen(new dev.otectus.mcacrime.client.screen.FieldGuideScreen(
                 dev.otectus.mcacrime.help.GuideChapter.byName(msg.chapter()).orElse(null), minecraft.screen));
+    }
+
+    public static void onGuardStatus(dev.otectus.mcacrime.network.GuardStatusS2CPacket msg) {
+        ClientGuardData.update(msg);
     }
 
     public static void onCriminalJob(CriminalJobSyncS2CPacket msg) {

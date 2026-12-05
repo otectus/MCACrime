@@ -288,6 +288,41 @@ public final class CrimeReputationCompat implements ReputationOps {
         }
     }
 
+    @Override
+    public ReputationDelivery deliverPositiveDeed(MinecraftServer server, UUID playerId,
+                                                  CrimeCommunityKey community,
+                                                  ResourceLocation incidentType,
+                                                  String operationKey, long gameTime,
+                                                  @Nullable UUID subjectId, String subjectName,
+                                                  String subjectRole, Set<UUID> witnessIds) {
+        Optional<CommunityKey> key = toCommunity(community);
+        if (key.isEmpty() || playerId == null || incidentType == null) {
+            return ReputationDelivery.of(ReputationDelivery.Outcome.REFUSED_INVALID,
+                    "missing player, community or incident type");
+        }
+        try {
+            ReputationRequest.Builder builder = ReputationRequest
+                    .builder(server, playerId, key.get(), incidentType, SOURCE)
+                    .dedupeKey(operationKey)
+                    .gameTime(gameTime)
+                    .witnesses(witnessIds == null ? Set.of() : witnessIds);
+            if (subjectId != null) {
+                builder.subject(IncidentSubject.villager(subjectId,
+                        subjectName == null ? "" : subjectName,
+                        subjectRole == null || subjectRole.isBlank() ? "villager" : subjectRole));
+            }
+            ReputationRequest request = builder.build();
+            ReputationCapabilitySnapshot caps = ReputationBridge.capabilities();
+            if (caps.supportsDelivery()) {
+                return fromDelivery(McaReputationApi.deliver(delivery(request, operationKey)));
+            }
+            return fromResult(McaReputationApi.record(request));
+        } catch (Throwable t) {
+            McaCrime.LOGGER.debug("MCA: Crime — delivering positive deed {} failed; will retry", incidentType, t);
+            return ReputationDelivery.unknown(t.getClass().getSimpleName());
+        }
+    }
+
     /** The keyed delivery for one request: our namespace scopes the operation key. */
     private static IncidentDelivery delivery(ReputationRequest request, String operationKey) {
         return IncidentDelivery.of(request, McaCrime.MOD_ID, operationKey);

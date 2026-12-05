@@ -349,7 +349,9 @@ public final class DetentionService {
         int released = 0;
         for (DetentionRecord record : new ArrayList<>(data.detentions())) {
             if (!record.valid()) {
-                release(server, data, record.id(), ReleaseReason.DEVICE_GONE);
+                release(server, data, record.id(), ReleaseReason.DEVICE_GONE)
+                        .ifPresent(ended -> dev.otectus.mcacrime.restraint.CustodyTransitionService
+                                .onDetentionEnded(server, ended, ReleaseReason.DEVICE_GONE, null));
                 released++;
                 continue;
             }
@@ -358,7 +360,9 @@ public final class DetentionService {
                 continue; // unloaded is not gone
             }
             if (!stillThere.test(level, record.devicePos(), record.kind())) {
-                release(server, data, record.id(), ReleaseReason.DEVICE_GONE);
+                release(server, data, record.id(), ReleaseReason.DEVICE_GONE)
+                        .ifPresent(ended -> dev.otectus.mcacrime.restraint.CustodyTransitionService
+                                .onDetentionEnded(server, ended, ReleaseReason.DEVICE_GONE, null));
                 released++;
             }
         }

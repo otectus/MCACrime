@@ -77,6 +77,7 @@ public final class FieldGuideScreen extends Screen {
     private final List<Row> rows = new ArrayList<>();
     private int contentHeight;
     private double scroll;
+    private double listScroll;
 
     private int listX;
     private int listY;
@@ -115,18 +116,39 @@ public final class FieldGuideScreen extends Screen {
         addRenderableWidget(search);
 
         int y = height - MARGIN - 20;
+        int doneW = 54;
+        int doneX = width - MARGIN - doneW;
+        int avail = Math.max(132, doneX - 4 - bodyX);
+        int gap = 4;
+        int[] pref = {60, 60, 80, 80};
+        int sumPref = pref[0] + pref[1] + pref[2] + pref[3];
+        int totalBtns = avail - gap * 3;
+        int[] widths = new int[4];
+        if (totalBtns >= sumPref) {
+            widths = pref;
+        } else {
+            int used = 0;
+            for (int i = 0; i < 4; i++) {
+                widths[i] = i < 3 ? Math.max(28, (pref[i] * totalBtns) / sumPref) : Math.max(28, totalBtns - used);
+                used += widths[i];
+            }
+        }
         int x = bodyX;
         backButton = addRenderableWidget(Button.builder(Component.translatable("mcacrime.guide.back"), b -> goBack())
-                .bounds(x, y, 60, 20).build());
+                .bounds(x, y, widths[0], 20).build());
+        x += widths[0] + gap;
         forwardButton = addRenderableWidget(Button.builder(Component.translatable("mcacrime.guide.forward"),
-                b -> goForward()).bounds(x + 64, y, 60, 20).build());
+                b -> goForward()).bounds(x, y, widths[1], 20).build());
+        x += widths[1] + gap;
         addRenderableWidget(Button.builder(Component.translatable("mcacrime.guide.read_aloud"), b -> readAloud())
-                .bounds(x + 128, y, 80, 20).build());
+                .bounds(x, y, widths[2], 20).build());
+        x += widths[2] + gap;
         addRenderableWidget(Button.builder(Component.translatable("mcacrime.guide.next_button"),
-                b -> open(chapter.next(), true)).bounds(x + 212, y, 80, 20).build());
+                b -> open(chapter.next(), true)).bounds(x, y, widths[3], 20).build());
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
-                .bounds(width - MARGIN - 60, y, 60, 20).build());
+                .bounds(doneX, y, doneW, 20).build());
         filter(search.getValue());
+        ensureChapterVisible();
         layout();
     }
 
@@ -231,6 +253,7 @@ public final class FieldGuideScreen extends Screen {
         chapter = next;
         lastRead = next;
         scroll = 0;
+        ensureChapterVisible();
         layout();
         triggerImmediateNarration(false);
     }
@@ -242,6 +265,7 @@ public final class FieldGuideScreen extends Screen {
             chapter = previous;
             lastRead = previous;
             scroll = 0;
+            ensureChapterVisible();
             layout();
         }
     }
@@ -253,6 +277,7 @@ public final class FieldGuideScreen extends Screen {
             chapter = next;
             lastRead = next;
             scroll = 0;
+            ensureChapterVisible();
             layout();
         }
     }
@@ -270,6 +295,7 @@ public final class FieldGuideScreen extends Screen {
         String wanted = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
         if (wanted.isEmpty()) {
             listed = List.of(GuideChapter.values());
+            listScroll = Math.max(0, Math.min(listMaxScroll(), listScroll));
             return;
         }
         List<GuideChapter> matches = new ArrayList<>();
@@ -279,6 +305,22 @@ public final class FieldGuideScreen extends Screen {
             }
         }
         listed = matches;
+        listScroll = Math.max(0, Math.min(listMaxScroll(), listScroll));
+    }
+
+    private void ensureChapterVisible() {
+        int index = listed.indexOf(chapter);
+        if (index < 0) {
+            return;
+        }
+        int rowTop = 2 + index * (ROW + 2);
+        int rowBottom = rowTop + ROW;
+        if (rowTop < listScroll) {
+            listScroll = rowTop - 2;
+        } else if (rowBottom > listScroll + listH) {
+            listScroll = rowBottom - listH + 2;
+        }
+        listScroll = Math.max(0, Math.min(listMaxScroll(), listScroll));
     }
 
     /** Everything a chapter says, in this client's language, lower case. Built once per chapter per screen. */
@@ -364,6 +406,10 @@ public final class FieldGuideScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (mouseX >= listX && mouseX < listX + listW && mouseY >= listY && mouseY < listY + listH) {
+            listScroll = Math.max(0, Math.min(listMaxScroll(), listScroll - scrollY * (ROW + 2)));
+            return true;
+        }
         if (mouseX >= bodyX && mouseX <= bodyX + bodyW) {
             scrollBy(-scrollY * ROW * 3);
             return true;
@@ -373,8 +419,8 @@ public final class FieldGuideScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 0 && mouseX >= listX && mouseX < listX + listW && mouseY >= listY && mouseY < listY + listH) {
-            int index = (int) ((mouseY - listY) / (ROW + 2));
+        if (button == 0 && mouseX >= listX && mouseX < listX + listW && mouseY >= listY + 2 && mouseY < listY + listH) {
+            int index = (int) ((mouseY - listY + listScroll - 2) / (ROW + 2));
             if (index >= 0 && index < listed.size()) {
                 open(listed.get(index), true);
                 return true;
@@ -396,6 +442,10 @@ public final class FieldGuideScreen extends Screen {
 
     private int maxScroll() {
         return Math.max(0, contentHeight - bodyH + 4);
+    }
+
+    private int listMaxScroll() {
+        return Math.max(0, listed.size() * (ROW + 2) + 2 - listH);
     }
 
     @Nullable
@@ -437,8 +487,11 @@ public final class FieldGuideScreen extends Screen {
         graphics.drawString(font, Component.translatable(chapter.titleKey()).withStyle(ChatFormatting.BOLD), bodyX,
                 MARGIN + 2, HEADING, false);
         hoveredThisFrame = drawBody(graphics, mouseX, mouseY);
-        graphics.drawString(font, Component.translatable("mcacrime.guide.keys"), listX, height - MARGIN - 14,
-                MUTED, false);
+        List<FormattedCharSequence> keyLines = font.split(Component.translatable("mcacrime.guide.keys"), listW);
+        int keyY = height - MARGIN - 19;
+        for (int i = 0; i < Math.min(2, keyLines.size()); i++) {
+            graphics.drawString(font, keyLines.get(i), listX, keyY + i * 9, MUTED, false);
+        }
     }
 
     @Override
@@ -459,23 +512,34 @@ public final class FieldGuideScreen extends Screen {
     }
 
     private void drawContents(GuiGraphics graphics, int mouseX, int mouseY) {
-        int y = listY + 2;
+        int y = listY + 2 - (int) listScroll;
         if (listed.isEmpty()) {
-            graphics.drawString(font, Component.translatable("mcacrime.guide.search.none"), listX + 4, y, MUTED, false);
+            graphics.drawString(font, Component.translatable("mcacrime.guide.search.none"), listX + 4, listY + 2, MUTED, false);
             return;
         }
+        int listMax = listMaxScroll();
+        int textRightMargin = listMax > 0 ? 10 : 8;
+        graphics.enableScissor(listX, listY, listX + listW, listY + listH);
         for (GuideChapter each : listed) {
-            if (y + ROW > listY + listH) {
-                break;
+            if (y + ROW >= listY && y <= listY + listH) {
+                boolean current = each == chapter;
+                boolean hover = mouseX >= listX && mouseX < listX + listW && mouseY >= listY && mouseY < listY + listH
+                        && mouseY >= y - 1 && mouseY < y + ROW + 1;
+                if (current || hover) {
+                    graphics.fill(listX, y - 1, listX + listW, y + ROW, current ? 0x60FFC857 : 0x30FFFFFF);
+                }
+                String title = font.plainSubstrByWidth(I18n.get(each.titleKey()), listW - textRightMargin);
+                graphics.drawString(font, title, listX + 4, y + 1, current ? HEADING : TEXT, false);
             }
-            boolean current = each == chapter;
-            boolean hover = mouseX >= listX && mouseX < listX + listW && mouseY >= y - 1 && mouseY < y + ROW + 1;
-            if (current || hover) {
-                graphics.fill(listX, y - 1, listX + listW, y + ROW, current ? 0x60FFC857 : 0x30FFFFFF);
-            }
-            String title = font.plainSubstrByWidth(I18n.get(each.titleKey()), listW - 8);
-            graphics.drawString(font, title, listX + 4, y + 1, current ? HEADING : TEXT, false);
             y += ROW + 2;
+        }
+        graphics.disableScissor();
+        if (listMax > 0) {
+            int contentH = listed.size() * (ROW + 2) + 2;
+            int track = Math.max(12, listH - 4);
+            int thumb = Math.max(12, track * listH / Math.max(listH, contentH));
+            int top = listY + 2 + (int) ((track - thumb) * (listScroll / Math.max(1, listMax)));
+            graphics.fill(listX + listW - 3, top, listX + listW - 1, top + thumb, 0xA0FFFFFF);
         }
     }
 

@@ -49,10 +49,11 @@ public final class CapitalSentenceService {
 
     // --- configuration -------------------------------------------------------------------------------
 
-    /** {@code sentencing.capitalPunishment.enabled}. */
+    /** {@code sentencing.capitalPunishment.enabled} (and {@code requiresExecutionDevice}). */
     public static boolean featureEnabled() {
         try {
-            return McaCrimeConfig.COMMON.capitalPunishmentEnabled.get();
+            return McaCrimeConfig.COMMON.capitalPunishmentEnabled.get()
+                    && McaCrimeConfig.COMMON.requiresExecutionDevice.get();
         } catch (IllegalStateException | NullPointerException notLoaded) {
             return true;
         }

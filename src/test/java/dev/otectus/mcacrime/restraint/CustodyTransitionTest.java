@@ -1,5 +1,6 @@
 package dev.otectus.mcacrime.restraint;
 
+import dev.otectus.mcacrime.detention.DetentionService;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -184,5 +185,30 @@ class CustodyTransitionTest {
         assertEquals(CustodyTransitionService.Capital.NOT_CAPITAL,
                 CustodyTransitionService.capitalState(false, false, true),
                 "an ordinary death is an ordinary death");
+    }
+
+    @Test
+    void deviceDestructionPreservesLawfulCustodyAndFreesUnlawfulDeviceOnlyCaptive() {
+        assertTrue(CustodyTransitionService.isAuthorisedDetentionEnd(
+                DetentionService.ReleaseReason.DEVICE_GONE, true, false, false));
+        assertEquals(CustodyTransitionService.Removal.AUTHORISED_EQUIPMENT_CHANGE,
+                CustodyTransitionService.classifyRemoval(true, false, true, true));
+
+        assertFalse(CustodyTransitionService.isAuthorisedDetentionEnd(
+                DetentionService.ReleaseReason.DEVICE_GONE, false, false, false));
+        assertEquals(CustodyTransitionService.Removal.ESCAPE_FROM_UNLAWFUL_CUSTODY,
+                CustodyTransitionService.classifyRemoval(false, false, true, false));
+
+        assertFalse(CustodyTransitionService.isAuthorisedDetentionEnd(
+                DetentionService.ReleaseReason.BROKE_OUT, true, true, false));
+        assertEquals(CustodyTransitionService.Removal.DEFEATED_LAWFUL_CONFINEMENT,
+                CustodyTransitionService.classifyRemoval(false, false, true, true));
+
+        assertTrue(CustodyTransitionService.isAuthorisedDetentionEnd(
+                DetentionService.ReleaseReason.OPENED, true, false, true));
+        assertFalse(CustodyTransitionService.isAuthorisedDetentionEnd(
+                DetentionService.ReleaseReason.OPENED, true, false, false));
+        assertFalse(CustodyTransitionService.isAuthorisedDetentionEnd(
+                DetentionService.ReleaseReason.OPENED, true, true, true));
     }
 }

@@ -119,6 +119,9 @@ public final class EscapeService {
         if (subject == null || slot == null || input == null || subject.level().isClientSide()) {
             return Attempt.of(Outcome.NOTHING_WORN);
         }
+        if (!dev.otectus.mcacrime.network.ActionValidation.actionable(subject)) {
+            return Attempt.of(Outcome.REFUSED);
+        }
         CrimeWorldData data = RestraintService.data(subject);
         if (data == null) {
             return Attempt.of(Outcome.NOTHING_WORN);

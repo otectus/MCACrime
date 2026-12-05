@@ -61,7 +61,9 @@ public record SelectMaskRecipeC2SPacket(int containerId, ResourceLocation recipe
     /** Applies one selection to whatever station the sender actually has open, or refuses it. */
     public static void handle(SelectMaskRecipeC2SPacket msg, IPayloadContext context) {
         ServerPacketGuard.accept(context, RequestBudget.Category.MENU, sender -> {
-            if (!(sender.containerMenu instanceof MaskStationMenu menu)) {
+            if (!ActionValidation.actionable(sender)
+                    || !(sender.containerMenu instanceof MaskStationMenu menu)
+                    || !menu.stillValid(sender)) {
                 warn(sender, MaskSelectionOutcome.WRONG_CONTAINER);
                 return;
             }

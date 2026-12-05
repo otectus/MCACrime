@@ -562,6 +562,9 @@ public final class CellBuilder {
                     || !level.getWorldBorder().isWithinBounds(pos)) {
                 return false;
             }
+            if (level.dimensionType().hasCeiling() && pos.getY() >= level.dimensionType().logicalHeight() - 1) {
+                return false;
+            }
             BlockState state = level.getBlockState(pos);
             FluidState fluid = state.getFluidState();
             if (!fluid.isEmpty()) {
@@ -587,13 +590,31 @@ public final class CellBuilder {
                 net.minecraft.world.entity.Entity::isAlive).isEmpty();
     }
 
-    /** True for the handful of block types a cell floor may be laid over. */
+    /** True for natural ground blocks a cell floor may be laid over across Overworld, Nether, End, and caves. */
     private static boolean isPlainTerrain(BlockState state) {
         return state.is(BlockTags.DIRT)
                 || state.is(BlockTags.BASE_STONE_OVERWORLD)
+                || state.is(BlockTags.BASE_STONE_NETHER)
                 || state.is(BlockTags.SAND)
                 || state.is(BlockTags.TERRACOTTA)
+                || state.is(BlockTags.NYLIUM)
+                || state.is(BlockTags.SOUL_SPEED_BLOCKS)
+                || state.is(Blocks.END_STONE)
+                || state.is(Blocks.PACKED_MUD)
+                || state.is(Blocks.MUD)
+                || state.is(Blocks.CLAY)
+                || state.is(Blocks.MYCELIUM)
+                || state.is(Blocks.PODZOL)
+                || state.is(Blocks.MOSS_BLOCK)
+                || state.is(Blocks.CALCITE)
+                || state.is(Blocks.DRIPSTONE_BLOCK)
                 || state.is(Blocks.GRAVEL)
-                || state.is(Blocks.SNOW_BLOCK);
+                || state.is(Blocks.SNOW_BLOCK)
+                || state.is(Blocks.DIRT_PATH)
+                || state.is(net.neoforged.neoforge.common.Tags.Blocks.STONES)
+                || state.is(net.neoforged.neoforge.common.Tags.Blocks.COBBLESTONES)
+                || state.is(net.neoforged.neoforge.common.Tags.Blocks.END_STONES)
+                || state.is(net.neoforged.neoforge.common.Tags.Blocks.NETHERRACKS)
+                || state.is(net.neoforged.neoforge.common.Tags.Blocks.SANDSTONE_BLOCKS);
     }
 }

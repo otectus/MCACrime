@@ -11,26 +11,21 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.function.Function;
+import java.util.function.IntFunction;
 
 /**
  * The in-game settings screen, reached from Mods → MCA: Crime → Config.
- *
- * <p>It covers the client options only, and that boundary is the point. Every option here is about
- * what <em>this</em> player sees — nameplates, the HUD, whether hostile actions ask before they fire.
- * None of it changes what the server allows, so it is safe to expose in a screen that a client can
- * open on any server. The common settings that decide fines, sentences and capture rules stay in the
- * server's TOML, where they belong and where a client cannot reach them.
- *
- * <p>Values are written straight through to the Forge config and saved on close. There is no separate
- * "apply" step because there is nothing to apply: each of these is read live by the thing that draws
- * with it, so a toggle takes effect on the next frame.
  */
 public final class CrimeConfigScreen extends Screen {
 
-    private static final int PANEL_W = 260;
+    private static final int PANEL_W = 372;
+    private static final int COL_W = 168;
+    private static final int COL_GAP = 10;
     private static final int ROW_H = 22;
-    private static final int HEADER_H = 30;
-    private static final int FOOTER_H = 28;
+    private static final int HEADER_H = 32;
+    private static final int FOOTER_H = 30;
 
     private final Screen parent;
     private final List<Button> options = new ArrayList<>();
@@ -38,6 +33,11 @@ public final class CrimeConfigScreen extends Screen {
     private int panelLeft;
     private int panelTop;
     private int panelHeight;
+    private int totalRows;
+    private int visibleRows;
+    private int scrollRows;
+    private int maxScrollRows;
+    private boolean saved;
 
     public CrimeConfigScreen(Screen parent) {
         super(Component.translatable("gui.mcacrime.config.title"));
@@ -47,59 +47,109 @@ public final class CrimeConfigScreen extends Screen {
     @Override
     protected void init() {
         options.clear();
+        saved = false;
         McaCrimeConfig.Client c = McaCrimeConfig.CLIENT;
 
-        // Laid out first so the panel can be sized to exactly the rows it has, rather than to a
-        // constant that drifts every time an option is added or removed.
-        List<Runnable> builders = new ArrayList<>();
-        builders.add(() -> addToggle("gui.mcacrime.config.name_color", c.nameColorEnabled));
-        builders.add(() -> addToggle("gui.mcacrime.config.player_card", c.showPlayerCardButton));
-        builders.add(() -> addToggle("gui.mcacrime.config.confirm_hostile", c.confirmHostileActions));
-        builders.add(() -> addToggle("gui.mcacrime.config.captive_screen", c.captiveScreenToggle));
-        builders.add(() -> addToggle("gui.mcacrime.config.hud", c.hudEnabled));
-        builders.add(() -> addToggle("gui.mcacrime.config.hud_channel", c.hudChannelBar));
-        builders.add(() -> addToggle("gui.mcacrime.config.hud_status", c.hudStatusIndicator));
-        builders.add(() -> addToggle("gui.mcacrime.config.hud_custody", c.hudCustodyIndicator));
-        builders.add(this::addAnchorCycle);
+        List<IntFunction<Button>> builders = new ArrayList<>();
+        builders.add(idx -> toggle("gui.mcacrime.config.name_color", c.nameColorEnabled, idx));
+        builders.add(idx -> toggle("gui.mcacrime.config.player_card", c.showPlayerCardButton, idx));
+        builders.add(idx -> toggle("gui.mcacrime.config.mca_crime_button", c.showButtonOnMcaScreen, idx));
+        builders.add(idx -> cycle("gui.mcacrime.config.crime_button_anchor", c.crimeButtonAnchor,
+                a -> Component.translatable("gui.mcacrime.config.crime_button_anchor." + a.name().toLowerCase(Locale.ROOT)), idx));
+        builders.add(idx -> toggle("gui.mcacrime.config.confirm_hostile", c.confirmHostileActions, idx));
+        builders.add(idx -> toggle("gui.mcacrime.config.captive_screen", c.captiveScreenToggle, idx));
+        builders.add(idx -> toggle("gui.mcacrime.config.hud", c.hudEnabled, idx));
+        builders.add(idx -> toggle("gui.mcacrime.config.hud_channel", c.hudChannelBar, idx));
+        builders.add(idx -> toggle("gui.mcacrime.config.hud_status", c.hudStatusIndicator, idx));
+        builders.add(idx -> toggle("gui.mcacrime.config.hud_custody", c.hudCustodyIndicator, idx));
+        builders.add(idx -> toggle("gui.mcacrime.config.hud_restraints", c.hudRestraintPanel, idx));
+        builders.add(idx -> cycle("gui.mcacrime.config.hud_anchor", c.hudAnchor,
+                a -> Component.translatable(a.labelKey()), idx));
+        builders.add(idx -> cycle("gui.mcacrime.config.patrol_style", c.patrolWaypointStyle,
+                s -> Component.translatable("gui.mcacrime.config.patrol_style." + s.name().toLowerCase(Locale.ROOT)), idx));
+        builders.add(idx -> toggle("gui.mcacrime.config.render_pose", c.renderRestraintPose, idx));
+        builders.add(idx -> toggle("gui.mcacrime.config.render_restraints", c.renderWornRestraints, idx));
+        builders.add(idx -> toggle("gui.mcacrime.config.render_tether", c.renderTether, idx));
+        builders.add(idx -> toggle("gui.mcacrime.config.npc_mugging_hud", c.showNpcMuggingHud, idx));
+        builders.add(idx -> toggle("gui.mcacrime.config.mask_nametag", c.maskHidesNameTag, idx));
+        builders.add(idx -> cycle("gui.mcacrime.config.sand_particles", c.sandParticles,
+                s -> Component.translatable("gui.mcacrime.config.sand_particles." + s.name().toLowerCase(Locale.ROOT)), idx));
 
-        panelHeight = HEADER_H + builders.size() * ROW_H + FOOTER_H;
-        panelHeight = Math.min(panelHeight, Math.max(120, height - 20));
+        totalRows = (builders.size() + 1) / 2;
+        int maxRowsFitting = Math.max(1, (Math.max(140, height - 16) - HEADER_H - FOOTER_H) / ROW_H);
+        visibleRows = Math.min(totalRows, maxRowsFitting);
+        maxScrollRows = Math.max(0, totalRows - visibleRows);
+        scrollRows = Math.max(0, Math.min(maxScrollRows, scrollRows));
+        panelHeight = HEADER_H + visibleRows * ROW_H + FOOTER_H;
         panelLeft = (width - PANEL_W) / 2;
         panelTop = (height - panelHeight) / 2;
 
-        builders.forEach(Runnable::run);
+        for (int i = 0; i < builders.size(); i++) {
+            Button btn = builders.get(i).apply(i);
+            options.add(btn);
+            addRenderableWidget(btn);
+        }
+        layoutOptions();
 
         addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose())
-                .bounds(panelLeft + 6, panelTop + panelHeight - 24, PANEL_W - 12, 20).build());
+                .bounds(panelLeft + 8, panelTop + panelHeight - 24, PANEL_W - 16, 20).build());
     }
 
-    /** A boolean row that reads its current value each time it is redrawn, not once at build time. */
-    private void addToggle(String labelKey, ModConfigSpec.BooleanValue value) {
-        int index = options.size();
-        Button button = Button.builder(label(labelKey, value.get()), b -> {
+    private void layoutOptions() {
+        for (int i = 0; i < options.size(); i++) {
+            Button btn = options.get(i);
+            int row = (i / 2) - scrollRows;
+            boolean visible = row >= 0 && row < visibleRows;
+            btn.visible = visible;
+            if (visible) {
+                btn.setY(panelTop + HEADER_H + row * ROW_H);
+            }
+        }
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (maxScrollRows > 0 && mouseX >= panelLeft && mouseX <= panelLeft + PANEL_W
+                && mouseY >= panelTop + HEADER_H && mouseY <= panelTop + panelHeight - FOOTER_H) {
+            int next = Math.max(0, Math.min(maxScrollRows, scrollRows + (scrollY > 0 ? -1 : 1)));
+            if (next != scrollRows) {
+                scrollRows = next;
+                layoutOptions();
+            }
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    private int buttonX(int index) {
+        return panelLeft + 8 + (index % 2) * (COL_W + COL_GAP);
+    }
+
+    private int buttonY(int index) {
+        return panelTop + HEADER_H + (index / 2) * ROW_H;
+    }
+
+    private Button toggle(String labelKey, ModConfigSpec.BooleanValue value, int index) {
+        return Button.builder(label(labelKey, value.get()), b -> {
                     value.set(!value.get());
                     b.setMessage(label(labelKey, value.get()));
                 })
-                .bounds(panelLeft + 8, panelTop + HEADER_H + index * ROW_H, PANEL_W - 16, 20)
+                .bounds(buttonX(index), buttonY(index), COL_W, 20)
                 .build();
-        options.add(button);
-        addRenderableWidget(button);
     }
 
-    /** The anchor is a small enum, so it cycles rather than opening a second screen to choose from. */
-    private void addAnchorCycle() {
-        int index = options.size();
-        ModConfigSpec.EnumValue<HudAnchor> value = McaCrimeConfig.CLIENT.hudAnchor;
-        Button button = Button.builder(anchorLabel(value.get()), b -> {
-                    HudAnchor[] all = HudAnchor.values();
-                    HudAnchor next = all[(value.get().ordinal() + 1) % all.length];
+    private <E extends Enum<E>> Button cycle(String labelKey, ModConfigSpec.EnumValue<E> value,
+                                             Function<E, Component> formatter, int index) {
+        return Button.builder(cycleLabel(labelKey, formatter.apply(value.get())), b -> {
+                    E current = value.get();
+                    @SuppressWarnings("unchecked")
+                    E[] all = (E[]) current.getDeclaringClass().getEnumConstants();
+                    E next = all[(current.ordinal() + 1) % all.length];
                     value.set(next);
-                    b.setMessage(anchorLabel(next));
+                    b.setMessage(cycleLabel(labelKey, formatter.apply(next)));
                 })
-                .bounds(panelLeft + 8, panelTop + HEADER_H + index * ROW_H, PANEL_W - 16, 20)
+                .bounds(buttonX(index), buttonY(index), COL_W, 20)
                 .build();
-        options.add(button);
-        addRenderableWidget(button);
     }
 
     private static Component label(String labelKey, boolean on) {
@@ -107,33 +157,48 @@ public final class CrimeConfigScreen extends Screen {
                 .append(Component.translatable(on ? "options.on" : "options.off"));
     }
 
-    private static Component anchorLabel(HudAnchor anchor) {
-        return Component.translatable("gui.mcacrime.config.hud_anchor").append(": ")
-                .append(Component.translatable(anchor.labelKey()));
+    private static Component cycleLabel(String labelKey, Component val) {
+        return Component.translatable(labelKey).append(": ").append(val);
+    }
+
+    private void saveOnce() {
+        if (!saved) {
+            saved = true;
+            McaCrimeConfig.CLIENT_SPEC.save();
+        }
     }
 
     @Override
     public void onClose() {
-        // Written once, on the way out. Saving per click would rewrite the TOML on every toggle.
-        McaCrimeConfig.CLIENT_SPEC.save();
+        saveOnce();
         if (minecraft != null) {
             minecraft.setScreen(parent);
         }
     }
 
-    /**
-     * The panel and its headings.
-     *
-     * <p>Drawn from {@code renderBackground} rather than from {@code render}: 1.21.1's
-     * {@code Screen.render} calls {@code renderBackground} itself, so chrome drawn in {@code render}
-     * before {@code super.render} would be painted over by the blur and the menu background.
-     */
+    @Override
+    public void removed() {
+        saveOnce();
+        super.removed();
+    }
+
+    /** Drawn in renderBackground so 1.21.1's Screen.render blur runs once behind the panel and chrome. */
     @Override
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(graphics, mouseX, mouseY, partialTick);
         CrimeSprites.panel(graphics, panelLeft, panelTop, PANEL_W, panelHeight);
         graphics.drawString(font, title, panelLeft + 8, panelTop + 8, PanelColours.TEXT, false);
         graphics.drawString(font, Component.translatable("gui.mcacrime.config.client_only"),
-                panelLeft + 8, panelTop + 19, PanelColours.TEXT_DISABLED, false);
+                panelLeft + 8, panelTop + 19, PanelColours.TEXT_MUTED, false);
+        if (maxScrollRows > 0) {
+            int trackTop = panelTop + HEADER_H;
+            int trackBottom = panelTop + panelHeight - FOOTER_H - 2;
+            int trackX = panelLeft + PANEL_W - 6;
+            graphics.fill(trackX, trackTop, trackX + 2, trackBottom, 0x40000000);
+            int trackH = Math.max(12, trackBottom - trackTop);
+            int thumbH = Math.max(12, trackH * visibleRows / Math.max(1, totalRows));
+            int thumbTop = trackTop + (trackH - thumbH) * scrollRows / Math.max(1, maxScrollRows);
+            graphics.fill(trackX, thumbTop, trackX + 2, thumbTop + thumbH, 0xFF404040);
+        }
     }
 }

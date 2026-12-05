@@ -31,6 +31,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Containers;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -604,19 +605,43 @@ public final class LockpickService {
         CrimeNetwork.sendLockpickResult(player, new LockpickResultS2CPacket(session.id(), outcome));
     }
 
-    /** Spends one point of the held pick, and counts the break separately from the use. */
+    /** Spends {@link PickWear#NATIVE_PICK_WEAR} durability on one pick, splitting multi-item stacks safely. */
     private static void damagePick(ServerPlayer player) {
         ItemStack held = player.getMainHandItem();
-        if (!LockInteractions.isLockpick(held) || !held.isDamageableItem()) {
+        if (!LockInteractions.isLockpick(held) || !held.isDamageableItem() || player.getAbilities().instabuild) {
             return;
         }
-        // Decided before the damage lands, so "used" and "broken" are two answers to one question
-        // rather than a callback that may or may not run (§8: a used pick is not a broken pick).
-        PickWear.Outcome outcome = PickWear.wear(held.getDamageValue(), held.getMaxDamage());
-        // 1.21.1: one call covers the damage, the break and the break animation, and takes the slot
-        // rather than a consumer that names the hand. The wear decision above is still made first.
-        held.hurtAndBreak(1, player, EquipmentSlot.MAINHAND);
-        if (outcome == PickWear.Outcome.BROKEN) {
+        int wear = PickWear.NATIVE_PICK_WEAR;
+        boolean broke;
+        if (held.getCount() <= 1) {
+            int countBefore = held.getCount();
+            held.hurtAndBreak(wear, player, EquipmentSlot.MAINHAND);
+            broke = held.getCount() < countBefore;
+        } else {
+            ItemStack wornPick = held.copy();
+            wornPick.setCount(1);
+            int damageBefore = wornPick.getDamageValue();
+            wornPick.hurtAndBreak(wear, player, EquipmentSlot.MAINHAND);
+            if (wornPick.isEmpty()) {
+                held.shrink(1);
+                if (!held.isEmpty()) {
+                    held.setDamageValue(0);
+                }
+                broke = true;
+            } else {
+                broke = false;
+                if (wornPick.getDamageValue() != damageBefore) {
+                    ItemStack remainder = held.copy();
+                    remainder.shrink(1);
+                    remainder.setDamageValue(0);
+                    player.setItemInHand(InteractionHand.MAIN_HAND, wornPick);
+                    if (!player.getInventory().add(remainder)) {
+                        player.drop(remainder, false);
+                    }
+                }
+            }
+        }
+        if (broke) {
             CrimeSounds.lockpickBroke(player);
             CrimeStats.award(player, CrimeStats.LOCKPICKS_BROKEN);
         }

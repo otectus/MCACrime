@@ -44,6 +44,15 @@ public final class InventoryProviders {
     public static final int MAX_THIRD_PARTY_PROVIDERS = 16;
 
     private static final java.util.Set<String> SHIPPED = java.util.Set.copyOf(PROVIDERS.keySet());
+    private static volatile boolean registrationOpen = true;
+
+    public static boolean registrationOpen() {
+        return registrationOpen;
+    }
+
+    public static synchronized void closeRegistration() {
+        registrationOpen = false;
+    }
 
     /**
      * Adds a place a search looks (0.7.5 M6.4).
@@ -55,6 +64,9 @@ public final class InventoryProviders {
      */
     public static synchronized dev.otectus.mcacrime.api.RestraintRegistrationApi.Result
             registerThirdParty(InventoryProvider provider) {
+        if (!registrationOpen) {
+            return dev.otectus.mcacrime.api.RestraintRegistrationApi.Result.TOO_LATE;
+        }
         String id = provider.id();
         if (SHIPPED.contains(id)) {
             return dev.otectus.mcacrime.api.RestraintRegistrationApi.Result.DUPLICATE;
@@ -69,9 +81,10 @@ public final class InventoryProviders {
         return dev.otectus.mcacrime.api.RestraintRegistrationApi.Result.ACCEPTED;
     }
 
-    /** Drops every third-party provider. Test-only, and the shutdown path. */
+    /** Drops every third-party provider and reopens registration. Test-only, and the shutdown path. */
     public static synchronized void resetThirdParty() {
         PROVIDERS.keySet().removeIf(id -> !SHIPPED.contains(id));
+        registrationOpen = true;
     }
 
     /** Every registered provider id, shipped first. Diagnostics. */

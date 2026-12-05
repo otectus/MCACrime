@@ -22,9 +22,18 @@ public final class WitnessSocialService {
     private static final Map<UUID, Long> WAITING = new LinkedHashMap<>();
     private WitnessSocialService() {}
     public static void schedule(UUID observer, long now) {
-        if (WAITING.size() < 512) WAITING.putIfAbsent(observer, now + 200);
+        synchronized (WAITING) {
+            if (WAITING.size() < 512) WAITING.putIfAbsent(observer, now + 200);
+        }
     }
-    public static void clear() { WAITING.clear(); }
+    public static void clear() {
+        synchronized (WAITING) {
+            WAITING.clear();
+        }
+    }
+    public static void clearAll() {
+        clear();
+    }
     @SubscribeEvent
     public static void onLoad(EntityJoinLevelEvent event) {
         if (event.getLevel() instanceof ServerLevel level && McaCompat.isMcaVillager(event.getEntity()))
@@ -34,10 +43,16 @@ public final class WitnessSocialService {
         long now = server.overworld().getGameTime();
         if (now % 40 != 0 || !ServerMutationGate.allows(server)) return;
         int budget = 8;
-        for (var entry : new ArrayList<>(WAITING.entrySet())) {
+        List<Map.Entry<UUID, Long>> snapshot;
+        synchronized (WAITING) {
+            snapshot = new ArrayList<>(WAITING.entrySet());
+        }
+        for (var entry : snapshot) {
             if (entry.getValue() > now) continue;
             if (budget-- <= 0) break;
-            WAITING.remove(entry.getKey());
+            synchronized (WAITING) {
+                WAITING.remove(entry.getKey());
+            }
             LivingEntity speaker = null;
             for (ServerLevel level : server.getAllLevels()) {
                 if (level.getEntity(entry.getKey()) instanceof LivingEntity entity) { speaker = entity; break; }
@@ -48,7 +63,10 @@ public final class WitnessSocialService {
                     .filter(o -> !o.expired(now)).limit(64).toList();
             if (observations.isEmpty()) continue;
             if (data.isCaptive(speaker.getUUID()) || McaCompat.isVillagerSleeping(speaker)) {
-                WAITING.put(speaker.getUUID(), now + 1200); continue;
+                synchronized (WAITING) {
+                    WAITING.put(speaker.getUUID(), now + 1200);
+                }
+                continue;
             }
             var pending = observations.stream().filter(CrimeObservation::pending).findFirst();
             if (pending.isPresent() && McaCompat.isAdult(speaker)
@@ -57,6 +75,7 @@ public final class WitnessSocialService {
                 CrimeReactionService.trigger(level, speaker, observation.suspectedActorId(), VictimReactionState.SEEKING_HELP, observation.observationId());
             }
             if (McaCrimeConfig.COMMON.enableWitnessGossip.get()
+                    && dev.otectus.mcacrime.ai.NpcAwareness.canSpeakOrReport(speaker)
                     && !dev.otectus.mcacrime.action.ActionSessionManager.activeCoerciveAgainst(speaker.getUUID()).isPresent()) {
                 for (var observation : observations) {
                     // A withheld observation is never passed on: a relative who declined to report the
@@ -92,8 +111,13 @@ public final class WitnessSocialService {
                     break; // at most one conversation per speaker per pass
                 }
             }
-            if (observations.stream().anyMatch(o -> o.pending() || !o.relayed() && o.sawAct()))
-                WAITING.put(speaker.getUUID(), now + 1200);
+            if (observations.stream().anyMatch(o -> o.pending()
+                    || (!o.relayed() && o.reportState() != ReportState.WITHHELD
+                    && o.sawAct() && o.identifiesActor() && o.role() != ObserverRole.INFORMED))) {
+                synchronized (WAITING) {
+                    WAITING.put(speaker.getUUID(), now + 1200);
+                }
+            }
         }
     }
 }

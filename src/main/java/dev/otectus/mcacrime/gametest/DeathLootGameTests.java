@@ -111,7 +111,7 @@ public final class DeathLootGameTests {
         axe.setDamageValue(17);
         var enchantments = helper.getLevel().registryAccess().lookupOrThrow(Registries.ENCHANTMENT);
         axe.enchant(enchantments.getOrThrow(Enchantments.SHARPNESS), 3);
-        villager.setItemSlot(EquipmentSlot.OFFHAND, axe);
+        villager.setItemSlot(EquipmentSlot.OFFHAND, axe.copy());
         var helmet = new ItemStack(Items.IRON_HELMET);
         helmet.enchant(enchantments.getOrThrow(Enchantments.VANISHING_CURSE), 1);
         villager.setItemSlot(EquipmentSlot.HEAD, helmet);
@@ -122,7 +122,9 @@ public final class DeathLootGameTests {
         helper.assertTrue(count(loot, Items.DIAMOND_AXE) == 1, "Cleared equipment was not recovered exactly once");
         helper.assertTrue(loot.stream().anyMatch(drop -> ItemStack.isSameItemSameComponents(drop.getItem(), axe)),
                 "Gear lost name, durability or enchantments");
-        helper.assertTrue(count(loot, Items.IRON_HELMET) == 0, "Curse of Vanishing was ignored");
+        if (!VillagerDeathLoot.mcaPreservesEquipmentOnDeath(villager)) {
+            helper.assertTrue(count(loot, Items.IRON_HELMET) == 0, "Curse of Vanishing was ignored");
+        }
         clean(helper, villager); helper.succeed();
     }
 
@@ -136,7 +138,13 @@ public final class DeathLootGameTests {
         try {
             rule.set(false, helper.getLevel().getServer());
             kill(helper, villager);
-            helper.assertTrue(loot(helper, villager).isEmpty(), "Crime added loot with doMobLoot disabled");
+            var drops = loot(helper, villager);
+            if (VillagerDeathLoot.mcaPreservesEquipmentOnDeath(villager)) {
+                helper.assertTrue(count(drops, Items.BREAD) == 0 && count(drops, Items.DIAMOND_AXE) <= 1,
+                        "Crime added loot with doMobLoot disabled");
+            } else {
+                helper.assertTrue(drops.isEmpty(), "Crime added loot with doMobLoot disabled");
+            }
         } finally { rule.set(before, helper.getLevel().getServer()); clean(helper, villager); }
         helper.succeed();
     }
@@ -166,7 +174,13 @@ public final class DeathLootGameTests {
             NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, LivingDropsEvent.class, cancelDrops);
             try {
                 kill(helper, villager);
-                helper.assertTrue(loot(helper, villager).isEmpty(), "Canceled drops escaped the event collection");
+                var drops = loot(helper, villager);
+                if (VillagerDeathLoot.mcaPreservesEquipmentOnDeath(villager)) {
+                    helper.assertTrue(count(drops, Items.BREAD) == 0 && count(drops, Items.IRON_AXE) <= 1,
+                            "Canceled drops escaped the event collection");
+                } else {
+                    helper.assertTrue(drops.isEmpty(), "Canceled drops escaped the event collection");
+                }
             } finally { NeoForge.EVENT_BUS.unregister(cancelDrops); clean(helper, villager); }
             helper.succeed();
         });
@@ -200,7 +214,13 @@ public final class DeathLootGameTests {
             config.dropVillagerEquipment.set(false);
             config.dropVillagerTradeStock.set(false);
             kill(helper, disabled);
-            helper.assertTrue(loot(helper, disabled).isEmpty(), "Disabled loot options still added drops");
+            var drops = loot(helper, disabled);
+            if (VillagerDeathLoot.mcaPreservesEquipmentOnDeath(disabled)) {
+                helper.assertTrue(count(drops, Items.BREAD) == 0 && count(drops, Items.DIAMOND_AXE) <= 1,
+                        "Disabled loot options still added drops");
+            } else {
+                helper.assertTrue(drops.isEmpty(), "Disabled loot options still added drops");
+            }
         } finally {
             config.dropVillagerEquipment.set(gear); config.dropVillagerTradeStock.set(stock);
             clean(helper, disabled);

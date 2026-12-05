@@ -45,6 +45,7 @@ import java.util.TreeMap;
 public final class BlueprintPrisonGameTests {
 
     private static final String MANAGER = "net.conczin.mca.server.world.data.VillageManager";
+    private static final String ROOM_WORKFLOW = "net.conczin.mca.server.world.data.RoomWorkflow";
     private static final TagKey<Block> BARS = TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("mca", "iron_bars"));
     private static final TagKey<Block> DOORS = TagKey.create(Registries.BLOCK, ResourceLocation.fromNamespaceAndPath("mca", "iron_doors"));
 
@@ -121,20 +122,39 @@ public final class BlueprintPrisonGameTests {
         try {
             Class<?> type = Class.forName(MANAGER);
             Object manager = type.getMethod("get", ServerLevel.class).invoke(null, level);
-            Object scan = type.getMethod("analyzeBuildingAddition", BlockPos.class).invoke(manager, at);
-            @SuppressWarnings("unchecked")
-            List<String> offered = List.copyOf((List<String>) scan.getClass().getMethod("matchingTypes").invoke(scan));
-            String result = String.valueOf(scan.getClass().getMethod("result").invoke(scan));
-            boolean ambiguous = (boolean) scan.getClass().getMethod("isAmbiguous").invoke(scan);
-            if (!"SUCCESS".equals(result)) {
+            try {
+                Class<?> workflowClass = Class.forName(ROOM_WORKFLOW);
+                Object workflow = workflowClass.getConstructor(type, ServerLevel.class).newInstance(manager, level);
+                Method addBuilding = workflowClass.getMethod("addBuilding", BlockPos.class, String.class);
+                Object outcome = addBuilding.invoke(workflow, at, null);
+                @SuppressWarnings("unchecked")
+                List<String> offered = List.copyOf((List<String>) outcome.getClass().getMethod("matchingTypes").invoke(outcome));
+                String status = String.valueOf(outcome.getClass().getMethod("status").invoke(outcome));
+                String result = String.valueOf(outcome.getClass().getMethod("result").invoke(outcome));
+                if ("REQUIRES_TYPE_SELECTION".equals(status)) {
+                    if (!offered.contains(choose)) {
+                        return recorded(manager, at, offered, "not offered");
+                    }
+                    Object committed = addBuilding.invoke(workflow, at, choose);
+                    return recorded(manager, at, offered, String.valueOf(committed.getClass().getMethod("result").invoke(committed)));
+                }
                 return recorded(manager, at, offered, result);
+            } catch (ClassNotFoundException ignored) {
+                Object scan = type.getMethod("analyzeBuildingAddition", BlockPos.class).invoke(manager, at);
+                @SuppressWarnings("unchecked")
+                List<String> offered = List.copyOf((List<String>) scan.getClass().getMethod("matchingTypes").invoke(scan));
+                String result = String.valueOf(scan.getClass().getMethod("result").invoke(scan));
+                boolean ambiguous = (boolean) scan.getClass().getMethod("isAmbiguous").invoke(scan);
+                if (!"SUCCESS".equals(result)) {
+                    return recorded(manager, at, offered, result);
+                }
+                if (ambiguous && !offered.contains(choose)) {
+                    return recorded(manager, at, offered, "not offered");
+                }
+                Method commit = type.getMethod("commitRoomAddition", scan.getClass(), String.class);
+                Object committed = commit.invoke(manager, scan, ambiguous ? choose : null);
+                return recorded(manager, at, offered, String.valueOf(committed));
             }
-            if (ambiguous && !offered.contains(choose)) {
-                return recorded(manager, at, offered, "not offered");
-            }
-            Method commit = type.getMethod("commitRoomAddition", scan.getClass(), String.class);
-            Object committed = commit.invoke(manager, scan, ambiguous ? choose : null);
-            return recorded(manager, at, offered, String.valueOf(committed));
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError("MCA's Blueprint scan could not be driven on this build: " + failure, failure);
         }
@@ -184,6 +204,15 @@ public final class BlueprintPrisonGameTests {
         return total;
     }
 
+    private static boolean usesRoomWorkflow() {
+        try {
+            Class.forName(ROOM_WORKFLOW, false, BlueprintPrisonGameTests.class.getClassLoader());
+            return true;
+        } catch (ClassNotFoundException ignored) {
+            return false;
+        }
+    }
+
     private static void scanAndCheck(GameTestHelper helper, Materials materials, Bars bars, boolean innerDoor, String label) {
         BlockPos interior = cell(helper, new BlockPos(1, 1, 2), materials, bars);
         if (innerDoor) {
@@ -199,13 +228,22 @@ public final class BlueprintPrisonGameTests {
         // The cell door is the room's way in: a room with no door MCA recognises would not scan at all.
         helper.assertTrue("SUCCESS".equals(scan.result()) || scan.type() != null,
                 label + ": MCA did not take the room: " + scan);
-        if (bars == Bars.HUNG_INSIDE) {
-            helper.assertTrue(countedIn(scan, BARS) == 8,
-                    label + ": MCA counted " + countedIn(scan, BARS) + " of the eight bars hung inside: " + scan);
-        }
-        if (innerDoor && countedIn(scan, DOORS) > 0) {
-            helper.assertTrue(scan.offered().contains("prison") && "prison".equals(scan.type()),
-                    label + ": eight bars, a door and a bed counted, but no prison: " + scan);
+        if (usesRoomWorkflow()) {
+            if (bars == Bars.IN_WALLS) {
+                helper.assertTrue(countedIn(scan, BARS) == 8,
+                        label + ": MCA counted " + countedIn(scan, BARS) + " of the eight bars in walls: " + scan);
+                helper.assertTrue(scan.offered().contains("prison") && "prison".equals(scan.type()),
+                        label + ": eight bars in walls and a bed counted, but no prison: " + scan);
+            }
+        } else {
+            if (bars == Bars.HUNG_INSIDE) {
+                helper.assertTrue(countedIn(scan, BARS) == 8,
+                        label + ": MCA counted " + countedIn(scan, BARS) + " of the eight bars hung inside: " + scan);
+            }
+            if (innerDoor && countedIn(scan, DOORS) > 0) {
+                helper.assertTrue(scan.offered().contains("prison") && "prison".equals(scan.type()),
+                        label + ": eight bars, a door and a bed counted, but no prison: " + scan);
+            }
         }
         helper.succeed();
     }

@@ -234,7 +234,8 @@ public final class DecreeMenuService {
      */
     public static DecreeService.Outcome submit(ServerPlayer ruler, UUID menuId, int revision, UUID nonce, Op op,
                                                UUID subject, String reasonId) {
-        if (ruler == null || !(ruler.level() instanceof ServerLevel level) || op == null || subject == null) {
+        if (!dev.otectus.mcacrime.network.ActionValidation.actionable(ruler)
+                || !(ruler.level() instanceof ServerLevel level) || op == null || subject == null) {
             return DecreeService.Outcome.refused(DecreeRefusal.STALE);
         }
         Session session = SESSIONS.get(ruler.getUUID());
@@ -245,7 +246,8 @@ public final class DecreeMenuService {
         }
         Entity host = level.getEntity(session.host);
         if (!(host instanceof LivingEntity living) || !living.isAlive()
-                || ruler.distanceToSqr(living) > HOST_REACH_SQR || host(ruler, living).isEmpty()) {
+                || ruler.distanceToSqr(living) > HOST_REACH_SQR || !ruler.hasLineOfSight(living)
+                || host(ruler, living).isEmpty()) {
             return DecreeService.Outcome.refused(DecreeRefusal.STALE);
         }
         DecreeService.Outcome outcome;
@@ -270,6 +272,13 @@ public final class DecreeMenuService {
             SESSIONS.remove(ruler.getUUID(), session); // one decision per screen; the next needs a fresh one
         }
         return outcome;
+    }
+
+    /** Drops a single ruler's open decree session (e.g., on logout). */
+    public static void forget(@Nullable UUID ruler) {
+        if (ruler != null) {
+            SESSIONS.remove(ruler);
+        }
     }
 
     /** Server stop and tests. */

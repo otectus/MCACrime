@@ -56,7 +56,7 @@ public record WeaponPolicySnapshot(boolean allowOffHand, List<String> whitelist,
                 strings(c.weaponGunKeywords),
                 strings(c.weaponMods),
                 safeBoolean(c.requireWeaponForCrimeMenu, true),
-                safeBoolean(c.weaponTriggerEnabled, true),
+                safeBoolean(c.weaponTriggerEnabled, false),
                 safeBoolean(c.weaponTriggerRequireSneak, false));
     }
 

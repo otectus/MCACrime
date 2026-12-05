@@ -184,7 +184,7 @@ public final class CaseDossierScreen extends Screen {
                 panelLeft + 8, panelTop + 22,
                 openCount > 0 ? PanelColours.onPanel(0xFF5555) : PanelColours.TEXT_MUTED, false);
         if (ClientCaseData.totalDue() > 0L) {
-            Component due = Component.translatable("gui.mcacrime.dossier.due", ClientCaseData.totalDue());
+            Component due = Component.translatable("gui.mcacrime.dossier.due", ClientCaseData.totalDueText());
             graphics.drawString(font, due, panelLeft + PANEL_W - 8 - font.width(due), panelTop + 22,
                     PanelColours.TEXT_MUTED, false);
         }

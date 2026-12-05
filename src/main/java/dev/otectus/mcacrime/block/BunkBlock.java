@@ -94,10 +94,14 @@ public class BunkBlock extends BaseEntityBlock {
     @Nullable
     public BlockState getStateForPlacement(BlockPlaceContext ctx) {
         Direction facing = ctx.getHorizontalDirection();
-        BlockPos head = ctx.getClickedPos().relative(facing);
-        return ctx.getLevel().getBlockState(head).canBeReplaced(ctx)
+        BlockPos foot = ctx.getClickedPos();
+        BlockPos head = foot.relative(facing);
+        BlockState candidate = defaultBlockState().setValue(FACING, facing);
+        return candidate.canSurvive(ctx.getLevel(), foot)
+                && candidate.setValue(PART, BedPart.HEAD).canSurvive(ctx.getLevel(), head)
+                && ctx.getLevel().getBlockState(head).canBeReplaced(ctx)
                 && ctx.getLevel().getWorldBorder().isWithinBounds(head)
-                ? defaultBlockState().setValue(FACING, facing)
+                ? candidate
                 : null;
     }
 
@@ -120,6 +124,9 @@ public class BunkBlock extends BaseEntityBlock {
     @Override
     protected BlockState updateShape(BlockState state, Direction direction, BlockState otherState,
                                   LevelAccessor level, BlockPos pos, BlockPos otherPos) {
+        if (direction == Direction.DOWN && !state.canSurvive(level, pos)) {
+            return Blocks.AIR.defaultBlockState();
+        }
         if (direction == neighbourDirection(state.getValue(PART), state.getValue(FACING))) {
             return otherState.is(this) && otherState.getValue(PART) != state.getValue(PART)
                     ? state.setValue(OCCUPIED, otherState.getValue(OCCUPIED))
@@ -204,7 +211,7 @@ public class BunkBlock extends BaseEntityBlock {
                 .map(position -> ServerPlayer.RespawnPosAngle.of(position, head));
     }
 
-    /** Keeps both halves and the sleeper marker in step with vanilla's wake-up path. */
+    /** Keeps the head half's occupied marker in step with vanilla's sleep/wake path without wiping custody tracking. */
     @Override
     public void setBedOccupied(BlockState state, Level level, BlockPos pos, LivingEntity sleeper,
                                boolean occupied) {
@@ -212,9 +219,6 @@ public class BunkBlock extends BaseEntityBlock {
         BlockState headState = level.getBlockState(head);
         if (headState.is(this)) {
             level.setBlock(head, headState.setValue(OCCUPIED, occupied), Block.UPDATE_ALL);
-            if (!occupied && level.getBlockEntity(head) instanceof BunkBlockEntity bunk) {
-                bunk.setSleeper(null);
-            }
         }
     }
 

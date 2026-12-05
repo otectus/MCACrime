@@ -8,6 +8,7 @@ import dev.otectus.mcacrime.state.world.ServerMutationGate;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -53,11 +54,36 @@ public final class GuardEvents {
 
     @SubscribeEvent
     public static void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player && ServerMutationGate.allows(player.getServer())) {
+        if (!(event.getEntity() instanceof ServerPlayer player)) {
+            return;
+        }
+        if (ServerMutationGate.allows(player.getServer())) {
             GuardStore store = GuardService.store(player.getServer());
             if (store != null && !store.rewardsFor(player.getUUID()).isEmpty()) {
                 GuardService.collect(player);
             }
+        }
+        GuardService.syncTo(player);
+    }
+
+    @SubscribeEvent
+    public static void onRespawn(PlayerEvent.PlayerRespawnEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            GuardService.syncTo(player);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            GuardService.syncTo(player);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onOfficerDeath(LivingDeathEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            GuardService.onOfficerDeath(player);
         }
     }
 

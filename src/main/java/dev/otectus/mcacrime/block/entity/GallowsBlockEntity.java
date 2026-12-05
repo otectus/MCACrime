@@ -77,6 +77,12 @@ public class GallowsBlockEntity extends BlockEntity {
         setChanged();
     }
 
+    @Override
+    public void setRemoved() {
+        super.setRemoved();
+        cancel(null, false);
+    }
+
     // --- the lever -------------------------------------------------------------------------------------------
 
     /** The crossbeam was used. Arms a lawful order, confirms an unlawful use, or cancels a wind-up. */

@@ -22,6 +22,7 @@ public final class ReviveCompat {
     private static volatile boolean initialised;
     private static volatile String status = "not initialised";
     private static volatile Method downedMethod;
+    private static volatile Method isBoundMethod;
 
     private ReviveCompat() {
     }
@@ -46,10 +47,16 @@ public final class ReviveCompat {
             status = String.valueOf(adapter.getMethod("probe").invoke(null));
             downedMethod = adapter.getMethod("downed",
                     Class.forName("net.minecraft.world.entity.LivingEntity"));
-            McaCrime.LOGGER.info("MCA: Crime - PlayerRevive: {}", status);
+            isBoundMethod = adapter.getMethod("isBound");
+            if (status.contains("unsupported build")) {
+                McaCrime.LOGGER.warn("MCA: Crime - PlayerRevive: {}", status);
+            } else {
+                McaCrime.LOGGER.info("MCA: Crime - PlayerRevive: {}", status);
+            }
         } catch (Throwable t) {
             status = "adapter unavailable: " + t.getClass().getSimpleName();
             downedMethod = null;
+            isBoundMethod = null;
             McaCrime.LOGGER.warn("MCA: Crime - PlayerRevive is installed but its adapter could not "
                     + "start; a downed player reads as an ordinary one. ({})", t.toString());
         }
@@ -77,6 +84,19 @@ public final class ReviveCompat {
         }
     }
 
+    /** Whether PlayerRevive bound cleanly during {@link #init()}. */
+    public static boolean isBound() {
+        Method check = isBoundMethod;
+        if (check == null) {
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(check.invoke(null));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** A short human-readable state for the debug commands. */
     public static String status() {
         return status;
@@ -87,5 +107,6 @@ public final class ReviveCompat {
         initialised = false;
         status = "not initialised";
         downedMethod = null;
+        isBoundMethod = null;
     }
 }

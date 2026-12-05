@@ -607,9 +607,18 @@ public final class CrimeReactionService {
                         self.getY(),
                         (int) Math.round(self.getZ() + dirZ * 12.0));
                 if (!level.isLoaded(sample)) continue;
-                candidates.add(candidate(level.getHeightmapPos(
-                                net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, sample),
-                        SafeDestinationSelector.Kind.OPEN_GROUND, self, threat));
+                BlockPos resolved = dev.otectus.mcacrime.guard.PatrolPointFinder.findWalkableNear(
+                        level, sample.getX(), sample.getZ(), self.getY(), 2);
+                if (resolved == null && !level.dimensionType().hasCeiling()) {
+                    BlockPos hm = level.getHeightmapPos(
+                            net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, sample);
+                    if (Math.abs(hm.getY() - self.getY()) <= 16) {
+                        resolved = hm;
+                    }
+                }
+                if (resolved != null) {
+                    candidates.add(candidate(resolved, SafeDestinationSelector.Kind.OPEN_GROUND, self, threat));
+                }
             }
         }
         return candidates;

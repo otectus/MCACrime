@@ -43,7 +43,7 @@ public final class AmbientMessages {
         int now = player.tickCount;
         String key = player.getUUID() + "|" + kind;
         Integer last = LAST_SENT.get(key);
-        if (last != null && window > 0 && now - last < window) {
+        if (last != null && window > 0 && now >= last && now - last < window) {
             return true;
         }
         LAST_SENT.put(key, now);
@@ -112,5 +112,9 @@ public final class AmbientMessages {
             String prefix = player.getUUID() + "|";
             LAST_SENT.keySet().removeIf(k -> k.startsWith(prefix));
         }
+    }
+
+    public static void clearRuntime() {
+        LAST_SENT.clear();
     }
 }

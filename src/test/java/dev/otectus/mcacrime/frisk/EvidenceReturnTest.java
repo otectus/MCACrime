@@ -39,7 +39,7 @@ class EvidenceReturnTest {
         // 1.21.1 threads the registry lookup through, because a lot persists an ItemStack and a
         // stack's components hold registry entries. The owner and the source are the baseline's.
         assertTrue(ledger.contains(
-                        "PropertyLot.ofStack(registries, transferId, subject, taken, transferId, now)"),
+                        "PropertyLot.ofStack(registries, lotId, subject, taken, transferId, now)"),
                 "the lot names the subject as owner and the transfer as its source");
         assertTrue(ledger.contains("data.putPropertyLot(lot).stored()"),
                 "the lot goes into the escrow the recovery ledger already reads");

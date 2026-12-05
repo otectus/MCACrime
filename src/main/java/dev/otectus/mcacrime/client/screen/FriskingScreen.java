@@ -102,4 +102,10 @@ public class FriskingScreen extends AbstractContainerScreen<FriskingMenu> {
         ClientFriskData.clear();
         super.onClose();
     }
+
+    @Override
+    public void removed() {
+        ClientFriskData.clear();
+        super.removed();
+    }
 }

@@ -34,12 +34,21 @@ public final class GuardEnlistActionHandler implements CrimeActionHandler {
     @Override
     public ActionAvailability evaluate(CrimeActor actor, LivingEntity target, ServerLevel level, long now) {
         ServerPlayer player = actor.asPlayer();
-        if (player == null || !dev.otectus.mcacrime.compat.McaCompat.isGuard(target)) {
+        if (player == null || !dev.otectus.mcacrime.detect.EntitySelectors.isAvailableResponder(target)
+                || !dev.otectus.mcacrime.McaCrimeConfig.COMMON.guardServiceEnabled.get()) {
             return ActionAvailability.hidden("");
         }
         var commission = dev.otectus.mcacrime.state.world.CrimeWorldData.get(level.getServer()).store(dev.otectus.mcacrime.guard.GuardStore.class)
                 .commission(player.getUUID());
-        return commission != null && commission.active() ? ActionAvailability.hidden("") : ActionAvailability.available();
+        if (commission == null) {
+            return ActionAvailability.available();
+        }
+        return switch (commission.status()) {
+            case ACTIVE -> ActionAvailability.hidden("");
+            case SUSPENDED -> ActionAvailability.blocked("mcacrime.guard.duty.suspended");
+            case REVOKED -> ActionAvailability.blocked("mcacrime.guard.join.revoked");
+            case RESIGNED -> ActionAvailability.available();
+        };
     }
 
     @Override
@@ -49,9 +58,11 @@ public final class GuardEnlistActionHandler implements CrimeActionHandler {
             return ActionResult.rejected("mcacrime.guard.not_officer");
         }
         GuardService.Result result = GuardService.join(player, target);
-        player.sendSystemMessage(result.message());
-        return result.ok() ? ActionResult.accepted("mcacrime.action.feedback_sent")
-                : ActionResult.rejected(result.key(), result.args());
+        if (result.ok()) {
+            player.sendSystemMessage(result.message());
+            return ActionResult.accepted("mcacrime.action.feedback_sent");
+        }
+        return ActionResult.rejected(result.key(), result.args());
     }
 
     @Override

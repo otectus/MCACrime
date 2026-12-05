@@ -76,11 +76,15 @@ public final class RestrainActionHandler implements CrimeActionHandler {
             return ActionAvailability.hidden("mcacrime.capture.invalid");
         }
         boolean targetIsPlayer = target instanceof ServerPlayer;
-        if (targetIsPlayer ? !McaCrimeConfig.COMMON.enableKidnappingPlayer.get()
-                : !McaCrimeConfig.COMMON.enableKidnappingNpc.get()) {
+        boolean lawfulDetention = dev.otectus.mcacrime.guard.GuardAuthority.mayDetain(player, target);
+        if (!lawfulDetention && (targetIsPlayer ? !McaCrimeConfig.COMMON.enableKidnappingPlayer.get()
+                : !McaCrimeConfig.COMMON.enableKidnappingNpc.get())) {
             return ActionAvailability.hidden("mcacrime.capture.disabled");
         }
-        if (!targetIsPlayer && !McaCompat.isMcaVillager(target)) {
+        if (!targetIsPlayer && !McaCompat.isMcaVillager(target) && !RestraintService.restrainable(target)) {
+            return ActionAvailability.hidden("mcacrime.capture.invalid");
+        }
+        if (!lawfulDetention && !RestraintService.hostileTargetPermitted(target)) {
             return ActionAvailability.hidden("mcacrime.capture.invalid");
         }
         if (target.getUUID().equals(player.getUUID())) {
@@ -89,7 +93,8 @@ public final class RestrainActionHandler implements CrimeActionHandler {
         if (CustodyRegistry.isCaptive(level.getServer(), target.getUUID())) {
             return ActionAvailability.blocked("mcacrime.capture.already");
         }
-        if (unlawfulCaptives(player, level) >= McaCrimeConfig.COMMON.maxUnlawfulCaptivesPerCaptor.get()) {
+        if (!lawfulDetention
+                && unlawfulCaptives(player, level) >= McaCrimeConfig.COMMON.maxUnlawfulCaptivesPerCaptor.get()) {
             return ActionAvailability.blocked("mcacrime.capture.capacity");
         }
         if (ActionSessionManager.targetLocked(target.getUUID())) {
@@ -116,12 +121,15 @@ public final class RestrainActionHandler implements CrimeActionHandler {
         if (hand == null) {
             return ActionResult.rejected("mcacrime.capture.need_restraint");
         }
+        AppliedRestraint.ApplicationContext context = dev.otectus.mcacrime.guard.GuardAuthority.mayDetain(player, target)
+                ? AppliedRestraint.ApplicationContext.LAWFUL
+                : AppliedRestraint.ApplicationContext.UNLAWFUL;
         if (channelTicks() > 0) {
-            return beginChannel(player, target, hand, SLOT, AppliedRestraint.ApplicationContext.UNLAWFUL, nonce)
+            return beginChannel(player, target, hand, SLOT, context, nonce)
                     ? ActionResult.accepted("mcacrime.capture.channeling")
                     : ActionResult.rejected("mcacrime.action.conflict");
         }
-        return commit(player, target, hand, SLOT, AppliedRestraint.ApplicationContext.UNLAWFUL);
+        return commit(player, target, hand, SLOT, context);
     }
 
     /**

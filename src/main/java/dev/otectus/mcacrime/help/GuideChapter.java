@@ -166,7 +166,7 @@ public enum GuideChapter {
                     live());
             case RESTRAINTS -> List.of(
                     t(c, "intro"),
-                    items("mcacrime:restraint_locked_cuffs", "mcacrime:restraint_cuffs", "mcacrime:restraint_rope",
+                    items("mcacrime:restraint_locked_cuffs", "mcacrime:restraint_cuffs",
                             "mcacrime:duck_tape", "minecraft:bundle"),
                     h(c, "apply"), step(c, 1, USE, SELF),
                     h(c, "slots"), t(c, "slots.text", SELF),
@@ -282,7 +282,7 @@ public enum GuideChapter {
             case ADMIN -> List.of(
                     t(c, "intro"),
                     h(c, "rules"), t(c, "rules.text"),
-                    cmd("/crime rules status", c, "cmd.rules", 2),
+                    cmd("/crime rules status", c, "cmd.rules", 0),
                     cmd("/crime validate", c, "cmd.validate", 3),
                     h(c, "facilities"), t(c, "facilities.text"),
                     cmd("/crime facility policy", c, "cmd.policy", 3),

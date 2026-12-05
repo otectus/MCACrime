@@ -1,13 +1,18 @@
 package dev.otectus.mcacrime.item;
 
-import net.minecraft.world.item.component.CustomData;
-import net.minecraft.core.component.DataComponents;
+import dev.otectus.mcacrime.guard.GuardService;
 import dev.otectus.mcacrime.help.GuideChapter;
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.Level;
 
 import javax.annotation.Nullable;
@@ -25,6 +30,22 @@ public class GuardBadgeItem extends Item {
 
     public GuardBadgeItem(Properties properties) {
         super(properties);
+    }
+
+    @Override
+    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+        ItemStack stack = player.getItemInHand(hand);
+        if (player instanceof ServerPlayer serverPlayer) {
+            if (player.isShiftKeyDown()) {
+                GuardService.boardLines(serverPlayer).forEach(serverPlayer::sendSystemMessage);
+            } else if (GuardService.currentTask(serverPlayer).isPresent()) {
+                GuardService.Result ping = GuardService.ping(serverPlayer);
+                serverPlayer.sendSystemMessage(ping.message());
+            } else {
+                GuardService.statusLines(serverPlayer).forEach(serverPlayer::sendSystemMessage);
+            }
+        }
+        return InteractionResultHolder.sidedSuccess(stack, level.isClientSide());
     }
 
     @Override

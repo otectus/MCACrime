@@ -47,8 +47,9 @@ public final class CrimeNetwork {
     // key ring tooltip quotes its capacity from, as on Forge. 22 (the 0.8.0 review, as on Forge) carries the
     // device descriptor and rig in every physical-state view, batches scoped snapshots under one snapshot id,
     // names a generation on removals, widens the server-rules snapshot, and adds the field guide payload.
-    // Update clients and server together.
-    private static final String PROTOCOL_VERSION = "22";
+    // 23 (0.8.1) adds guard commission and patrol waypoint sync; 24 (0.9.0) adds server-formatted currency
+    // text to ledger & bail packets. Update clients and server together.
+    private static final String PROTOCOL_VERSION = "24";
 
     private CrimeNetwork() {
     }
@@ -163,6 +164,16 @@ public final class CrimeNetwork {
         // 0.8.0 review, protocol 22: the field guide.
         registrar.playToClient(OpenGuideS2CPacket.TYPE, OpenGuideS2CPacket.STREAM_CODEC,
                 CrimeClientPayloadRouter::handleOpenGuide);
+        // 0.8.1, protocol 23: guard commission & patrol waypoint sync.
+        registrar.playToClient(GuardStatusS2CPacket.TYPE, GuardStatusS2CPacket.STREAM_CODEC,
+                CrimeClientPayloadRouter::handleGuardStatus);
+    }
+
+    /** Syncs the officer's current guard commission and active patrol/task state (0.8.1). */
+    public static void sendGuardStatus(ServerPlayer player, GuardStatusS2CPacket packet) {
+        if (player != null && packet != null) {
+            PacketDistributor.sendToPlayer(player, packet);
+        }
     }
 
     /**
@@ -345,7 +356,7 @@ public final class CrimeNetwork {
 
     private static void handleGuardChallengeDisplayed(GuardChallengeDisplayedC2SPacket payload, IPayloadContext context) {
         if (!(context.player() instanceof ServerPlayer sp)) return;
-        if (!RequestBudget.allow(sp.getUUID(), RequestBudget.Category.CHALLENGE)) return;
+        if (!RequestBudget.allow(sp.getUUID(), RequestBudget.Category.CHALLENGE_ACK)) return;
         GuardChallengeService.menuDisplayed(sp, payload.encounterId());
     }
 

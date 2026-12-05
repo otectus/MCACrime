@@ -40,6 +40,10 @@ public final class WeaponDetector {
 
     private static volatile List<? extends String> whitelistSource = List.of();
     private static volatile List<? extends String> blacklistSource = List.of();
+    private static volatile boolean autoDetectSource = true;
+    private static volatile double minDamageSource = 3.0D;
+    private static volatile List<? extends String> gunKeywordsSource = List.of();
+    private static volatile List<? extends String> weaponModsSource = List.of();
     private static volatile WeaponRules compiled;
 
     private WeaponDetector() {
@@ -117,6 +121,8 @@ public final class WeaponDetector {
     public static void invalidate() {
         whitelistSource = List.of();
         blacklistSource = List.of();
+        gunKeywordsSource = List.of();
+        weaponModsSource = List.of();
         compiled = null;
     }
 
@@ -143,28 +149,41 @@ public final class WeaponDetector {
      * against a single configured threshold.
      */
     private static double attackDamage(ItemStack stack) {
-        double[] total = {0.0D};
+        double[] values = {0.0D, 0.0D};
         stack.forEachModifier(EquipmentSlot.MAINHAND, (attribute, modifier) -> {
-            if (attribute.is(Attributes.ATTACK_DAMAGE)
-                    && modifier.operation() == AttributeModifier.Operation.ADD_VALUE) {
-                total[0] += modifier.amount();
+            if (attribute.is(Attributes.ATTACK_DAMAGE)) {
+                if (modifier.operation() == AttributeModifier.Operation.ADD_VALUE) {
+                    values[0] += modifier.amount();
+                } else if (modifier.operation() == AttributeModifier.Operation.ADD_MULTIPLIED_BASE) {
+                    values[1] += modifier.amount();
+                }
             }
         });
-        return total[0];
+        return values[0] > 0.0D ? values[0] * Math.max(0.0D, 1.0D + values[1]) : 0.0D;
     }
 
     private static WeaponRules rules() {
         List<? extends String> whitelist = safeList(McaCrimeConfig.COMMON.weaponWhitelist);
         List<? extends String> blacklist = safeList(McaCrimeConfig.COMMON.weaponBlacklist);
+        boolean autoDetect = safeBoolean(McaCrimeConfig.COMMON.weaponAutoDetect, true);
+        double minDamage = safeDouble(McaCrimeConfig.COMMON.weaponAutoDetectMinAttackDamage, 3.0D);
+        List<? extends String> gunKeywords = safeList(McaCrimeConfig.COMMON.weaponGunKeywords);
+        List<? extends String> weaponMods = safeList(McaCrimeConfig.COMMON.weaponMods);
         WeaponRules current = compiled;
-        if (current == null || whitelist != whitelistSource || blacklist != blacklistSource) {
-            current = WeaponRules.compile(whitelist, blacklist,
-                    safeBoolean(McaCrimeConfig.COMMON.weaponAutoDetect, true),
-                    safeDouble(McaCrimeConfig.COMMON.weaponAutoDetectMinAttackDamage, 3.0D),
-                    safeList(McaCrimeConfig.COMMON.weaponGunKeywords),
-                    safeList(McaCrimeConfig.COMMON.weaponMods));
-            whitelistSource = whitelist;
-            blacklistSource = blacklist;
+        if (current == null
+                || !whitelist.equals(whitelistSource)
+                || !blacklist.equals(blacklistSource)
+                || autoDetect != autoDetectSource
+                || Double.compare(minDamage, minDamageSource) != 0
+                || !gunKeywords.equals(gunKeywordsSource)
+                || !weaponMods.equals(weaponModsSource)) {
+            current = WeaponRules.compile(whitelist, blacklist, autoDetect, minDamage, gunKeywords, weaponMods);
+            whitelistSource = List.copyOf(whitelist);
+            blacklistSource = List.copyOf(blacklist);
+            autoDetectSource = autoDetect;
+            minDamageSource = minDamage;
+            gunKeywordsSource = List.copyOf(gunKeywords);
+            weaponModsSource = List.copyOf(weaponMods);
             compiled = current;
         }
         return current;

@@ -43,7 +43,7 @@ pre-save reconciliation boundary), rather than running inside `LivingDeathEvent`
 and revival before reconciliation emit no kill reward. Kill claims require separate bounty and
 lethal-force permission and retain the sampled warrant revision, price and currency. Internal
 death/recovery services are not additions to API v1. See the
-[death and recovery phase notes](docs/MCA_CRIME_PHASE2_DEATH_RECOVERY.md) for provider failure limits.
+[upgrading and recovery guide](docs/MIGRATION.md) for recovery workflows and reconciliation limits.
 
 Guard assessments now share `justice/JusticeService` internally. Challenge review, quotes and arrest
 use the same local case selection; `/crime debug guards` exposes the basis and selected IDs to operators.
@@ -524,6 +524,35 @@ Both overloads answer `Optional.empty()` on bad input or an internal failure rat
 `compat/TownsteadBridge` and everything under `compat/` is **not** public API. It is this mod's own
 optional-classloading seam, it may change shape in any release, and a companion should read the
 `api` package instead.
+
+## `FiscalEnforcementApi` (0.8.2 / 0.9.0)
+
+A civil authority (MCA: Kingdoms 0.4.0+) asks this mod's guards to bring in a debtor, without ever writing Crime's
+wanted, case or jail state. Contract version `FiscalEnforcementApi.CONTRACT_VERSION` = 1. Every mutating and query call
+is enforced on the server thread (with safe no-op totals if world data is read-only / schema-frozen), validates request
+terms (`custodyTicks > 0` and expiry in the future), and reports refusals through `CrimeMutationStatus` rather than exceptions.
+
+- `registerAuthority(server, namespace, lawful)` and `unregisterAuthority(server, namespace)`. `lawful` is a
+  `BiPredicate<UUID warrant, CrimeCommunityKey village>`. A warrant is enforced in a village only while its authority
+  is registered and answers true. Otherwise the warrant is kept, suspended, and never ended for that reason.
+- `request(server, WarrantRequest)`: one external decree per named village (1..16), with the authority's `basis`
+  (`unpaid_taxes`, `civil_debt`), expiry, custody term and seizure permission. Returns `Result(status, decrees, detail)`.
+  A repeated `operation` is `DUPLICATE` with the same decrees and changes nothing. `DISABLED` means
+  `capitals.decrees.externalWarrants` is off; `NOT_ALLOWED` means the authority is not registered.
+- `lookup(server, authority, warrant)`: `WarrantView`s, open and ended, with whether each is in force now.
+- `cancel(server, operation, authority, warrant, reason)`: ends every open decree of the warrant (`WITHDRAWN`).
+  `release(...)`: clemency for someone held on it (`RELEASED`), and `INVALID_STATE` when nobody is held.
+- `receipts(server, consumer, after, limit)`, `acknowledge(server, consumer, through)`, `acknowledgedThrough` and
+  `receiptGap`. Receipts are delivered in sequence until acknowledged. An acknowledgement is monotonic, and one for a
+  sequence that was never issued returns false.
+
+External decrees never offer a guard fine (`DecreeService.guardFine` is 0; `DecreeService.pay` refuses with
+`DecreeRefusal.NOT_PAYABLE`) and carry the authority's term (`DecreeService.sentenceTicks`). As of `0.9.0`,
+`Decree.load` quarantines malformed external entries lacking an external payload, and `TransportView`,
+`CapitalSentenceView`, and `LockView` defensively clone `long[]` coordinate arrays on construction and read.
+External decrees are stored under `externalDecrees` in the world data, so an older build never reads one as a royal decree.
+Crime never seizes for the authority: `seizure=true` in a `CUSTODY_STARTED` receipt is the authority's own permission,
+for it to act on through its own custody.
 
 ## `RestraintRegistrationApi` (0.7.5)
 

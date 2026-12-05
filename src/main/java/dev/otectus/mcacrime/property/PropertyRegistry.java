@@ -120,14 +120,23 @@ public final class PropertyRegistry {
         if (!enabled() || level == null || pos == null || level.getServer() == null) {
             return false;
         }
-        PropertyPolicy policy =
-                CrimeWorldData.get(level.getServer()).propertyPolicyAt(level.dimension().location(), pos);
-        return policy != null && policy.protectedFromAutoSourcing();
+        CrimeWorldData data = CrimeWorldData.get(level.getServer());
+        ResourceLocation dim = level.dimension().location();
+        PropertyPolicy policy = data.propertyPolicyAt(dim, pos);
+        if (policy != null && policy.protectedFromAutoSourcing()) {
+            return true;
+        }
+        BlockPos partner = chestPartner(level, pos);
+        if (partner != null) {
+            PropertyPolicy half = data.propertyPolicyAt(dim, partner);
+            return half != null && half.protectedFromAutoSourcing();
+        }
+        return false;
     }
 
     /** The other half of a double chest, or null. */
     @Nullable
-    private static BlockPos chestPartner(ServerLevel level, BlockPos pos) {
+    static BlockPos chestPartner(ServerLevel level, BlockPos pos) {
         try {
             BlockState state = level.getBlockState(pos);
             if (!(state.getBlock() instanceof ChestBlock)) {

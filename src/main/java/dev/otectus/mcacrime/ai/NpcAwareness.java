@@ -134,20 +134,24 @@ public final class NpcAwareness {
         return permits(Capability.OBSERVE, entity);
     }
 
-    /**
-     * Can put a name to whoever is doing it.
-     *
-     * <p>Identical to {@link #canObserveAct} today, and kept separate because the two questions are
-     * not the same one: identification is where a mask, a disguise or a future recognition rule will
-     * attach, and folding it into perception now would mean unpicking every call site later.
-     */
+    public static boolean isVisionObscured(@Nullable Entity entity) {
+        return entity instanceof LivingEntity living
+                && dev.otectus.mcacrime.restraint.RestraintService.policy(living).obscureVision();
+    }
+
+    public static boolean isVoiceGagged(@Nullable Entity entity) {
+        return entity instanceof LivingEntity living
+                && dev.otectus.mcacrime.restraint.RestraintService.policy(living).voiceGag();
+    }
+
+    /** Can put a name to whoever is doing it. */
     public static boolean canIdentifyActor(@Nullable Entity entity) {
-        return permits(Capability.IDENTIFY, entity);
+        return !isVisionObscured(entity) && permits(Capability.IDENTIFY, entity);
     }
 
     /** Can speak, be spoken to, or carry a report to a responder. */
     public static boolean canSpeakOrReport(@Nullable Entity entity) {
-        return permits(Capability.SPEAK, entity);
+        return !isVoiceGagged(entity) && permits(Capability.SPEAK, entity);
     }
 
     /** Can be given a walk order by MCA: Crime. */
@@ -178,7 +182,8 @@ public final class NpcAwareness {
      * open case or a target already held — because losing sight of somebody is not forgetting them.
      */
     public static boolean canSeeNow(LivingEntity observer, Entity target) {
-        return dev.otectus.mcacrime.effect.SandBlindness.canSee(observer, target);
+        return observer != null && !isVisionObscured(observer)
+                && dev.otectus.mcacrime.effect.SandBlindness.canSee(observer, target);
     }
 
     /** Clear stale orders before AI ticks without cancelling the tick or changing the sleep state. */

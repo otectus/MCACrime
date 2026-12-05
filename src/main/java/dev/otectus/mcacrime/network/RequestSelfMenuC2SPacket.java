@@ -2,6 +2,8 @@ package dev.otectus.mcacrime.network;
 
 import dev.otectus.mcacrime.McaCrime;
 import dev.otectus.mcacrime.action.ActionMenuKind;
+import dev.otectus.mcacrime.network.CrimeStreamCodecs;
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -23,13 +25,21 @@ public record RequestSelfMenuC2SPacket(ActionMenuKind kind) implements CustomPac
     public static final Type<RequestSelfMenuC2SPacket> TYPE = new Type<>(McaCrime.id("request_self_menu"));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, RequestSelfMenuC2SPacket> STREAM_CODEC =
-            StreamCodec.composite(
-                    CrimeStreamCodecs.enumCodec(ActionMenuKind.class, "action menu kind"),
-                    RequestSelfMenuC2SPacket::kind,
-                    RequestSelfMenuC2SPacket::new);
+            StreamCodec.of(
+                    (buf, pkt) -> buf.writeVarInt(pkt.kind().ordinal()),
+                    buf -> {
+                        int ordinal = buf.readVarInt();
+                        ActionMenuKind[] kinds = ActionMenuKind.values();
+                        if (ordinal < 0 || ordinal >= kinds.length) {
+                            throw new DecoderException("Invalid action menu kind ordinal: " + ordinal);
+                        }
+                        ActionMenuKind decoded = kinds[ordinal];
+                        return new RequestSelfMenuC2SPacket(
+                                decoded == ActionMenuKind.CAPTIVE ? ActionMenuKind.CAPTIVE : ActionMenuKind.SELF);
+                    });
 
     public RequestSelfMenuC2SPacket {
-        kind = kind == null ? ActionMenuKind.SELF : kind;
+        kind = kind == ActionMenuKind.CAPTIVE ? ActionMenuKind.CAPTIVE : ActionMenuKind.SELF;
     }
 
     @Override

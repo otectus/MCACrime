@@ -116,11 +116,16 @@ public final class MountTransfer {
         if (vehicle == null || !vehicle.isAlive()) {
             return false;
         }
-        if (vehicle instanceof Boat || vehicle instanceof net.minecraft.world.entity.vehicle.AbstractMinecart) {
+        if (vehicle instanceof Boat) {
             return true;
         }
+        if (vehicle instanceof net.minecraft.world.entity.vehicle.AbstractMinecart cart) {
+            return cart.getMinecartType() == net.minecraft.world.entity.vehicle.AbstractMinecart.Type.RIDEABLE;
+        }
         return vehicle instanceof LivingEntity living && living.isAlive()
-                && vehicle.canBeCollidedWith()
+                && !living.isBaby()
+                && (vehicle instanceof net.minecraft.world.entity.PlayerRideable
+                        || vehicle instanceof net.minecraft.world.entity.Saddleable)
                 && vehicle.getType().getCategory() != net.minecraft.world.entity.MobCategory.MISC;
     }
 

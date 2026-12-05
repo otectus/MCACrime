@@ -34,7 +34,8 @@ public final class GuardHandoverActionHandler implements CrimeActionHandler {
     @Override
     public ActionAvailability evaluate(CrimeActor actor, LivingEntity target, ServerLevel level, long now) {
         ServerPlayer player = actor.asPlayer();
-        if (player == null || !dev.otectus.mcacrime.compat.McaCompat.isGuard(target) || GuardService.onDuty(player) == null) {
+        if (player == null || !dev.otectus.mcacrime.detect.EntitySelectors.isAvailableResponder(target)
+                || GuardService.onDuty(player) == null) {
             return ActionAvailability.hidden("");
         }
         var task = GuardService.currentTask(player).orElse(null);
@@ -50,9 +51,11 @@ public final class GuardHandoverActionHandler implements CrimeActionHandler {
             return ActionResult.rejected("mcacrime.guard.not_officer");
         }
         GuardService.Result result = GuardService.handover(player, target);
-        player.sendSystemMessage(result.message());
-        return result.ok() ? ActionResult.accepted("mcacrime.action.feedback_sent")
-                : ActionResult.rejected(result.key(), result.args());
+        if (result.ok()) {
+            player.sendSystemMessage(result.message());
+            return ActionResult.accepted("mcacrime.action.feedback_sent");
+        }
+        return ActionResult.rejected(result.key(), result.args());
     }
 
     @Override

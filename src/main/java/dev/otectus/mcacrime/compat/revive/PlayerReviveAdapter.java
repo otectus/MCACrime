@@ -30,34 +30,60 @@ public final class PlayerReviveAdapter {
 
     private static volatile Method capabilityAccessor;
     private static volatile Method isDowned;
+    private static volatile boolean bound;
     private static volatile boolean probed;
     private static volatile String status = "not probed";
 
     private PlayerReviveAdapter() {
     }
 
+    /** Whether PlayerRevive bound cleanly at the last probe. */
+    public static boolean isBound() {
+        return bound;
+    }
+
     /** Binds the members this adapter will call, and reports what it found. */
     public static synchronized String probe() {
         probed = true;
+        bound = false;
+        capabilityAccessor = null;
+        isDowned = null;
         if (!loaded()) {
             status = "not installed";
             return status;
         }
+        Class<?> playerClass;
+        try {
+            playerClass = Class.forName("net.minecraft.world.entity.player.Player");
+        } catch (Throwable t) {
+            status = MOD_ID + " " + version() + ": unsupported build (" + t.getClass().getSimpleName() + ")";
+            return status;
+        }
+        // CreativeMD PlayerRevive (1.20.1) exposes PlayerReviveServer.isBleeding(Player).
+        try {
+            Class<?> serverApi = Class.forName("team.creative.playerrevive.server.PlayerReviveServer");
+            capabilityAccessor = serverApi.getMethod("isBleeding", playerClass);
+            bound = true;
+            status = MOD_ID + " " + version() + ": supported";
+            return status;
+        } catch (Throwable ignored) {
+            // Try fallback shapes below.
+        }
         try {
             Class<?> helper = Class.forName("de.maxhenkel.playerrevive.api.PlayerReviveHelper");
-            capabilityAccessor = helper.getMethod("isBleeding",
-                    Class.forName("net.minecraft.world.entity.player.Player"));
-            isDowned = null;
+            capabilityAccessor = helper.getMethod("isBleeding", playerClass);
+            bound = true;
             status = MOD_ID + " " + version() + ": supported";
         } catch (Throwable first) {
             try {
                 Class<?> capability = Class.forName("de.maxhenkel.playerrevive.api.IRevival");
                 isDowned = capability.getMethod("isBleeding");
-                capabilityAccessor = null;
+                bound = true;
                 status = MOD_ID + " " + version() + ": supported through the revival capability";
             } catch (Throwable second) {
                 capabilityAccessor = null;
                 isDowned = null;
+                bound = false;
                 status = MOD_ID + " " + version() + ": unsupported build ("
                         + second.getClass().getSimpleName() + "); a downed player reads as ordinary";
             }
@@ -67,7 +93,7 @@ public final class PlayerReviveAdapter {
 
     /** Whether this subject is down rather than dead. False for everything this adapter cannot read. */
     public static boolean downed(LivingEntity subject) {
-        if (subject == null || !loaded()) {
+        if (!(subject instanceof net.minecraft.world.entity.player.Player) || !loaded()) {
             return false;
         }
         if (!probed) {
@@ -83,16 +109,21 @@ public final class PlayerReviveAdapter {
             if (member == null) {
                 return false;
             }
-            Object capability = subject.getClass()
-                    .getMethod("getCapability", Class.forName(
-                            "net.minecraftforge.common.capabilities.Capability"))
-                    .invoke(subject, revivalCapability());
-            Object resolved = capability == null ? null
-                    : capability.getClass().getMethod("resolve").invoke(capability);
-            if (resolved instanceof java.util.Optional<?> optional && optional.isPresent()) {
-                return Boolean.TRUE.equals(member.invoke(optional.get()));
+            Object token = revivalCapability();
+            Object resolved = null;
+            Class<?> entityCap = Class.forName("net.neoforged.neoforge.capabilities.EntityCapability");
+            if (entityCap.isInstance(token)) {
+                resolved = subject.getClass().getMethod("getCapability", entityCap).invoke(subject, token);
+            } else {
+                Class<?> attachmentType = Class.forName("net.neoforged.neoforge.attachment.AttachmentType");
+                if (attachmentType.isInstance(token)) {
+                    resolved = subject.getClass().getMethod("getData", attachmentType).invoke(subject, token);
+                }
             }
-            return false;
+            if (resolved instanceof java.util.Optional<?> optional) {
+                resolved = optional.orElse(null);
+            }
+            return resolved != null && Boolean.TRUE.equals(member.invoke(resolved));
         } catch (Throwable t) {
             return false;
         }

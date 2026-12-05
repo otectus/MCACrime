@@ -25,7 +25,11 @@ import java.util.UUID;
  * everything else and a resource pack can rename a crime without the server knowing.
  */
 public record CaseLedgerS2CPacket(List<Row> rows, int totalOpen,
-                                  long totalDue) implements CustomPacketPayload {
+                                  long totalDue, Component totalDueText) implements CustomPacketPayload {
+
+    public CaseLedgerS2CPacket(List<Row> rows, int totalOpen, long totalDue) {
+        this(rows, totalOpen, totalDue, Component.literal(Long.toString(Math.max(0L, totalDue))));
+    }
 
     /** Row cap. A dossier is a summary; a player with more open cases than this has a bigger problem. */
     public static final int MAX_ROWS = 64;
@@ -37,6 +41,7 @@ public record CaseLedgerS2CPacket(List<Row> rows, int totalOpen,
                     Row.STREAM_CODEC.apply(ByteBufCodecs.list(MAX_ROWS)), CaseLedgerS2CPacket::rows,
                     ByteBufCodecs.VAR_INT, CaseLedgerS2CPacket::totalOpen,
                     ByteBufCodecs.VAR_LONG, CaseLedgerS2CPacket::totalDue,
+                    ComponentSerialization.STREAM_CODEC, CaseLedgerS2CPacket::totalDueText,
                     CaseLedgerS2CPacket::new);
 
     /**
@@ -83,7 +88,7 @@ public record CaseLedgerS2CPacket(List<Row> rows, int totalOpen,
 
         private static Row read(RegistryFriendlyByteBuf buf) {
             UUID caseId = buf.readUUID();
-            ResourceLocation type = buf.readResourceLocation();
+            ResourceLocation type = PacketBounds.readResourceLocation(buf);
             int ordinal = buf.readVarInt();
             Resolution[] resolutions = Resolution.values();
             if (ordinal < 0 || ordinal >= resolutions.length) {
@@ -100,6 +105,7 @@ public record CaseLedgerS2CPacket(List<Row> rows, int totalOpen,
         rows = rows == null ? List.of() : List.copyOf(rows).stream().limit(MAX_ROWS).toList();
         totalOpen = Math.max(0, totalOpen);
         totalDue = Math.max(0L, totalDue);
+        totalDueText = totalDueText == null ? Component.literal(Long.toString(totalDue)) : totalDueText;
     }
 
     @Override

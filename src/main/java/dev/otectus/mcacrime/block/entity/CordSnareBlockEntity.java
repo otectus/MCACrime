@@ -189,7 +189,8 @@ public class CordSnareBlockEntity extends BlockEntity {
             return; // the owner is away: the snare holds its payload and does not spring
         }
         if (subject == armedBy || subject.isSpectator() || !subject.isAlive() || subject.isBaby()
-                || McaCompat.isGuard(subject) || McaCompat.isMcaVillager(subject) && !McaCompat.isAdult(subject)
+                || dev.otectus.mcacrime.detect.EntitySelectors.isResponder(subject)
+                || McaCompat.isMcaVillager(subject) && !McaCompat.isAdult(subject)
                 || !RestraintService.restrainable(subject)) {
             return;
         }

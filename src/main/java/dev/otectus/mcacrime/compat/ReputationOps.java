@@ -6,6 +6,7 @@ import net.minecraft.server.MinecraftServer;
 
 import org.jetbrains.annotations.Nullable;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -60,6 +61,20 @@ public interface ReputationOps {
                                        net.minecraft.resources.ResourceLocation incidentType,
                                        String operationKey, OptionalInt deltaOverride,
                                        @Nullable UUID precursorIncidentId, long supersedeWindowTicks);
+
+    /**
+     * Records a non-case positive civic deed (for example, {@code mcacrime:captive_rescued})
+     * against {@code playerId} without requiring a {@link CrimeRecordView}.
+     */
+    default ReputationDelivery deliverPositiveDeed(MinecraftServer server, UUID playerId,
+                                                     CrimeCommunityKey community,
+                                                     net.minecraft.resources.ResourceLocation incidentType,
+                                                     String operationKey, long gameTime,
+                                                     @Nullable UUID subjectId, String subjectName,
+                                                     String subjectRole, Set<UUID> witnessIds) {
+        return ReputationDelivery.of(ReputationDelivery.Outcome.REFUSED_INVALID,
+                "positive deeds are not supported by this bridge build");
+    }
 
     /**
      * Reads back what became of an operation, <b>without writing anything</b>.

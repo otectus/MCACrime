@@ -178,22 +178,45 @@ public final class JailFacilityCommand {
     private static int retire(CommandContext<CommandSourceStack> ctx) {
         String raw = StringArgumentType.getString(ctx, "id");
         PermanentJailStore store = store(ctx);
+        PermanentJail exact = null;
+        java.util.List<PermanentJail> matches = new java.util.ArrayList<>();
         for (PermanentJail jail : store.jails()) {
-            if (jail.id().toString().startsWith(raw)) {
-                long now = ctx.getSource().getServer().overworld().getGameTime();
-                for (PermanentJail.Slot slot : jail.slots()) {
-                    if (store.at(jail.id(), slot.index(), now) != null) {
-                        ctx.getSource().sendFailure(Component.translatable("mcacrime.facility.retire.occupied"));
-                        return 0;
-                    }
-                }
-                store.put(jail.withState(PermanentJail.State.RETIRED));
-                ctx.getSource().sendSuccess(() -> Component.translatable("mcacrime.facility.retire.done", raw), true);
-                return 1;
+            String full = jail.id().toString();
+            if (full.equalsIgnoreCase(raw)) {
+                exact = jail;
+                break;
+            }
+            if (full.startsWith(raw)) {
+                matches.add(jail);
             }
         }
-        ctx.getSource().sendFailure(Component.translatable("mcacrime.facility.retire.unknown", raw));
-        return 0;
+        PermanentJail chosen = exact;
+        if (chosen == null) {
+            if (matches.size() > 1) {
+                ctx.getSource().sendFailure(Component.translatable("mcacrime.facility.retire.ambiguous", raw));
+                return 0;
+            }
+            if (matches.size() == 1) {
+                chosen = matches.get(0);
+            }
+        }
+        if (chosen == null) {
+            ctx.getSource().sendFailure(Component.translatable("mcacrime.facility.retire.unknown", raw));
+            return 0;
+        }
+        long now = ctx.getSource().getServer().overworld().getGameTime();
+        for (PermanentJail.Slot slot : chosen.slots()) {
+            if (store.at(chosen.id(), slot.index(), now) != null) {
+                ctx.getSource().sendFailure(Component.translatable("mcacrime.facility.retire.occupied"));
+                return 0;
+            }
+        }
+        if (!store.put(chosen.withState(PermanentJail.State.RETIRED))) {
+            ctx.getSource().sendFailure(Component.translatable("mcacrime.facility.read_only"));
+            return 0;
+        }
+        ctx.getSource().sendSuccess(() -> Component.translatable("mcacrime.facility.retire.done", raw), true);
+        return 1;
     }
 
 }

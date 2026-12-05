@@ -432,7 +432,11 @@ public final class LockInteractions {
         if (player == null) {
             return false;
         }
-        if (CreativeAuthorization.permits(player) && isMasterKey(player.getMainHandItem())) {
+        if (CreativeAuthorization.permits(player)
+                && (isMasterKey(player.getMainHandItem()) || isMasterKey(player.getOffhandItem()))) {
+            return true;
+        }
+        if (presented(player.getOffhandItem(), lock).isPresent()) {
             return true;
         }
         for (ItemStack stack : player.getInventory().items) {

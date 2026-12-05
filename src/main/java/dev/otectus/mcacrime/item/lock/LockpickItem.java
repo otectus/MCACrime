@@ -30,6 +30,12 @@ public class LockpickItem extends Item {
         return result == InteractionResult.PASS ? super.useOn(context) : result;
     }
 
+    /** Iron-tier enchantability so Unbreaking, Mending, and Locks Reforged pick enchantments apply cleanly. */
+    @Override
+    public int getEnchantmentValue() {
+        return 10;
+    }
+
     /** A pick is a tool, not a weapon: it takes damage from picking and from nothing else. */
     @Override
     public boolean isValidRepairItem(ItemStack stack, ItemStack repair) {

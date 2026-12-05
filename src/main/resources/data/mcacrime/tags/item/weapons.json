@@ -8,6 +8,10 @@
       "required": false
     },
     {
+      "id": "#c:tools/melee_weapons",
+      "required": false
+    },
+    {
       "id": "#c:tools/ranged_weapon",
       "required": false
     },
@@ -16,11 +20,39 @@
       "required": false
     },
     {
+      "id": "#c:tools/bows",
+      "required": false
+    },
+    {
       "id": "#c:tools/crossbow",
       "required": false
     },
     {
+      "id": "#c:tools/crossbows",
+      "required": false
+    },
+    {
       "id": "#c:tools/spear",
+      "required": false
+    },
+    {
+      "id": "#c:tools/tridents",
+      "required": false
+    },
+    {
+      "id": "#c:tools/knife",
+      "required": false
+    },
+    {
+      "id": "#c:tools/knives",
+      "required": false
+    },
+    {
+      "id": "#farmersdelight:tools/knives",
+      "required": false
+    },
+    {
+      "id": "#irons_spellbooks:staff",
       "required": false
     }
   ]

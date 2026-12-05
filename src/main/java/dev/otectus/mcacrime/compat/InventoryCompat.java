@@ -23,11 +23,13 @@ public final class InventoryCompat {
 
     private static final String ADAPTER = "dev.otectus.mcacrime.compat.inventory.ExternalInventoryAdapters";
 
-    /** The two mod ids, exactly as their own {@code mods.toml} files declare them. */
-    public static final List<String> SUPPORTED_MOD_IDS = List.of("curios", "cosmeticarmorreworked");
+    /** The supported mod ids, exactly as their own {@code mods.toml} files declare them. */
+    public static final List<String> SUPPORTED_MOD_IDS =
+            List.of("curios", "cosmeticarmorreworked", "immersive_jewelry");
 
     private static volatile boolean initialised;
     private static volatile String status = "not initialised";
+    private static volatile java.lang.reflect.Method isBoundMethod;
 
     private InventoryCompat() {
     }
@@ -59,7 +61,9 @@ public final class InventoryCompat {
         }
         try {
             List<String> report = new ArrayList<>();
-            Object probed = Class.forName(ADAPTER).getMethod("probe", List.class).invoke(null, report);
+            Class<?> adapter = Class.forName(ADAPTER);
+            Object probed = adapter.getMethod("probe", List.class).invoke(null, report);
+            isBoundMethod = adapter.getMethod("isBound", String.class);
             int registered = 0;
             for (InventoryProvider provider : (List<InventoryProvider>) probed) {
                 if (RestraintRegistrationApi.registerInventoryProvider(provider).accepted()) {
@@ -67,12 +71,31 @@ public final class InventoryCompat {
                 }
             }
             status = report.isEmpty() ? "nothing to bind" : String.join("; ", report);
-            McaCrime.LOGGER.info("MCA: Crime - searchable foreign inventories: {} ({} registered)",
-                    status, registered);
+            if (status.contains("unsupported build")) {
+                McaCrime.LOGGER.warn("MCA: Crime - searchable foreign inventories: {} ({} registered)",
+                        status, registered);
+            } else {
+                McaCrime.LOGGER.info("MCA: Crime - searchable foreign inventories: {} ({} registered)",
+                        status, registered);
+            }
         } catch (Throwable t) {
             status = "adapter unavailable: " + t.getClass().getSimpleName();
+            isBoundMethod = null;
             McaCrime.LOGGER.warn("MCA: Crime - a supported inventory mod is installed but its adapter "
                     + "could not start; those slots are not searchable. ({})", t.toString());
+        }
+    }
+
+    /** Whether {@code modId} bound an inventory provider during {@link #init()}. */
+    public static boolean isBound(String modId) {
+        java.lang.reflect.Method check = isBoundMethod;
+        if (check == null || modId == null) {
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(check.invoke(null, modId));
+        } catch (Throwable t) {
+            return false;
         }
     }
 
@@ -85,5 +108,6 @@ public final class InventoryCompat {
     public static synchronized void reset() {
         initialised = false;
         status = "not initialised";
+        isBoundMethod = null;
     }
 }

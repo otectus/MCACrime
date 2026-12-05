@@ -29,11 +29,34 @@ public final class VillagerDeathLoot {
         final Set<ItemStack> identities = Collections.newSetFromMap(new IdentityHashMap<>());
         boolean handled;
     }
+    private static final ClassValue<Boolean> MCA_PRESERVES_EQUIPMENT = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+                try {
+                    c.getDeclaredField("borrowedEquipment");
+                    return true;
+                } catch (NoSuchFieldException ignored) {
+                }
+            }
+            return false;
+        }
+    };
+
+    /**
+     * True on MCA 7.8.0+, where {@code VillagerEntityMCA} moves non-borrowed cleared equipment
+     * into {@code inventory} and drops it itself during {@code die()}.
+     */
+    public static boolean mcaPreservesEquipmentOnDeath(LivingEntity entity) {
+        return entity != null && MCA_PRESERVES_EQUIPMENT.get(entity.getClass());
+    }
+
     private VillagerDeathLoot() {}
 
     /** Called before MCA clears equipment in die(), which happens before LivingDeathEvent. */
     public static void beforeEquipmentChange(Mob mob, EquipmentSlot slot, ItemStack replacement) {
         if (mob.level().isClientSide || mob.isAlive() || !replacement.isEmpty()
+                || mcaPreservesEquipmentOnDeath(mob)
                 || !McaCompat.isMcaVillager(mob) || !McaCrimeConfig.COMMON.dropVillagerEquipment.get()) return;
         ItemStack equipped = mob.getItemBySlot(slot);
         if (equipped.isEmpty() || !dropsAsEquipment(mob, slot, equipped)) return;
@@ -74,18 +97,20 @@ public final class VillagerDeathLoot {
         if (!level.getGameRules().getBoolean(GameRules.RULE_DOMOBLOOT)) return;
 
         if (McaCrimeConfig.COMMON.dropVillagerEquipment.get()) {
-            // Older/newer MCA builds may leave gear for vanilla. Cover both without duplicating it.
-            for (EquipmentSlot slot : EquipmentSlot.values()) {
-                ItemStack stack = victim.getItemBySlot(slot);
-                if (!stack.isEmpty() && dropsAsEquipment(victim, slot, stack))
-                    gear.removed.putIfAbsent(slot, stack.copy());
-            }
-            List<ItemStack> existing = new ArrayList<>();
-            event.getDrops().forEach(drop -> existing.add(drop.getItem().copy()));
-            for (ItemStack stack : gear.removed.values()) {
-                if (DeathLoot.vanishes(stack)) continue;
-                ItemStack missing = DeathLoot.missingEquipment(stack, existing);
-                if (!missing.isEmpty()) add(level, victim, event, List.of(missing));
+            if (!mcaPreservesEquipmentOnDeath(victim)) {
+                // Older/newer MCA builds may leave gear for vanilla. Cover both without duplicating it.
+                for (EquipmentSlot slot : EquipmentSlot.values()) {
+                    ItemStack stack = victim.getItemBySlot(slot);
+                    if (!stack.isEmpty() && dropsAsEquipment(victim, slot, stack))
+                        gear.removed.putIfAbsent(slot, stack.copy());
+                }
+                List<ItemStack> existing = new ArrayList<>();
+                event.getDrops().forEach(drop -> existing.add(drop.getItem().copy()));
+                for (ItemStack stack : gear.removed.values()) {
+                    if (DeathLoot.vanishes(stack)) continue;
+                    ItemStack missing = DeathLoot.missingEquipment(stack, existing);
+                    if (!missing.isEmpty()) add(level, victim, event, List.of(missing));
+                }
             }
             // The other half of the Townstead swap, and the only item in this method that nothing else
             // can possibly have dropped: while a villager is on shift, whatever they were carrying

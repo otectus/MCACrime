@@ -49,7 +49,8 @@ public record CrimeRecord(UUID id, UUID offender, @Nullable UUID victim, Resourc
                           List<CrimeResolutionEntry> resolutionHistory,
                           @Nullable UUID linkedReputationIncidentId,
                           @Nullable UUID sentenceId,
-                          Map<String, String> context) {
+                          Map<String, String> context,
+                          boolean localPenaltyApplied) {
 
     /** How many resolution steps are kept. A case that moved eight times has bigger problems. */
     public static final int MAX_RESOLUTION_HISTORY = 8;
@@ -99,7 +100,23 @@ public record CrimeRecord(UUID id, UUID offender, @Nullable UUID victim, Resourc
                        Map<String, String> context) {
         this(id, offender, victim, type, villageId, community, witnessed, witnessIds, timeCommitted,
                 heatGenerated, karmaDelta, fineAmount, jailTicks, resolution, resolutionRevision,
-                resolutionHistory, linkedReputationIncidentId, null, context);
+                resolutionHistory, linkedReputationIncidentId, null, context, false);
+    }
+
+    /** Pre-0.9.0 19-arg constructor preserved for existing callers and tests. */
+    public CrimeRecord(UUID id, UUID offender, @Nullable UUID victim, ResourceLocation type,
+                       OptionalInt villageId, @Nullable CrimeCommunityKey community,
+                       boolean witnessed, Set<UUID> witnessIds,
+                       long timeCommitted, long heatGenerated, long karmaDelta,
+                       long fineAmount, long jailTicks,
+                       Resolution resolution, long resolutionRevision,
+                       List<CrimeResolutionEntry> resolutionHistory,
+                       @Nullable UUID linkedReputationIncidentId,
+                       @Nullable UUID sentenceId,
+                       Map<String, String> context) {
+        this(id, offender, victim, type, villageId, community, witnessed, witnessIds, timeCommitted,
+                heatGenerated, karmaDelta, fineAmount, jailTicks, resolution, resolutionRevision,
+                resolutionHistory, linkedReputationIncidentId, sentenceId, context, false);
     }
 
     private static Set<UUID> boundedWitnesses(Set<UUID> raw) {
@@ -162,21 +179,24 @@ public record CrimeRecord(UUID id, UUID offender, @Nullable UUID victim, Resourc
         history.add(entry);
         return new CrimeRecord(id, offender, victim, type, villageId, community, witnessed, witnessIds,
                 timeCommitted, heatGenerated, karmaDelta, fineAmount, jailTicks, next,
-                resolutionRevision + 1L, history, linkedReputationIncidentId, sentenceId, context);
+                resolutionRevision + 1L, history, linkedReputationIncidentId, sentenceId, context,
+                localPenaltyApplied);
     }
 
     /** A copy carrying the civic incident this case produced in a companion mod. */
     public CrimeRecord withReputationIncident(@Nullable UUID incidentId) {
         return new CrimeRecord(id, offender, victim, type, villageId, community, witnessed, witnessIds,
                 timeCommitted, heatGenerated, karmaDelta, fineAmount, jailTicks, resolution,
-                resolutionRevision, resolutionHistory, incidentId, sentenceId, context);
+                resolutionRevision, resolutionHistory, incidentId, sentenceId, context,
+                localPenaltyApplied);
     }
 
     /** A copy with the assessed fine and sentence filled in. */
     public CrimeRecord withPenalty(long newFineAmount, long newJailTicks) {
         return new CrimeRecord(id, offender, victim, type, villageId, community, witnessed, witnessIds,
                 timeCommitted, heatGenerated, karmaDelta, newFineAmount, newJailTicks, resolution,
-                resolutionRevision, resolutionHistory, linkedReputationIncidentId, sentenceId, context);
+                resolutionRevision, resolutionHistory, linkedReputationIncidentId, sentenceId, context,
+                localPenaltyApplied);
     }
 
     /** A copy with one context entry added or replaced. */
@@ -185,7 +205,8 @@ public record CrimeRecord(UUID id, UUID offender, @Nullable UUID victim, Resourc
         merged.put(key, value);
         return new CrimeRecord(id, offender, victim, type, villageId, community, witnessed, witnessIds,
                 timeCommitted, heatGenerated, karmaDelta, fineAmount, jailTicks, resolution,
-                resolutionRevision, resolutionHistory, linkedReputationIncidentId, sentenceId, merged);
+                resolutionRevision, resolutionHistory, linkedReputationIncidentId, sentenceId, merged,
+                localPenaltyApplied);
     }
 
     /**
@@ -199,7 +220,8 @@ public record CrimeRecord(UUID id, UUID offender, @Nullable UUID victim, Resourc
     public CrimeRecord withSentence(@Nullable UUID newSentenceId) {
         return new CrimeRecord(id, offender, victim, type, villageId, community, witnessed, witnessIds,
                 timeCommitted, heatGenerated, karmaDelta, fineAmount, jailTicks, resolution,
-                resolutionRevision, resolutionHistory, linkedReputationIncidentId, newSentenceId, context);
+                resolutionRevision, resolutionHistory, linkedReputationIncidentId, newSentenceId, context,
+                localPenaltyApplied);
     }
 
     /** The sentence this case was charged under, or empty while it belongs to none. */
@@ -207,11 +229,22 @@ public record CrimeRecord(UUID id, UUID offender, @Nullable UUID victim, Resourc
         return Optional.ofNullable(sentenceId);
     }
 
+    /** A copy recording that local village standing was already penalized for this case (BUG-006/007). */
+    public CrimeRecord withLocalPenaltyApplied() {
+        if (localPenaltyApplied) {
+            return this;
+        }
+        return new CrimeRecord(id, offender, victim, type, villageId, community, witnessed, witnessIds,
+                timeCommitted, heatGenerated, karmaDelta, fineAmount, jailTicks, resolution,
+                resolutionRevision, resolutionHistory, linkedReputationIncidentId, sentenceId, context, true);
+    }
+
     /** A copy under a different record id, used only by the duplicate-id repair on load. */
     public CrimeRecord withId(UUID newId) {
         return new CrimeRecord(newId, offender, victim, type, villageId, community, witnessed, witnessIds,
                 timeCommitted, heatGenerated, karmaDelta, fineAmount, jailTicks, resolution,
-                resolutionRevision, resolutionHistory, linkedReputationIncidentId, sentenceId, context);
+                resolutionRevision, resolutionHistory, linkedReputationIncidentId, sentenceId, context,
+                localPenaltyApplied);
     }
 
     // ------------------------------------------------------------------ persistence
@@ -257,6 +290,9 @@ public record CrimeRecord(UUID id, UUID offender, @Nullable UUID victim, Resourc
         }
         if (!context.isEmpty()) {
             tag.put("context", CrimeContext.save(context));
+        }
+        if (localPenaltyApplied) {
+            tag.putBoolean("localPenaltyApplied", true);
         }
         return tag;
     }
@@ -343,6 +379,7 @@ public record CrimeRecord(UUID id, UUID offender, @Nullable UUID victim, Resourc
                 history,
                 incident,
                 sentence,
-                context);
+                context,
+                tag.getBoolean("localPenaltyApplied"));
     }
 }

@@ -16,7 +16,12 @@ public final class CrimeAttachmentLifecycle {
     public static void onClone(PlayerEvent.Clone event) {
         if (event.getOriginal() instanceof ServerPlayer player) {
             CrimeDetectionHandlers.reconcileBeforePlayerSave(player.getServer());
-            CrimeAttachments.get(event.getEntity()).copyFrom(CrimeAttachments.get(player));
+            PlayerCrimeData oldData = CrimeAttachments.get(player);
+            PlayerCrimeData newData = CrimeAttachments.get(event.getEntity());
+            newData.copyFrom(oldData);
+            if (!event.isWasDeath()) {
+                newData.setMaskedPursuitUntilTick(oldData.getMaskedPursuitUntilTick());
+            }
         }
     }
 }

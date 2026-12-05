@@ -179,7 +179,7 @@ public final class ArrestService {
         if (decree != null) {
             // A decree's term is the Crown's, and is the floor however the arrest came about (0.7.8).
             sentence = Math.max(sentence, Math.min(c.maxJailCommandTicks.get(),
-                    dev.otectus.mcacrime.decree.DecreeSettings.fromConfig().sentenceTicks()));
+                    dev.otectus.mcacrime.decree.DecreeService.sentenceTicks(server, decree)));
         }
         // A sentence already running is resumed, never re-priced. Recapture puts the prisoner back in
         // the jail they left; when that jail was a built cell, it came down with the escape, so there
@@ -407,7 +407,10 @@ public final class ArrestService {
         CustodyRecord record = CrimeWorldData.get(server).getCustody(player.getUUID());
         boolean lawful = record != null && record.isLawful();
 
-        if (stored == ArrestPhase.NONE && !lawful) {
+        boolean escortOrJail = record != null
+                && (record.getOwner().type() == dev.otectus.mcacrime.captivity.CustodyOwnerType.GUARD
+                || record.getOwner().type() == dev.otectus.mcacrime.captivity.CustodyOwnerType.JAIL);
+        if (stored == ArrestPhase.NONE && (!lawful || (!jailed && !escortOrJail))) {
             return;
         }
         // Prefer the destination the arrest recorded; only fall back to re-resolving when a pre-0.4.0

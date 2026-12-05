@@ -12,7 +12,9 @@ public enum DecreeProvenance {
     /** An operator's {@code /crime decree void}. */
     OPERATOR,
     /** The system itself: expiry, a lifecycle check, a sentence ending. */
-    SYSTEM;
+    SYSTEM,
+    /** Requested by a registered external authority through {@code FiscalEnforcementApi} (0.8.2). */
+    EXTERNAL;
 
     public String id() {
         return name().toLowerCase(Locale.ROOT);

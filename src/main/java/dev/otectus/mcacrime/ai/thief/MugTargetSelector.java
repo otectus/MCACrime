@@ -86,7 +86,8 @@ public final class MugTargetSelector {
         double radius = Math.max(1.0D, policy.targetSearchRadius());
         double distanceScore = DISTANCE_WEIGHT * (1.0D - Math.min(1.0D, candidate.distance() / radius));
         double isolationScore = candidate.nearbyPlayers() <= 0 ? ISOLATION_BONUS : 0.0D;
-        double wealthScore = Math.min(1.0D, Math.max(0L, candidate.wealthHint()) / WEALTH_SATURATION);
+        double saturation = policy == null ? WEALTH_SATURATION : policy.wealthSaturation();
+        double wealthScore = Math.min(1.0D, Math.max(0L, candidate.wealthHint()) / saturation);
         double guardExposure = risk == null ? 0.0D : risk.riskScore();
         double crowdExposure = CROWD_PENALTY * Math.max(0, candidate.nearbyPlayers());
         double failurePenalty = FAILURE_PENALTY * Math.max(0, candidate.recentFailures());

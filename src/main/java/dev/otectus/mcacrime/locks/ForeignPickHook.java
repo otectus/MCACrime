@@ -102,6 +102,8 @@ public final class ForeignPickHook {
             }
             session.committed = true;
             LocksPickHookStatus.commit();
+            dev.otectus.mcacrime.stat.CrimeStats.award(actor,
+                    dev.otectus.mcacrime.stat.CrimeStats.SUCCESSFUL_LOCKPICKS);
             judge(actor, menu, lockable, pos, session.operation, LockTamperingService.Stage.BYPASS);
         } catch (Throwable t) {
             warn(t);
@@ -134,7 +136,7 @@ public final class ForeignPickHook {
         UUID lockId = id < 0 ? null : UUID.nameUUIDFromBytes(("locks:" + level.dimension().location() + ":" + id)
                 .getBytes(StandardCharsets.UTF_8));
         long revision = Math.max(0, intValue(menu, "openedRevision", 0));
-        Title title = title(level, actor, protectedBlocks(lockable, at));
+        Title title = title(level, actor, protectedBlocks(lockable, at), lockable);
         LockTamperingService.Act act = new LockTamperingService.Act(operation, PROVIDER, lockId, revision,
                 level.dimension().location(), at, title.owner(), title.known(), stage, title.communal(),
                 title.granted());
@@ -146,9 +148,14 @@ public final class ForeignPickHook {
     /** What the property law says about the blocks a lock protects. */
     record Title(@Nullable UUID owner, boolean known, boolean communal, boolean granted) {
         static final Title UNKNOWN = new Title(null, false, false, false);
+        static final Title KNOWN_UNOWNED = new Title(null, true, false, false);
     }
 
     static Title title(ServerLevel level, ServerPlayer actor, List<BlockPos> blocks) {
+        return title(level, actor, blocks, null);
+    }
+
+    static Title title(ServerLevel level, ServerPlayer actor, List<BlockPos> blocks, @Nullable Object lockable) {
         for (BlockPos block : blocks) {
             Optional<PropertyPolicy> found = PropertyRegistry.policyAt(level, block);
             if (found.isPresent()) {
@@ -156,7 +163,21 @@ public final class ForeignPickHook {
                         PropertyAccess.Operation.TAKE));
             }
         }
-        return Title.UNKNOWN;
+        return isAutomaticOrigin(lockable) ? Title.KNOWN_UNOWNED : Title.UNKNOWN;
+    }
+
+    private static boolean isAutomaticOrigin(@Nullable Object lockable) {
+        if (lockable == null) {
+            return false;
+        }
+        try {
+            Object origin = value(lockable, "origin");
+            Method automatic = origin == null ? null : method(origin.getClass(), "isAutomatic");
+            Object result = automatic == null ? null : automatic.invoke(origin);
+            return Boolean.TRUE.equals(result);
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     /** The pure half: one policy and the access table's answer for this actor. */

@@ -10,25 +10,22 @@ MCA: Crime is server-authoritative. It does not use generative AI, send gameplay
 
 ---
 
-## What is new in this release
+## Latest Release — 0.9.0 (1.21.1 NeoForge)
 
-**0.8.0 is a usability release: the things that worked but were hard to find or hard to trust.**
+- **Broader modpack & MCA parity.** Tested across the full NeoForge 1.21.1 companion ecosystem: **MCA Reborn `7.7.0–7.8.0-beta.1+1.21.1`**, **Locks Reforged `1.7.5–1.8.3`**, **Townstead `0.7.6` & `0.8.1`**, **MCA: Reputation**, **MCA: Quests**, **MCA: Conversations**, **MCA: Kingdoms (`externalWarrants`)**, **Numismatic Overhaul (`2.0.2+`)**, **Iron's Spells 'n Spellbooks** (Silence mana drain), **Curios** / **Cosmetic Armor Reworked** / **Sophisticated Storage**, **PlayerRevive**, and **Epic Fight**.
+- **Nether, End & underground village support.** Guard patrol routes, jail commissioning, temporary cells, village ransoms, and crime reactions locate valid surface/interior floor spots inside roofed, subterranean, Nether, and End settlements.
+- **Economy & Fence reliability.** Numismatic coin formatting breaks totals down into gold, silver, and bronze pieces and converts payouts into real stacks; Fence trading prevents concurrent dual-trader races and updates stock limits cleanly; server-formatted currency text travels over the wire in Dossier and Bail screens.
+- **HUD, UI & localization polish.** Stacked HUD panels avoid bottom-left/top-right overlaps, keyless restraints (tape, hoods) display clear removal hints, the Field Guide sidebar and Client Config screen scroll smoothly at every GUI scale, Epic Fight battle mode forwards keys/lockpicks/chains/cutting tools reliably, and all **2,036 translation keys** are verified 100% matched across English (`en_us`), Spanish (`es_es`), and Simplified Chinese (`zh_cn`).
 
-- **Commands find the villager you mean.** `/crime mug` and `/crime report` now pick the villager or guard under your crosshair within 4 blocks (before 0.8.0 they could not select anybody). Operator job and debug commands use the villager you are looking at, never a closer bystander or one behind a wall, take an explicit `[target]` from the console, and say exactly why when they refuse. `/crime debug target` shows what a command saw.
-- **The pillory and guillotine explain themselves.** The action bar names who was secured or released, why a blade fell harmlessly, and why a placement was refused. A blade slower than the order window no longer lets every execution expire unstruck, and the blow lands only for the exact order, device, occupant and live sentence it was released for.
-- **Key copying you can learn in the game.** A blank Key Mold now takes an impression from a bound key, renamed keys keep their names on a ring, every key item explains its next step, and a ring shows the server's real capacity.
-- **Every mask in every dye.** All 16 styles in all 16 colours, named by colour ("Blue Plague Doctor Mask"), with dyed art that keeps lenses, eyes, straps and trim their own colours. A **Masks** creative tab holds all 272, and a water cauldron washes the colour out.
-- **Help in the game.** `/crime help` covers commands, targeting, the guillotine, keys, key rings, key molds and masks; tooltips point at the right topic; fixed recipes appear in the recipe book when you pick up an ingredient.
+`0.9.0` uses **network protocol 24** and **world schema 19** (automatic forward migration from older schemas): update the client and the server together and back up older worlds before upgrading.
 
-0.8.0 also ships everything prepared as 0.7.9, which was never published on its own: the Forge build's fixes for duplicated stolen goods, decree boundaries, decree payment in prison and restrained players' own updates; a newly placed padlock giving its owner the first key; and the features this port had been missing: player crime reports, village news through MCA's mailbox, per-world game rules (`/crime rules`) and the GeckoLib mask models.
-
-0.8.0 uses **network protocol 21**: update the client and the server together. Coming from 0.7.8, **GeckoLib is now required**, four config keys are added, and worlds migrate automatically to **world schema 18**: back up your world first, and roll back only from that backup. One new optional item data component, `mcacrime:key_ring_labels`, keeps renamed keys' names on a ring; roll back with your pre-upgrade backup rather than by swapping jars. A 1.20.1 Forge client cannot join this NeoForge build, as before.
+For the full list of changes, see [CHANGELOG.md](https://github.com/otectus/MCACrime/blob/neoforge/1.21.1/CHANGELOG.md).
 
 ---
 
 ## Crime actions
 
-Open MCA's normal villager interaction screen and select **Crime…**, or simply **right-click the villager while holding a weapon**. An unbound keybind opens the same server-issued menu for whoever is under your crosshair, and the Crime button on MCA's screen can be turned off in the client config. Gameplay commands are accessibility fallbacks and use the same validation, cooldowns, locks, and finite accounts as the menu.
+Open MCA's normal villager interaction screen and select **Crime…** (or bind **Open Crime Menu** in Controls); legacy right-click interception (`weaponTrigger.enabled`) defaults to off in `0.8.1+`. Gameplay commands under `/crime` are accessibility fallbacks and use the same validation, cooldowns, locks, and finite accounts as the menu.
 
 ### Mug
 
@@ -185,14 +182,11 @@ All commands are under **/crime**. Players can inspect and act on their own stat
 | Component | Requirement |
 |---|---|
 | Minecraft | 1.21.1 on NeoForge |
-| NeoForge | the version pinned in `gradle.properties` or newer within the same minor |
-| Required | MCA Reborn, the exact NeoForge 1.21.1 build pinned in `gradle.properties`, plus GeckoLib for NeoForge 1.21.1 (range in `gradle.properties`) |
-| Optional | MCA: Reputation, the NeoForge 1.21.1 companion build |
-| Optional | MCA: Quests, and Townstead — the latter reached entirely by reflection and silently absent without it |
-| Optional | MCA Capitals 1.3.5 (NeoForge 1.21.1), reached entirely by reflection, for royal decrees; silently absent without it |
-| Optional | Locks Reforged, for its own locks and for fence stock. **Not required**: since 0.7.5 lockpicking is native. On a block Locks Reforged already owns, MCA: Crime refuses to place a second lock. |
-| Not required | **Cuffed.** 0.7.5 absorbs its feature set natively. Installed alongside, it is detected by mod id and MCA: Crime logs one startup warning; a config option can additionally stop MCA: Crime applying new restraints. No Cuffed data is ever read, cleared or disabled, and there is no world-import tool. |
-| Java | 21 (provisioned by the Gradle toolchain) |
+| NeoForge | 21.1.248+ (`[21.1.248,21.2)`) |
+| Required | MCA Reborn `[7.7,8)` (`7.7.0`–`7.8.0-beta.1+1.21.1`), plus GeckoLib `[4.8.3,5)` for NeoForge 1.21.1 |
+| Optional | MCA: Reputation `[0.2,)`, MCA: Quests, Townstead (`0.7.6`–`0.8.1`), MCA Capitals, MCA: Kingdoms (`externalWarrants`), Locks Reforged (`1.7.5`–`1.8.3`), Numismatic Overhaul (`2.0.2+`), Iron's Spells 'n Spellbooks, Curios, Cosmetic Armor Reworked, Sophisticated Storage, PlayerRevive, Epic Fight |
+| Not required | **Cuffed** and **Locks Reforged** — restraints, locks, devices, and lockpicking work natively standalone |
+| Java | Java 21 |
 
 MCA: Crime resolves MCA integration through a runtime compatibility layer rather than linking one specific MCA package layout.
 
@@ -255,12 +249,9 @@ restraint items (open cuffs, locked cuffs, and rope).
 
 ---
 
-## Current status
+## Localization & Links
 
-MCA: Crime 0.5.0 is an **alpha release**. Back up important worlds and report problems with the MCA, NeoForge, and MCA: Crime versions you are using. **/crime debug integrations** and **/crime debug custody** provide useful diagnostic summaries.
-
-Current presentation limitations:
-
-- English localization only.
+- **3-locale translation parity:** Ships complete `2,036`-key localizations in English (`en_us`), Spanish (`es_es`), and Simplified Chinese (`zh_cn`).
+- **Guide Suite:** See [docs/README.md](https://github.com/otectus/MCACrime/blob/neoforge/1.21.1/docs/README.md) for the player & admin documentation hub.
 
 Licensed **GPL-3.0-only**, matching MCA Reborn.

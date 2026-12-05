@@ -108,6 +108,7 @@ public final class CrimeBlocks {
                     .noOcclusion()
                     .strength(2.0F)
                     .sound(SoundType.METAL)
+                    .requiresCorrectToolForDrops()
                     .pushReaction(PushReaction.BLOCK)));
 
     // --- the reinforced construction set (M5.4) --------------------------------------------------

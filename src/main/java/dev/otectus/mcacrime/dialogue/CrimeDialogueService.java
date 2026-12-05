@@ -115,9 +115,14 @@ public final class CrimeDialogueService {
         // A registered add-on (MCA: Conversations, voicing the guard in its own personality) may speak
         // the line instead; the datapack line stays the fallback and is what ships without one (0.7.5).
         Component text = dev.otectus.mcacrime.api.CrimeDialogueHooks.resolve(speaker, listener, event, context, fallback);
-        McaCrimeConfig.Common c = McaCrimeConfig.COMMON;
-        listener.sendSystemMessage(DialogueLineFormat.render(c.dialogueMessageFormat.get(),
-                DialogueLineFormat.styleName(name, c.dialogueNameColor.get(), c.dialogueNameBold.get()), text));
+        if (speaker == null || name.getString().isBlank()) {
+            listener.sendSystemMessage(text);
+        } else {
+            McaCrimeConfig.Common c = McaCrimeConfig.COMMON;
+            listener.sendSystemMessage(DialogueLineFormat.render(c.dialogueMessageFormat.get(),
+                    DialogueLineFormat.styleName(name, c.dialogueNameColor.get(), c.dialogueNameBold.get()),
+                    DialogueLineFormat.styleLine(text)));
+        }
         return true;
     }
 
@@ -141,10 +146,15 @@ public final class CrimeDialogueService {
             return false;
         }
         Component name = speaker == null ? Component.empty() : McaCompat.getVillagerDisplayName(speaker);
-        McaCrimeConfig.Common c = McaCrimeConfig.COMMON;
-        listener.sendSystemMessage(DialogueLineFormat.render(c.dialogueMessageFormat.get(),
-                DialogueLineFormat.styleName(name, c.dialogueNameColor.get(), c.dialogueNameBold.get()),
-                Component.translatable(decision.reasonKey())));
+        Component reason = Component.translatable(decision.reasonKey());
+        if (speaker == null || name.getString().isBlank()) {
+            listener.sendSystemMessage(reason);
+        } else {
+            McaCrimeConfig.Common c = McaCrimeConfig.COMMON;
+            listener.sendSystemMessage(DialogueLineFormat.render(c.dialogueMessageFormat.get(),
+                    DialogueLineFormat.styleName(name, c.dialogueNameColor.get(), c.dialogueNameBold.get()),
+                    DialogueLineFormat.styleLine(reason)));
+        }
         if (!decision.repairKey().isEmpty()) {
             listener.sendSystemMessage(Component.translatable(decision.repairKey()));
         }

@@ -14,6 +14,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.event.entity.EntityMountEvent;
+import net.neoforged.neoforge.event.entity.EntityTeleportEvent;
 import net.neoforged.neoforge.event.entity.item.ItemTossEvent;
 import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -257,6 +258,25 @@ public final class RestraintHandlers {
                 ? !policy.permits(RestraintAction.STEER_VEHICLE)
                 : !policy.permits(RestraintAction.DISMOUNT);
         if (denied) {
+            event.setCanceled(true);
+            explain(player);
+        }
+    }
+
+    /** Restrained subjects cannot escape confinement via ender pearls, chorus fruit, or mod teleports. */
+    @SubscribeEvent
+    public static void onTeleport(EntityTeleportEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer player) || !restrictionsEnabled()) {
+            return;
+        }
+        if (event instanceof EntityTeleportEvent.TeleportCommand
+                || event instanceof EntityTeleportEvent.SpreadPlayersCommand) {
+            return;
+        }
+        if (dev.otectus.mcacrime.tether.MountTransfer.trustedTransfer(player)) {
+            return;
+        }
+        if (!policy(player).permits(RestraintAction.VOLUNTARY_MOVEMENT)) {
             event.setCanceled(true);
             explain(player);
         }

@@ -43,10 +43,10 @@ bounty     warrant tracking, bounty payouts, claim ledgers, contract board
 ai/thief   autonomous thief controller, target selection, guard evasion
 mug/npc    NPC mugging sessions, theft planning, stolen-goods recovery
 economy/fence  contraband pricing, goods registry, trading UI
-compat integration locksreforged mcaquests numismatic  optional companions; degrade at runtime
-compat/townstead  the reflective Townstead adapter; nothing outside it may name a Townstead type
+compat integration locksreforged mcaquests numismatic mana inventory revive  optional companions; degrade at runtime
+compat/townstead  the reflective Townstead adapter (0.7.6–0.8.1); nothing outside it may name a Townstead type
 compat/capitals  the reflective MCA Capitals adapter (0.7.8); nothing outside it may name a Capitals type
-decree     royal decrees: a capital ruler's local wanted order, read through compat/CapitalsBridge
+decree     royal decrees and external fiscal warrants (`ExternalWarrant*` / `api/FiscalEnforcementApi`)
 activity   enforcement claims over a villager and which operations they yield (work start, navigation)
 facility   civic facilities: building refs, roles, assignments, cell reservations, custody care
 civic      read-only village security projection, plus civic work: tasks, service contracts,
@@ -89,8 +89,8 @@ network item audio command config util  plumbing
 - **Locks Reforged** - optional fence pricing and native cuff lockpicking. The isolated cuff menu compiles against `../Locks_Reforged_1.21.1/build/classes/java/main` (override with `-PlocksClasses=...`); release builds must set `-PrequireLocks=true`. Runtime presence is checked before loading the adapter. `-PlocksRuntimeJar=...` enables real-mod integration runs without bundling it.
 - **Townstead** - optional settlement companion, resolved entirely by reflection through
   `compat/TownsteadBridge`; absent is the silent, normal path. Never on the compile classpath: the
-  mixins name their targets as dotted strings, and `townsteadProbeTest` takes a supplied jar
-  (`-PtownsteadJar`).
+  mixins name their targets as dotted strings, and `townsteadProbeTest` takes supplied jars
+  (`-Ptownstead076Jar`, `-Ptownstead081Jar`, or `-PtownsteadJar` with `-PtownsteadMca`).
 - **Architectury** - MCA's own runtime requirement; deliberately not declared in `neoforge.mods.toml`.
 
 ## Conventions

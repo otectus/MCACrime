@@ -150,10 +150,11 @@ public final class ExecutionAuthorization {
 
     // --- configuration -----------------------------------------------------------------------------
 
-    /** {@code sentencing.capitalPunishment.enabled}, defaulting to the documented true. */
+    /** {@code sentencing.capitalPunishment.enabled} (and {@code requiresExecutionDevice}), defaulting to the documented true. */
     public static boolean featureEnabled() {
         try {
-            return McaCrimeConfig.COMMON.capitalPunishmentEnabled.get();
+            return McaCrimeConfig.COMMON.capitalPunishmentEnabled.get()
+                    && McaCrimeConfig.COMMON.requiresExecutionDevice.get();
         } catch (IllegalStateException | NullPointerException notLoaded) {
             return true;
         }

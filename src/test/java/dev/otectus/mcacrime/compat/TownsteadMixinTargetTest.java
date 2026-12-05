@@ -201,18 +201,25 @@ class TownsteadMixinTargetTest {
                     }
                     ClassNode target = classNode(zip, hook.targetClass());
                     for (Injector injector : hook.injectors()) {
-                        MethodNode found = findAny(target, injector.methods());
+                        String selector = findMatchingSelector(target, injector.methods());
+                        if (selector == null && isOptional(injector)) {
+                            continue;
+                        }
+                        MethodNode found = selector == null ? null : find(target, selector);
                         assertNotNull(found,
-                                injector.method() + " named by " + hook.source() + " is absent from "
+                                injector.methods() + " named by " + hook.source() + " is absent from "
                                         + hook.targetClass() + " in " + jar.getFileName() + ", or has "
                                         + "a different descriptor.");
-                        int expected = switch (found.name) {
-                            case "tick", "restore", "forget", "freeze" -> 1;
-                            case "restoreWalkTarget", "isProtectedStorage" -> 2;
-                            case "<init>" -> 3;
-                            case "lock" -> 4;
-                            default -> 0; // Screen init/removed
-                        };
+                        int paren = selector.indexOf('(');
+                        int expected = paren >= 0
+                                ? org.objectweb.asm.Type.getArgumentTypes(selector.substring(paren)).length
+                                : switch (found.name) {
+                                    case "tick", "restore", "forget", "freeze" -> 1;
+                                    case "restoreWalkTarget", "isProtectedStorage" -> 2;
+                                    case "<init>" -> 3;
+                                    case "lock" -> 4;
+                                    default -> 0; // Screen init/removed
+                                };
                         assertEquals(expected, org.objectweb.asm.Type.getArgumentTypes(found.desc).length,
                                 hook.source() + " captures arguments from " + found.name + " in " + jar.getFileName());
                         System.out.println("[mixin] " + jar.getFileName() + " " + hook.targetClass()
@@ -246,7 +253,10 @@ class TownsteadMixinTargetTest {
                     ClassNode target = classNode(zip, hook.targetClass());
                     for (Injector injector : hook.injectors()) {
                         MethodNode method = findAny(target, injector.methods());
-                        assertNotNull(method, injector.method() + " missing from " + hook.targetClass());
+                        if (method == null && isOptional(injector)) {
+                            continue;
+                        }
+                        assertNotNull(method, injector.methods() + " missing from " + hook.targetClass());
                         for (String invocation : injector.invocations()) {
                             int found = countMatches(method, invocation);
                             assertTrue(found > 0,
@@ -609,13 +619,23 @@ class TownsteadMixinTargetTest {
 
     /** The first of several selectors that resolves, or null when none of them does. */
     private static MethodNode findAny(ClassNode target, List<String> selectors) {
+        String selector = findMatchingSelector(target, selectors);
+        return selector == null ? null : find(target, selector);
+    }
+
+    /** The first selector in {@code selectors} that resolves on {@code target}, or null. */
+    private static String findMatchingSelector(ClassNode target, List<String> selectors) {
         for (String selector : selectors) {
-            MethodNode found = find(target, selector);
-            if (found != null) {
-                return found;
+            if (find(target, selector) != null) {
+                return selector;
             }
         }
         return null;
+    }
+
+    /** Whether an injector explicitly opts into zero matches ({@code expect = 0}). */
+    private static boolean isOptional(Injector injector) {
+        return injector.source().matches("(?s).*\\bexpect\\s*=\\s*0\\b.*");
     }
 
     /**

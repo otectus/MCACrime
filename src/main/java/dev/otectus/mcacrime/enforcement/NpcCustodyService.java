@@ -304,6 +304,9 @@ public final class NpcCustodyService {
         // The cell projects the custody sentence. Its absence never loses the assessed cases.
         UUID sentenceId = record.getSentenceId();
         if (sentenceId == null) return; // reconcile assigns legacy identity before this path
+        CellReservation pendingReservation = data.cellReservationForPrisoner(captiveId, level.getGameTime());
+        FacilityAssignment reservedFacility = pendingReservation == null ? null : data.facility(pendingReservation.facilityId());
+        boolean careRoomArrival = reservedFacility != null && reservedFacility.role() == FacilityRole.CARE_ROOM;
         // Arrival revalidation: the reserved cell is confirmed and spent here, or released because the
         // building went away while the pair were walking to it. Either way the slot is not left held.
         CrimeFacilityService.Arrival arrival = CrimeFacilityService.arrive(level, captiveId);
@@ -311,13 +314,18 @@ public final class NpcCustodyService {
             CrimeDebug.crime("the facility {} was being escorted to no longer validates; "
                     + "the cell is provisioned at the destination instead", captiveId);
         }
+        boolean skipCellProvisioning = arrival == CrimeFacilityService.Arrival.CONSUMED
+                || (careRoomArrival && arrival != CrimeFacilityService.Arrival.INVALID);
         // A free cell in the village's permanent jail first (0.8.0 review E4); a temporary cell only where the
-        // policy still allows one.
-        var permanent = dev.otectus.mcacrime.facility.PermanentJails.reserve(level, captiveId, sentenceId, near);
+        // policy still allows one. Care-room arrivals and consumed facility reservations skip cell provisioning.
+        var permanent = skipCellProvisioning
+                ? java.util.Optional.<dev.otectus.mcacrime.facility.PermanentJails.Reserved>empty()
+                : dev.otectus.mcacrime.facility.PermanentJails.reserve(level, captiveId, sentenceId, near);
         if (permanent.isPresent()) {
             near = permanent.get().slot().stand();
         }
-        dev.otectus.mcacrime.jail.CellBuilder.Outcome provisioning = permanent.isPresent()
+        dev.otectus.mcacrime.jail.CellBuilder.Outcome provisioning = skipCellProvisioning
+                || permanent.isPresent()
                 || !dev.otectus.mcacrime.facility.PermanentJails.temporaryCellsAllowed(server)
                 ? new dev.otectus.mcacrime.jail.CellBuilder.Outcome(null, dev.otectus.mcacrime.jail.CellBuilder.Refusal.NONE)
                 : HoldingCellService.provisionChecked(level, near, captiveId, sentenceId);
@@ -524,7 +532,19 @@ public final class NpcCustodyService {
                 return facilityAnchor(chosen);
             }
         }
-        return nearestAnchor(data, level, from);
+        JailAnchor manual = nearestAnchor(data, level, from);
+        if (manual != null) {
+            return manual;
+        }
+        if (captive != null) {
+            CustodyRecord record = data.getCustody(captive);
+            var permanent = dev.otectus.mcacrime.facility.PermanentJails.reserve(level, captive,
+                    record == null ? null : record.getSentenceId(), from);
+            if (permanent.isPresent()) {
+                return permanent.get().anchor();
+            }
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------ care-room handover
@@ -615,6 +635,8 @@ public final class NpcCustodyService {
 
     @Nullable
     private static JailAnchor nearestAnchor(CrimeWorldData data, ServerLevel level, BlockPos from) {
+        double ceiling = McaCrimeConfig.COMMON.jailAssignedMaxDistance.get();
+        double ceilingSqr = ceiling > 0.0D ? ceiling * ceiling : Double.MAX_VALUE;
         JailAnchor best = null;
         double bestDistance = Double.MAX_VALUE;
         for (JailAnchor anchor : data.jailAnchors()) {
@@ -622,7 +644,7 @@ public final class NpcCustodyService {
                 continue;
             }
             double distance = anchor.pos().distSqr(from);
-            if (distance < bestDistance) {
+            if (distance <= ceilingSqr && distance < bestDistance) {
                 bestDistance = distance;
                 best = anchor;
             }

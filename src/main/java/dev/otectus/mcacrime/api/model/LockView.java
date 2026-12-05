@@ -23,6 +23,11 @@ public record LockView(UUID lockId, boolean locked, boolean reinforced,
 
     public LockView {
         dimension = dimension == null ? Optional.empty() : dimension;
-        pos = pos == null ? Optional.empty() : pos;
+        pos = pos == null ? Optional.empty() : pos.map(long[]::clone);
+    }
+
+    @Override
+    public Optional<long[]> pos() {
+        return pos.map(long[]::clone);
     }
 }

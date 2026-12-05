@@ -51,9 +51,18 @@ public final class PlayerReportsScreen extends Screen {
         for (int i = 0; i < 8 && start + i < packet.reports().size(); i++) {
             var row = packet.reports().get(start + i);
             int y = top + 30 + i * 16;
-            graphics.drawString(font, font.plainSubstrByWidth(row.suspectName().getString(), 132), left + 12, y, PanelColours.TEXT, false);
+            if ((i & 1) == 0) {
+                graphics.fill(left + 10, y - 2, left + PANEL_W - 10, y + 12, 0x14000000);
+            }
+            graphics.drawString(font, font.plainSubstrByWidth(row.suspectName().getString(), 132), left + 12, y,
+                    PanelColours.TEXT, false);
             graphics.drawString(font, font.plainSubstrByWidth(status(row).getString(), 132), left + 155, y,
-                    PanelColours.TEXT_MUTED, false);
+                    PanelColours.TEXT, false);
+        }
+        if (packet.reports().size() > 8) {
+            int totalPages = (packet.reports().size() + 7) / 8;
+            String pageText = (page + 1) + " / " + totalPages;
+            graphics.drawString(font, pageText, left + 40, top + PANEL_H - 21, PanelColours.TEXT_MUTED, false);
         }
     }
 
