@@ -156,6 +156,43 @@ public final class LocksReforgedCompat implements IllicitGoodsProvider {
     }
 
     /**
+     * Registers {@code mcacrime:lockpick} stats (strength 0.35, enchantability 10, durability 48) into
+     * Locks Reforged's {@code LockTypeRegistry} reflectively so our pick opens tiered locks without
+     * fallback-stat log spam and survives datapack/config reloads.
+     */
+    @SuppressWarnings("unchecked")
+    public static boolean registerLockpickStats() {
+        try {
+            Class<?> registryClass = Class.forName("melonslise.locks.common.init.LockTypeRegistry");
+            Class<?> statsClass = Class.forName("melonslise.locks.common.init.LockTypeRegistry$LockPickStats");
+            Object stats = statsClass.getConstructor(float.class, boolean.class, int.class, int.class)
+                    .newInstance(0.35F, false, 10, 48);
+            ResourceLocation id = dev.otectus.mcacrime.McaCrime.id("lockpick");
+
+            var defaultsField = registryClass.getDeclaredField("LOCKPICK_DEFAULTS");
+            defaultsField.setAccessible(true);
+            Object defaultsObj = defaultsField.get(null);
+            if (defaultsObj instanceof Map<?, ?> defaults) {
+                ((Map<ResourceLocation, Object>) defaults).putIfAbsent(id, stats);
+            }
+
+            var statsField = registryClass.getDeclaredField("LOCKPICK_STATS");
+            statsField.setAccessible(true);
+            Object activeObj = statsField.get(null);
+            if (activeObj instanceof Map<?, ?> active) {
+                ((Map<ResourceLocation, Object>) active).putIfAbsent(id, stats);
+            }
+            CrimeDebug.compat("Registered mcacrime:lockpick stats with Locks Reforged LockTypeRegistry");
+            return true;
+        } catch (Throwable t) {
+            dev.otectus.mcacrime.McaCrime.LOGGER.debug(
+                    "MCA: Crime - could not register mcacrime:lockpick stats in Locks Reforged LockTypeRegistry ({})",
+                    t.toString());
+            return false;
+        }
+    }
+
+    /**
      * Every Locks Reforged good a fence deals in, priced. Pure: no registry, no mod, no game.
      *
      * <p>Locks by ascending tier, then picks by ascending tier, then keys -- the order a fence's book
@@ -182,6 +219,13 @@ public final class LocksReforgedCompat implements IllicitGoodsProvider {
      */
     @Override
     public void contribute(FenceGoodsRegistry registry) {
+        try {
+            if (!dev.otectus.mcacrime.McaCrimeConfig.COMMON.locksReforgedFenceTrades.get()) {
+                return;
+            }
+        } catch (IllegalStateException ignored) {
+            // Tests or pre-config reloads still evaluate defaults.
+        }
         int added = 0;
         for (LocksGood good : tierTable()) {
             ResourceLocation id = new ResourceLocation(MOD_ID, good.id());

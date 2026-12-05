@@ -40,7 +40,7 @@ bounty     warrant tracking, bounty payouts, claim ledgers, contract board
 ai/thief   autonomous thief controller, target selection, guard evasion
 mug/npc    NPC mugging sessions, theft planning, stolen-goods recovery
 economy/fence  contraband pricing, goods registry, trading UI
-compat integration locksreforged mcaquests numismatic  optional companions; degrade at runtime
+compat integration locksreforged mcaquests numismatic mana inventory revive  optional companions; degrade at runtime
 compat/townstead  the reflective Townstead adapter; nothing outside it may name a Townstead type
 compat/capitals  the reflective MCA Capitals adapter (0.7.8); nothing outside it may name a Capitals type
 decree     royal decrees: a capital ruler's local wanted order, read through compat/CapitalsBridge
@@ -161,7 +161,8 @@ the verified companion tuple per release is kept once, in `MCAReputation/docs/FA
   clean clone builds the integrations a release ships. Each sibling has one adapter package, loaded by
   name after `ModList.isLoaded`, and a static-link test keeps its types out of everything else.
 - **One MCA probe fleet** in every `gradle.properties`: `7.6.20`, `7.6.26`, `7.7.0-beta.2`,
-  `7.7.1-alpha.2`, `7.7.1-beta.1`, `7.7.1-beta.2` (all `+1.20.1`), replayed by the binding probe test.
+  `7.7.1-alpha.2`, `7.7.1-beta.1`, `7.7.1-beta.2`, `7.7.1-beta.6`, `7.7.2` (all `+1.20.1`), replayed
+  by `McaBindingProbeTest`. Real Townstead jars (`0.7.6`, `0.8.0`, `0.8.1`) are probed with `townsteadProbeTest`.
 - **Load order runs from provider to consumer**: MCA, then MCA: Reputation, then MCA: Quests, MCA:
   Conversations, MCA: Crime and MCA: Mob Compatibility, then MCA: Kingdoms. Declare a companion you
   read at setup `AFTER` and one that consumes you `BEFORE`; two mods that each declare the other `AFTER`

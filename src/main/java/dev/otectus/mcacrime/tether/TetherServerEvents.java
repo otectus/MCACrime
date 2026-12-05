@@ -2,6 +2,7 @@ package dev.otectus.mcacrime.tether;
 
 import dev.otectus.mcacrime.McaCrime;
 import dev.otectus.mcacrime.block.BunkBlock;
+import dev.otectus.mcacrime.block.GallowsBlock;
 import dev.otectus.mcacrime.block.GuillotineBlock;
 import dev.otectus.mcacrime.block.PilloryBlock;
 import dev.otectus.mcacrime.detention.BunkRespawnPolicy;
@@ -81,8 +82,15 @@ public final class TetherServerEvents {
      */
     private static boolean deviceStands(Level level, BlockPos pos, DetentionKind kind) {
         BlockState state = level.getBlockState(pos);
+        if (kind == DetentionKind.GALLOWS) {
+            return state.getBlock() instanceof GallowsBlock
+                    && state.getValue(GallowsBlock.PART) == GallowsBlock.Part.LOWER;
+        }
+        if (kind == DetentionKind.BUNK) {
+            return BunkBlock.isBunkHead(state);
+        }
         if (!(state.getBlock() instanceof PilloryBlock)) {
-            return kind == DetentionKind.BUNK && BunkBlock.isBunkHead(state);
+            return false;
         }
         if (state.getValue(PilloryBlock.HALF) != DoubleBlockHalf.LOWER) {
             return false; // the canonical position is the lower half; anything else is stale

@@ -54,7 +54,7 @@ public record WeaponPolicySnapshot(boolean allowOffHand, List<String> whitelist,
                 strings(c.weaponGunKeywords),
                 strings(c.weaponMods),
                 safeBoolean(c.requireWeaponForCrimeMenu, true),
-                safeBoolean(c.weaponTriggerEnabled, true),
+                safeBoolean(c.weaponTriggerEnabled, false),
                 safeBoolean(c.weaponTriggerRequireSneak, false));
     }
 
@@ -97,7 +97,10 @@ public record WeaponPolicySnapshot(boolean allowOffHand, List<String> whitelist,
     }
 
     private static List<String> readStrings(FriendlyByteBuf buf) {
-        int size = Math.min(buf.readVarInt(), MAX_ENTRIES);
+        int size = buf.readVarInt();
+        if (size < 0 || size > MAX_ENTRIES) {
+            throw new io.netty.handler.codec.DecoderException("Invalid weapon policy string list size: " + size);
+        }
         List<String> values = new ArrayList<>(size);
         for (int i = 0; i < size; i++) {
             values.add(buf.readUtf(MAX_ENTRY_LENGTH));

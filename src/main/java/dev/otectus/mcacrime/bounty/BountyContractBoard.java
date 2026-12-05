@@ -224,7 +224,8 @@ public final class BountyContractBoard {
             Warrant warrant = CrimeWorldData.get(server).warrant(contract.targetUuid());
             if (warrant != null && warrant.topOffense() != null) {
                 text.append("\n").append(Component.translatable("quest.mcacrime.bounty.wanted_for",
-                        Component.translatable("crime.mcacrime." + warrant.topOffense().getPath())));
+                        Component.translatable("crime." + warrant.topOffense().getNamespace() + "."
+                                + warrant.topOffense().getPath())));
                 int more = CrimeWorldData.get(server).actionableFor(contract.targetUuid()).size() - 1;
                 if (more > 0) {
                     text.append("\n").append(Component.translatable("quest.mcacrime.bounty.more", more));

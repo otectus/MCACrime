@@ -46,8 +46,12 @@ public record FriskSnapshotS2CPacket(long sessionId, SeizureKind kind, List<Inte
     }
 
     public static void handle(FriskSnapshotS2CPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        ctx.get().enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+        NetworkEvent.Context context = ctx.get();
+        context.setPacketHandled(true);
+        if (!context.getDirection().getReceptionSide().isClient()) {
+            return;
+        }
+        context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                 () -> () -> ClientFriskData.accept(msg)));
-        ctx.get().setPacketHandled(true);
     }
 }

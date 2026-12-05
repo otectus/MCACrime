@@ -89,6 +89,9 @@ public final class WarrantService {
         if (current == null || !current.open() || heatApplied <= 0L) {
             return Optional.empty();
         }
+        if (recordId != null && current.recordIds().contains(recordId)) {
+            return Optional.empty();
+        }
         return Optional.of(current.revised(recordId, offense, now));
     }
 
@@ -96,20 +99,29 @@ public final class WarrantService {
      * The offence a warrant should be named after: the heaviest thing the offender still has open.
      *
      * <p>Heat generated rather than Karma cost, because a warrant is the law's document and Heat is
-     * what the law reacted to. Ties keep the first record seen, which is the newest — {@code
-     * recordsForOffender} is newest-first — so a fresh murder outranks last week's identical one.
+     * what the law reacted to. Ties keep the newer record (or lexicographically first type if tied on tick).
      */
     @Nullable
     public static ResourceLocation topOffense(List<CrimeRecord> unresolved, @Nullable ResourceLocation fallback) {
-        ResourceLocation best = fallback;
-        long bestHeat = Long.MIN_VALUE;
+        ResourceLocation best = null;
+        long bestHeat = -1L;
+        long bestTime = Long.MIN_VALUE;
         for (CrimeRecord record : unresolved) {
-            if (record.heatGenerated() > bestHeat) {
-                bestHeat = record.heatGenerated();
+            if (record == null) {
+                continue;
+            }
+            long heat = record.heatGenerated();
+            long time = record.timeCommitted();
+            boolean better = heat > bestHeat
+                    || (heat == bestHeat && (time > bestTime
+                    || (time == bestTime && (best == null || record.type().toString().compareTo(best.toString()) < 0))));
+            if (better) {
+                bestHeat = heat;
+                bestTime = time;
                 best = record.type();
             }
         }
-        return best;
+        return best != null ? best : fallback;
     }
 
     // ------------------------------------------------------------------ queries
@@ -136,8 +148,10 @@ public final class WarrantService {
         UUID id = offender.getUUID();
         Warrant current = data.warrant(id);
         long now = server.overworld().getGameTime();
+        List<CrimeRecord> actionable = data.actionableFor(id);
+        UUID openingRecord = event.isWanted() && !actionable.isEmpty() ? actionable.get(0).id() : null;
         Optional<Warrant> next = applyWanted(current, id, event.isWanted(), UUID.randomUUID(),
-                topOffense(data.actionableFor(id), current == null ? null : current.topOffense()), null, now);
+                topOffense(actionable, current == null ? null : current.topOffense()), openingRecord, now);
         if (next.isEmpty()) {
             return;
         }

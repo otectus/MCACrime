@@ -60,7 +60,7 @@ public final class ThiefWorkGate {
     /** True when a crime controller currently owns this villager's movement. */
     public static boolean crimeActive(ThiefState state) {
         return state != null && state != ThiefState.IDLE && state != ThiefState.COOLDOWN
-                && state != ThiefState.DEAD;
+                && state != ThiefState.DEAD && state != ThiefState.SCOUTING;
     }
 
     /** The same question about a live entity. Never throws; an unanswerable condition yields. */

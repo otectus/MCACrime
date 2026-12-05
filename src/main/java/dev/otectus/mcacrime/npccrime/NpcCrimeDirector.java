@@ -252,10 +252,14 @@ public final class NpcCrimeDirector {
                 actor.getUUID(), victim.getUUID());
     }
 
-    /** At most one violent offender and one kidnapper per village, chosen among eligible adults, and kept. */
+    /** At most one opportunist thief, one violent offender, and one kidnapper per village, chosen among eligible adults, and kept. */
     static void assignProfiles(NpcCrimeStore store, List<LivingEntity> residents, long now, RandomSource random) {
-        for (NpcCrimeStore.Archetype archetype : List.of(NpcCrimeStore.Archetype.VIOLENT, NpcCrimeStore.Archetype.KIDNAPPER)) {
-            if (archetype == NpcCrimeStore.Archetype.VIOLENT && !violenceOn()
+        for (NpcCrimeStore.Archetype archetype : List.of(
+                NpcCrimeStore.Archetype.OPPORTUNIST,
+                NpcCrimeStore.Archetype.VIOLENT,
+                NpcCrimeStore.Archetype.KIDNAPPER)) {
+            if (archetype == NpcCrimeStore.Archetype.OPPORTUNIST && !theftOn()
+                    || archetype == NpcCrimeStore.Archetype.VIOLENT && !violenceOn()
                     || archetype == NpcCrimeStore.Archetype.KIDNAPPER && !kidnappingOn()) {
                 continue;
             }
@@ -682,13 +686,76 @@ public final class NpcCrimeDirector {
     static void flee(NpcCrimeStore store, NpcCrimeEpisode episode, Mob actor, LivingEntity victim, long now,
                      String reason) {
         Vec3 away = actor.position().subtract(victim.position());
+        away = new Vec3(away.x, 0.0D, away.z);
         if (away.lengthSqr() < 1.0E-4D) {
             away = new Vec3(1.0D, 0.0D, 0.0D);
         }
-        Vec3 target = actor.position().add(away.normalize().scale(16.0D));
-        walk(actor, BlockPos.containing(target));
+        BlockPos rawTarget = BlockPos.containing(actor.position().add(away.normalize().scale(16.0D)));
+        BlockPos target = actor.level() instanceof ServerLevel sl
+                ? SafeCustodyDestination.validate(sl, rawTarget, 4).orElse(rawTarget)
+                : rawTarget;
+        walk(actor, target);
         NpcCrimeEpisode next = reason.isEmpty() ? episode : episode.withOutcome(reason);
         store.put(next.to(NpcCrimeEpisode.Stage.FLEEING, now));
+    }
+
+    /**
+     * Guard intervention against an in-progress {@link NpcCrimeEpisode.Stage#THREAT} episode.
+     * Records a caught-in-act case and interrupts the episode so guards stop serious NPC crimes before they land.
+     */
+    public static Optional<ActiveIncidentRegistry.ActiveIncident> observeIntervention(
+            ServerLevel level, LivingEntity guard, ActiveIncidentRegistry.ActiveIncident incident) {
+        if (level == null || guard == null || incident == null || !ServerMutationGate.allows(level.getServer())) {
+            return Optional.empty();
+        }
+        ActiveIncidentRegistry.ActiveIncident current = ActiveIncidentRegistry.get(incident.offenderId()).orElse(null);
+        if (current == null || current.phase() != ActiveIncidentRegistry.Phase.THREAT
+                || !current.incidentId().equals(incident.incidentId())) {
+            return Optional.empty();
+        }
+        MinecraftServer server = level.getServer();
+        NpcCrimeStore store = store(server);
+        NpcCrimeEpisode episode = store.involving(incident.offenderId());
+        if (episode == null || episode.stage() != NpcCrimeEpisode.Stage.THREAT) {
+            return Optional.empty();
+        }
+        String act = switch (episode.kind()) {
+            case THEFT -> "theft";
+            case ASSAULT -> "assault";
+            case KIDNAP -> "kidnap";
+        };
+        if (!episode.incident(act).equals(incident.incidentId())) {
+            return Optional.empty();
+        }
+        if (!(level.getEntity(episode.actor()) instanceof Mob actor) || !actor.isAlive() || actor.isInvisible()
+                || !(level.getEntity(episode.victim()) instanceof LivingEntity victim) || !victim.isAlive()) {
+            return Optional.empty();
+        }
+        double radius = McaCrimeConfig.COMMON.guardThiefResponseRadius.get();
+        if (actor.level() != level || !guard.hasLineOfSight(actor)
+                || guard.distanceToSqr(actor) > radius * radius) {
+            return Optional.empty();
+        }
+        ResourceLocation crimeId = switch (episode.kind()) {
+            case THEFT -> CrimeIds.ATTEMPTED_MUGGING;
+            case ASSAULT -> victim instanceof ServerPlayer ? CrimeIds.ASSAULT_PLAYER : CrimeIds.HARM_VILLAGER;
+            case KIDNAP -> CrimeIds.KIDNAP;
+        };
+        long now = level.getGameTime();
+        CrimeWorldData data = CrimeWorldData.get(server);
+        if (data.recordById(incident.incidentId()).isEmpty()) {
+            IncidentService.commitNpcSnapshot(level, incident.incidentId(), actor.getUUID(), victim.getUUID(),
+                    crimeId, level.dimension().location(), actor.blockPosition(), now,
+                    dev.otectus.mcacrime.memory.ReportService.jurisdictionOf(level, guard),
+                    Set.of(guard.getUUID()), "npc_guard_intervention",
+                    java.util.EnumSet.of(CrimeFlag.NPC_OFFENDER, CrimeFlag.CAUGHT_IN_ACT));
+        }
+        end(server, store, episode, NpcCrimeEpisode.Stage.INTERRUPTED, now, "guard_intervention");
+        return data.recordById(incident.incidentId())
+                .map(record -> new ActiveIncidentRegistry.ActiveIncident(record.id(), record.offender(),
+                        record.victim(), level.dimension(), record.timeCommitted(),
+                        CrimeFlag.decode(record.context().get(CrimeFlag.CONTEXT_KEY)),
+                        ActiveIncidentRegistry.Phase.COMMITTED));
     }
 
     /** Ends an episode once: threats closed, a held victim released, the offender's claim given back. */

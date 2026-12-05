@@ -111,6 +111,11 @@ public final class CivicWorkHandlers {
         CivicWorkService.sweep(server);
     }
 
+    @SubscribeEvent
+    public static void onServerStopping(net.minecraftforge.event.server.ServerStoppingEvent event) {
+        clearAll();
+    }
+
     /** Resets the sweep clock. Server stop, and tests. */
     public static void clearAll() {
         nextSweep = 0L;

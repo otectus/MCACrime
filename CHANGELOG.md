@@ -14,6 +14,74 @@ Townstead, reached only by reflection and a plugin-gated mixin config, and silen
 install that does not have it. MCA Capitals is optional the same way: bound by name, verified against
 1.3.5, 1.3.6 and 1.3.7, and silently absent without it.
 
+## [0.9.0]
+
+**World schema 19** (unchanged) · **Network protocol 24** (`CaseLedgerS2CPacket`, `BailQuoteS2CPacket`, `RequestSelfMenuC2SPacket`) · **Minecraft 1.20.1 / Forge**.
+
+### Added
+- **Runecraft RPG & companion mod compatibility bridges.**
+  - **Iron's Spells 'n Spellbooks** (`irons_spellbooks`): optional reflective mana drain (`ManaDrainAdapters` / `ManaCompat`) for silenced casters without static linkage.
+  - **Curios**, **Cosmetic Armor Reworked** & **Sophisticated Storage** (`ExternalInventoryAdapters` / `InventoryCompat`): inspected safely via optional adapters alongside vanilla inventories during frisking and property protection.
+  - **PlayerRevive** (`PlayerReviveAdapter` / `ReviveCompat`): recognizes downed/incapacitated states cleanly without false premature kill credits.
+  - **Locks Reforged `1.8.3`** & **Townstead `0.8.1`**: pinned probe parity (`townstead081Jar` paired against MCA `7.7.1-beta.6+1.20.1`), live config gating for `locksReforgedFenceTrades`, storage-sourcing mixin hardening (`StoragePolicyMixin`), non-lockable block tags, and Townstead diagnostic/capability reporting.
+  - **Numismatic Overhaul `2.0.2+`:** exact gold/silver/bronze `Component` currency formatting and `CurrencyConverter.getAsValidStacks(long)` stack breakdown via `MethodHandle`, plus singular `mcacrime.currency.emerald.one` formatting.
+- **Nether, End & underground village support.** Improved surface/interior settlement awareness across `CellBuilder`, `JailCommissioning`, `PatrolPointFinder`, `CrimeReactionService`, `GuardService`, and `RansomService` so extra-dimensional and roofed villages locate safe cells, jails, and patrol waypoints cleanly.
+- **HUD & Guide improvements.** Added `CrimeHudLayout.placeStacked` (clean vertical stacking at `BOTTOM_LEFT` and `TOP_RIGHT`), keyless peel-off hint on `RestraintHudSection` (`mcacrime.hud.restraint.keyless`), scrollable chapter sidebar & dynamically fitted footer buttons in `FieldGuideScreen`, and scrollable categories + 7 additional client toggles (`hudRestraintPanel`, `renderRestraintPose`, `renderWornRestraints`, `renderTether`, `showNpcMuggingHud`, `maskHidesNameTag`, `sandParticles`) in `CrimeConfigScreen`.
+- **Full 3-locale translation parity (`2,036` keys).** Synchronized `en_us.json`, `es_es.json`, and `zh_cn.json` with `0` missing keys, `0` orphans, and `0` format specifier mismatches, guarded by `LangParityTest`.
+
+### Fixed
+- **Networking & API security.** Bumped `PROTOCOL_VERSION` to `"24"`, added server-formatted currency `Component`s to `CaseLedgerS2CPacket` and `BailQuoteS2CPacket`, restricted `RequestSelfMenuC2SPacket` to `SELF`/`CAPTIVE` menus, enforced client reception direction on `FriskSnapshotS2CPacket`, bounded `GuardStatusS2CPacket` `ResourceLocation` reads and `WeaponPolicySnapshot` list lengths, and defensively cloned `long[]` coordinates inside `TransportView`, `CapitalSentenceView`, and `LockView`.
+- **Economy, fences, decrees & property.** Added single-trader concurrency locking and result-slot out-of-stock sync on Fence trading, preserved per-reward currency IDs on `GuardReward`, refused payment on external debtor decrees (`DecreeRefusal.NOT_PAYABLE`) and quarantined corrupt external decree NBT on load, guarded `ExternalWarrantLedger` / `CrimeWorldData` writes on frozen/server-thread checks, checked double-chest partners under Property Law, and enforced `hostileTargetPermitted`, vision-obscured / voice-gagged witness rules, read-only `MugActionHandler.evaluate`, offhand lock keys, and `hideGui` checks in `GuardPatrolWaypointRenderer` / `DeviceSpotRenderer`.
+- **Client shims, screens & commands.** Forwarded keys, lockpicks, cutting tools, chains, and operator tools through `EpicFightInteractShim`, detached hidden buttons and synced button height in `McaInteractionScreenBridge`, fixed `RoyalDecreeScreen` / `CaptiveActionScreen` / `PlayerReportScreen` / `PlayerReportsScreen` contrast and layout, moved `LockpickScreen` drain smoothing to per-frame rendering with `removed()` cancel cleanup, fixed `/crime job assign fence` transition from Thief, filtered `/crime property inspect` receipts by dimension, fixed `/crime service offer` `Component` concatenation, raised `/crime evidence status` to permission `2`, and disambiguated prefix matches in `/crime facility retire`.
+
+## [0.8.2]
+
+**World schema 19** (unchanged: new data is stored under new keys an older build ignores) · **Minecraft 1.20.1 / Forge**.
+
+### Added
+- **Fiscal-enforcement contract** (`api/FiscalEnforcementApi`, contract version 1) for a civil authority such as
+  MCA: Kingdoms 0.4.0. The authority registers its namespace and answers whether a warrant is lawful in a village; a
+  warrant is enforced there only while it does. `request` creates one external decree per named village (at most 16),
+  `lookup` lists them, and `cancel` and `release` end them. Every mutation is keyed by the authority's operation id,
+  and a repeat returns `DUPLICATE` with the same decrees.
+- External decrees go through the royal-decree machinery (guard challenge, arrest, sentence binding), but never offer
+  a guard fine, carry the authority's custody term, and stand on their authority instead of MCA Capitals. A ruler's
+  decree menu, withdrawal and payment never see them, and a Crown void never ends them.
+- Ordered **receipts** per authority (`ISSUED`, `CUSTODY_STARTED` with the sentence and seizure permission,
+  `CUSTODY_INTERRUPTED`, `SERVED`, `RELEASED`, `WITHDRAWN`, `EXPIRED`, `VOIDED`, `SETTLED`), read with `receipts` and
+  acknowledged with `acknowledge`. `receiptGap` reports any loss to the 4096-receipt bound. Crime never takes money for
+  the authority.
+- A release of someone held only for an external warrant ends their sentence now, or at their next login if offline.
+  Someone also held on their own charges stays held for those, and the receipt says `held_for_own_charges`.
+- Config `capitals.decrees.externalWarrants` (default `true`), independent of the Capitals switch and of royal decrees.
+- Lang keys for the external challenge line and notices, in English, Spanish and Chinese.
+
+### Compatibility
+- `McaBindingProbeTest` and `McaPrisonDefinitionProbeTest` also replay MCA 7.7.1-beta.6 and 7.7.2 (latest,
+  2026-12-01); the manifest binds unchanged. A packaged Forge server with MCA 7.7.2, MCA: Kingdoms 0.4.0 and
+  Numismatic Overhaul Reforged Again 2.0.1 binds 39 members at `forge.net.conczin.mca.` and registers the
+  `mcacrime:numismatic` purse.
+
+## [0.8.1]
+
+**World schema 19** (unchanged) · **Network protocol 23** (`GuardStatusS2CPacket`) · **Minecraft 1.20.1 / Forge**.
+
+### Fixed
+- **First guard patrol and prisoner handover paying 0 emeralds.** Eliminated the `Long.MIN_VALUE` signed 64-bit overflow in `GuardService.tick()` and `GuardService.handover()`, and gated `notePatrol()` so cooled-down checks are recorded accurately.
+- **Unreachable / roof-level / invisible patrol waypoints.** Added `PatrolPointFinder` walkable exterior surface validation with small-village perimeter fallbacks, unloaded-chunk resnapping, Y-axis tolerance (`4.0D`), private officer check-in feedback, and fixed the off-by-one progress display on `/crime guard` & actionbars.
+- **Cross-loader parity & C2S/persistence hardening.** Routed `GuardChallengeDisplayedC2SPacket` through `ServerPacketGuard` (`RequestBudget.Category.CHALLENGE`), added `CivicWorkHandlers.onServerStopping` and `DecreeActionC2SPacket` null-guard, deferred login escrow delivery until after jail/custody/arrest reconciliation (and skipped while jailed/captive), decoupled `SeizureLedger` persisted record UUIDs from session transfer IDs, enforced `CapacityResult` in `CustodyService.captureLawful`, entity-spawn checks in `PadlockItem`, key re-checks in `RescueActionHandler`, actor/LOS checks across C2S handlers, non-death-only `maskedPursuitUntilTick` clone, logout/shutdown cleanup (`DecreeMenuService`, `CrimeMaintenanceSweep`), missing `%s` format args in `mcacrime.command.restraint.refused`, and Field Guide text fixes.
+
+### Added
+- **Guard patrol discovery UX & progression.** Client-synced `GuardStatusS2CPacket`, top-right patrol HUD tracker (progress, relative bearing arrow, cardinal direction, block distance), world-space beacon rings + particles (`patrolWaypointStyle`: `FULL`, `MINIMAL`, `HUD_ONLY`, `OFF`), Guard Badge right-click ping & board shortcut, `GuardRank` progression (`RECRUIT` to `CAPTAIN`), `/crime status` active duty integration, and `/crime guard ping|reroll|reinstate`.
+- **MCA screen `"Crime"` button lifecycle & layout.** Replaced right-click weapon interception with a native `"Crime"` button on MCA's `InteractScreen` (`ScreenAccessor` widget re-insertion after `setLayout`, collision-free column/left-column placement, clean `InteractScreen.onClose()` release before opening the Crime menu, and refusal-fallback menu opening).
+
+### Changed
+- **Weapon trigger retired (`weaponTrigger.enabled` defaults to `false`).** Right-clicking an MCA villager while holding a weapon opens MCA's native interaction screen instead of hijacking the click into the Crime menu; restraints and Sand Bottle claims keep their existing behavior.
+- **Lockpick durability (`3 -> 48`) & enchantability (`10`).** Matches Locks Reforged's pick-wear scale.
+
+### Compatibility
+- **Locks Reforged.** Tagged `mcacrime:lockpick` into `locks:lock_picks`, added optional `#locks:lock_picks` to `mcacrime:lockpicks`, and reflectively registered `LockPickStats` into `LockTypeRegistry`.
+
 ## [Unreleased] — 0.8.0 comprehensive review
 
 Implements `docs/0.8.0/MCA_Crime_0.8.0_Comprehensive_Review_and_Implementation.md`: the thirteen findings R01–R13, a

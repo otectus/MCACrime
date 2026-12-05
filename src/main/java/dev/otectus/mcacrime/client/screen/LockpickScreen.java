@@ -43,6 +43,7 @@ public final class LockpickScreen extends Screen {
     private float meter;
     private float aimDegrees;
     private long lastDrainNanos = System.nanoTime();
+    private boolean ended;
     private Component message = Component.translatable("mcacrime.lockpick.hint");
 
     public LockpickScreen(LockpickBeginS2CPacket begin) {
@@ -66,6 +67,7 @@ public final class LockpickScreen extends Screen {
         this.phase = msg.phase();
         this.targetMilliDegrees = msg.targetMilliDegrees();
         this.meter = msg.meter();
+        this.lastDrainNanos = System.nanoTime();
     }
 
     /** The session ended. */
@@ -73,6 +75,7 @@ public final class LockpickScreen extends Screen {
         if (msg.sessionId() != sessionId) {
             return;
         }
+        ended = true;
         if (msg.outcome() == LockpickOutcome.SUCCESS && minecraft != null && minecraft.player != null) {
             minecraft.player.displayClientMessage(
                     Component.translatable("mcacrime.lockpick.opened"), true);
@@ -85,11 +88,9 @@ public final class LockpickScreen extends Screen {
         return false;
     }
 
-    @Override
-    public void tick() {
-        super.tick();
+    private void advanceDrain() {
         long now = System.nanoTime();
-        float seconds = Math.min(0.25F, (now - lastDrainNanos) / 1_000_000_000F);
+        float seconds = Math.min(0.25F, Math.max(0F, (now - lastDrainNanos) / 1_000_000_000F));
         lastDrainNanos = now;
         // The same expression the server runs, at twenty ticks a second, purely so the bar is not a
         // staircase between packets. The server's number wins on every phase message.
@@ -133,6 +134,7 @@ public final class LockpickScreen extends Screen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partial) {
+        advanceDrain();
         renderBackground(graphics);
         aimDegrees = angleTo(mouseX, mouseY);
         int cx = width / 2;
@@ -168,12 +170,26 @@ public final class LockpickScreen extends Screen {
 
     @Override
     public void onClose() {
-        CrimeNetwork.sendLockpickCancel(new LockpickCancelC2SPacket(sessionId));
+        sendCancelOnce();
         onCloseWithoutCancel();
+    }
+
+    @Override
+    public void removed() {
+        sendCancelOnce();
+        super.removed();
+    }
+
+    private void sendCancelOnce() {
+        if (!ended) {
+            ended = true;
+            CrimeNetwork.sendLockpickCancel(new LockpickCancelC2SPacket(sessionId));
+        }
     }
 
     /** Closes without telling the server, for the case where the server is what closed it. */
     private void onCloseWithoutCancel() {
+        ended = true;
         if (minecraft != null) {
             minecraft.setScreen(null);
         }

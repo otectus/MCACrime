@@ -33,6 +33,18 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  */
 class ProfessionRestorationRevisionTest {
 
+    @org.junit.jupiter.api.BeforeAll
+    static void bootstrapGame() {
+        try {
+            net.minecraft.SharedConstants.tryDetectVersion();
+            try {
+                net.minecraft.server.Bootstrap.bootStrap();
+            } catch (Throwable ignored) {
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private static final ResourceLocation FENCE = new ResourceLocation("mcacrime", "fence");
     private static final ResourceLocation THIEF = new ResourceLocation("mcacrime", "thief");
     private static final ResourceLocation LIBRARIAN = new ResourceLocation("minecraft", "librarian");

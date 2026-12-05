@@ -5,6 +5,9 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+
+import javax.annotation.Nullable;
 
 /**
  * The three tags the lock system reads (M3.8).
@@ -23,6 +26,9 @@ public final class LockTags {
     public static final TagKey<Block> LOCKABLE_BLOCKS =
             TagKey.create(Registries.BLOCK, McaCrime.id("lockable_blocks"));
 
+    public static final TagKey<Block> NON_LOCKABLE_BLOCKS =
+            TagKey.create(Registries.BLOCK, McaCrime.id("non_lockable_blocks"));
+
     public static final TagKey<Item> CAN_REINFORCE_PADLOCK =
             TagKey.create(Registries.ITEM, McaCrime.id("can_reinforce_padlock"));
 
@@ -30,5 +36,10 @@ public final class LockTags {
             TagKey.create(Registries.ITEM, McaCrime.id("lockpicks"));
 
     private LockTags() {
+    }
+
+    /** True when the block is in {@code #mcacrime:lockable_blocks} and not excluded by {@code #mcacrime:non_lockable_blocks}. */
+    public static boolean isLockable(@Nullable BlockState state) {
+        return state != null && state.is(LOCKABLE_BLOCKS) && !state.is(NON_LOCKABLE_BLOCKS);
     }
 }

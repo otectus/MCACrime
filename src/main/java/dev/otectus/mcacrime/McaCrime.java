@@ -20,6 +20,7 @@ import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.minecraftforge.fml.event.lifecycle.FMLLoadCompleteEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.slf4j.Logger;
 
@@ -49,6 +50,7 @@ public final class McaCrime {
 
         final IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         modBus.addListener(this::onCommonSetup);
+        modBus.addListener(this::onLoadComplete);
         // Entity selectors cache the compiled protected/responder lists. The cache notices a new list
         // instance on its own, but a reload that mutates the list in place would not change identity,
         // so the reload event drops it explicitly rather than relying on that.
@@ -241,10 +243,6 @@ public final class McaCrime {
             McaQuestsBridge.init();
             // 0.8.0 review I3: a verified Exposure capture can support a case. Reached by name, after ModList.
             dev.otectus.mcacrime.compat.ExposureBridge.init();
-            // The third-party registration window closes here, after every other mod's own setup has
-            // run (M6.4): a definition that arrived later would be absent from every row already
-            // written and present in every row written next.
-            dev.otectus.mcacrime.restraint.RestraintDefinitions.closeRegistration();
             // And the optional adapters M6.2 owns, each of which reports what it found rather than
             // claiming support it cannot prove.
             if (McaCrimeConfig.COMMON.optionalAdaptersEnabled.get()) {
@@ -265,6 +263,15 @@ public final class McaCrime {
             // runs, ExecutionAuthorization's default source says nobody is, and a guillotine can
             // detain and release and nothing else.
             dev.otectus.mcacrime.ledger.CapitalSentenceService.install();
+        });
+    }
+
+    private void onLoadComplete(FMLLoadCompleteEvent event) {
+        event.enqueueWork(() -> {
+            // The third-party registration window closes only after every mod's FMLCommonSetupEvent
+            // tasks have finished, preventing load-order races with addon registration (BUG-013).
+            dev.otectus.mcacrime.restraint.RestraintDefinitions.closeRegistration();
+            dev.otectus.mcacrime.frisk.InventoryProviders.closeRegistration();
         });
     }
 }

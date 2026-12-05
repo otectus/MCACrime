@@ -1,20 +1,41 @@
 package dev.otectus.mcacrime;
 
+import com.electronwill.nightconfig.core.UnmodifiableConfig;
 import dev.otectus.mcacrime.dialogue.DialogueLineFormat;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.TextColor;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraftforge.common.ForgeConfigSpec;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** The spoken-line template mirrors MCA Conversations' chat mode and never loses the name or the line. */
+/** The spoken-line template matches MCA's native style ({@code %1$s: %2$s}, plain white name) and never loses the name or the line. */
 class DialogueLineFormatTest {
 
     private static final Component NAME = Component.literal("Idajete");
     private static final Component LINE = Component.literal("I would rather not speak to you.");
 
     @Test
-    void defaultTemplateBracketsTheName() {
+    void defaultMcaTemplateUsesColonWithoutBrackets() {
+        assertEquals("Idajete: I would rather not speak to you.",
+                DialogueLineFormat.render("%1$s: %2$s", NAME, LINE).getString());
+        UnmodifiableConfig spec = McaCrimeConfig.COMMON_SPEC.getSpec();
+        ForgeConfigSpec.ValueSpec formatSpec = assertInstanceOf(
+                ForgeConfigSpec.ValueSpec.class, spec.get("dialogue.dialogueMessageFormat"));
+        ForgeConfigSpec.ValueSpec colorSpec = assertInstanceOf(
+                ForgeConfigSpec.ValueSpec.class, spec.get("dialogue.dialogueNameColor"));
+        ForgeConfigSpec.ValueSpec boldSpec = assertInstanceOf(
+                ForgeConfigSpec.ValueSpec.class, spec.get("dialogue.dialogueNameBold"));
+        assertEquals("%1$s: %2$s", formatSpec.getDefault());
+        assertEquals("", colorSpec.getDefault());
+        assertEquals(Boolean.FALSE, boldSpec.getDefault());
+    }
+
+    @Test
+    void bracketTemplateIsSupported() {
         assertEquals("<Idajete> I would rather not speak to you.",
                 DialogueLineFormat.render("<%1$s> %2$s", NAME, LINE).getString());
     }
@@ -65,5 +86,31 @@ class DialogueLineFormatTest {
         assertNull(DialogueLineFormat.parseRgb("#FFF"));
         assertNull(DialogueLineFormat.parseRgb("#GGGGGG"));
         assertNull(DialogueLineFormat.parseRgb(null));
+    }
+
+    @Test
+    void spokenLineStyleUsesGrayAndPreservesExplicitColor() {
+        Component styledLine = DialogueLineFormat.styleLine(LINE);
+        assertEquals(LINE.getString(), styledLine.getString());
+        assertEquals(TextColor.fromLegacyFormat(ChatFormatting.GRAY), styledLine.getStyle().getColor());
+
+        Component translatable = DialogueLineFormat.styleLine(Component.translatable("mcacrime.test.line"));
+        assertInstanceOf(TranslatableContents.class, translatable.getContents());
+        assertEquals(TextColor.fromLegacyFormat(ChatFormatting.GRAY), translatable.getStyle().getColor());
+
+        Component colored = DialogueLineFormat.styleLine(Component.literal("Alert").withStyle(ChatFormatting.RED));
+        assertEquals(TextColor.fromLegacyFormat(ChatFormatting.RED), colored.getStyle().getColor());
+
+        MutableComponent rendered = DialogueLineFormat.render("%1$s: %2$s",
+                DialogueLineFormat.styleName(NAME, "", false),
+                DialogueLineFormat.styleLine(LINE));
+        assertEquals("Idajete: I would rather not speak to you.", rendered.getString());
+        assertEquals(3, rendered.getSiblings().size());
+        Component nameSibling = rendered.getSiblings().get(0);
+        assertNull(nameSibling.getStyle().getColor());
+        assertFalse(nameSibling.getStyle().isBold());
+        assertNull(rendered.getSiblings().get(1).getStyle().getColor());
+        assertEquals(TextColor.fromLegacyFormat(ChatFormatting.GRAY),
+                rendered.getSiblings().get(2).getStyle().getColor());
     }
 }

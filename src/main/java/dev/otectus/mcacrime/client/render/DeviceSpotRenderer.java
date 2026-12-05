@@ -44,7 +44,7 @@ public final class DeviceSpotRenderer {
             return;
         }
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player == null || minecraft.level == null
+        if (minecraft.options.hideGui || minecraft.player == null || minecraft.level == null
                 || !(minecraft.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
             return;
         }

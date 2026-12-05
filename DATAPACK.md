@@ -424,8 +424,9 @@ Operator-side tuning of the same numbers stays under `[restraints.definitions]` 
 | `mcacrime:can_reinforce_padlock` | item | What reinforces a padlock. Ships with `minecraft:diamond`. Reinforcement only makes a lock harder to pick; it is never impossible. |
 | `mcacrime:reinforced_blocks` | block | The prison masonry set — see *Prison construction tags* below. |
 
-The `mcacrime:restraints` and `mcacrime:illicit_goods` item tags keep all three original restraint
-ids, including the hidden `mcacrime:restraint_rope` carrier.
+The `mcacrime:restraints` item tag retains all restraint item ids including the legacy
+`mcacrime:restraint_rope` carrier, while `mcacrime:illicit_goods` (`0.9.0+`) ships `mcacrime:duck_tape`
+alongside handcuffs and shackles.
 
 ### The vanilla tags this release writes into
 
@@ -552,8 +553,8 @@ That is the pack author's call; list the `mcacrime:` ids above in your own file 
 Crime's cells counted. A pack may also widen the tags further, with another mod's bars or doors, in the
 usual way. Changing the tags changes how the *next* scan counts; MCA keeps the type it already recorded
 for a building until that room is scanned again. The scan rules themselves, and what MCA 7.7.1 asks
-when a room fits several types, are in
-[docs/0.7.8/BLUEPRINT_PRISON.md](docs/0.7.8/BLUEPRINT_PRISON.md).
+when a room fits several types, are summarized in
+[docs/CUSTODY_JAIL_AND_DEVICES.md](docs/CUSTODY_JAIL_AND_DEVICES.md).
 
 ---
 

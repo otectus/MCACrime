@@ -98,7 +98,8 @@ public final class StolenGoodsTransfer {
         if (record == null) {
             return FriskTransaction.Result.refused(FriskRefusal.SLOT_CHANGED);
         }
-        UUID transferId = SeizureLedger.transferId(session.id(), viewIndex, expectedRevision, count);
+        UUID transferId = SeizureLedger.transferId(session.episodeId(), ref.providerId(), ref.index(),
+                expectedRevision, count);
         if (session.alreadyApplied(transferId)) {
             return FriskTransaction.Result.refused(FriskRefusal.ALREADY_DONE);
         }

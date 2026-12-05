@@ -1,0 +1,16 @@
+{
+  "replace": false,
+  "values": [
+    "#mcacrime:masks",
+    "#mcacrime:restraints",
+    "#mcacrime:keys",
+    "#mcacrime:cuff_keys",
+    "#mcacrime:lockpicks",
+    "mcacrime:field_guide",
+    "mcacrime:padlock",
+    "mcacrime:sand_bottle",
+    "mcacrime:clay_mask",
+    "mcacrime:creative_key",
+    "mcacrime:creative_restraint_cutter"
+  ]
+}

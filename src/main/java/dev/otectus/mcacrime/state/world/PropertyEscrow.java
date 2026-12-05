@@ -5,6 +5,7 @@ import dev.otectus.mcacrime.economy.TransactionReason;
 import dev.otectus.mcacrime.economy.account.TransactionReceipt;
 import net.minecraft.nbt.CompoundTag;
 
+import javax.annotation.Nullable;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.UUID;
@@ -24,6 +25,33 @@ public final class PropertyEscrow {
         return UUID.nameUUIDFromBytes(("property_delivery:" + lot.save()).getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * Releases custody holds on evidence lots matching {@code episodeId} (or unkeyed holds when
+     * {@code episodeId == null}) so normal recovery delivery can hand them back.
+     */
+    public static int releaseCustodyHold(CrimeWorldData data, UUID owner, @Nullable UUID episodeId) {
+        if (!ServerMutationGate.allows(data) || owner == null) {
+            return 0;
+        }
+        int released = 0;
+        for (PropertyLot lot : data.propertyEscrowFor(owner)) {
+            if (!lot.heldForCustody()) {
+                continue;
+            }
+            if (episodeId == null) {
+                if (lot.heldCustodyId() != null) {
+                    continue;
+                }
+            } else if (lot.heldCustodyId() != null && !episodeId.equals(lot.heldCustodyId())) {
+                continue;
+            }
+            if (data.putPropertyLot(lot.releasedFromHold()).stored()) {
+                released++;
+            }
+        }
+        return released;
+    }
+
     public static int deliverPending(CrimeWorldData data, UUID owner, Handover handover) {
         return deliverPending(data, owner, handover, 0L);
     }
@@ -32,7 +60,7 @@ public final class PropertyEscrow {
         if (!ServerMutationGate.allows(data) || owner == null || handover == null) return 0;
         int closed = 0;
         for (PropertyLot lot : data.propertyEscrowFor(owner)) {
-            if (!lot.equals(data.propertyLot(lot.lotId()))) continue;
+            if (lot.heldForCustody() || !lot.equals(data.propertyLot(lot.lotId()))) continue;
             UUID id = deliveryId(lot);
             TransactionReceipt previous = data.transaction(id);
             // A pending/ambiguous external operation must never be attempted a second time.

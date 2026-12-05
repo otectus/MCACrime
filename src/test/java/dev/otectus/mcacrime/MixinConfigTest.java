@@ -40,6 +40,9 @@ class MixinConfigTest {
             Path.of("src", "main", "resources", "mcacrime.mixins.json");
     private static final Path TOWNSTEAD_CONFIG =
             Path.of("src", "main", "resources", "mcacrime.townstead.mixins.json");
+    /** Optional MCA penalty / mailbox extension hooks, plugin-gated per package root. */
+    private static final Path MCA_CONFIG =
+            Path.of("src", "main", "resources", "mcacrime.mca.mixins.json");
     /** The Locks Reforged pick hook (0.8.0 review D4): optional, plugin-gated, one marker. */
     private static final Path LOCKS_CONFIG =
             Path.of("src", "main", "resources", "mcacrime.locks.mixins.json");
@@ -86,7 +89,7 @@ class MixinConfigTest {
                 "ThiefBrainMixin",
                 "ThiefPoiValidationMixin",
                 "ThiefGossipMixin"), mixins(CONFIG, "mixins"));
-        assertEquals(List.of("client.RestraintPoseMixin"), mixins(CONFIG, "client"));
+        assertEquals(List.of("client.RestraintPoseMixin", "client.ScreenAccessor"), mixins(CONFIG, "client"));
     }
 
     /**
@@ -156,7 +159,7 @@ class MixinConfigTest {
 
     @Test
     void everyListedMixinExistsOnDisk() {
-        for (Path config : List.of(CONFIG, TOWNSTEAD_CONFIG)) {
+        for (Path config : List.of(CONFIG, TOWNSTEAD_CONFIG, MCA_CONFIG)) {
             Path root = MIXIN_SOURCE_ROOT.resolve(packageSuffix(config));
             for (String name : allMixins(config)) {
                 Path source = root.resolve(name.replace('.', '/') + ".java");
@@ -254,6 +257,19 @@ class MixinConfigTest {
                 "an injection point that moved must log, not crash");
         assertTrue(Files.exists(MIXIN_SOURCE_ROOT.resolve("townstead").resolve("TownsteadMixinPlugin.java")),
                 "the config names a plugin that does not exist");
+    }
+
+    @Test
+    void theMcaConfigIsOptionalAndPluginGated() {
+        JsonObject config = config(MCA_CONFIG);
+        assertEquals("dev.otectus.mcacrime.mixin.mca", config.get("package").getAsString());
+        assertEquals("JAVA_17", config.get("compatibilityLevel").getAsString());
+        assertFalse(config.get("required").getAsBoolean(),
+                "MCA mixin hooks must stay optional across MCA versions and class layouts");
+        assertEquals("dev.otectus.mcacrime.mixin.mca.McaJusticeMixinPlugin",
+                config.get("plugin").getAsString());
+        assertEquals(0, config.getAsJsonObject("injectors").get("defaultRequire").getAsInt());
+        assertTrue(Files.exists(MIXIN_SOURCE_ROOT.resolve("mca").resolve("McaJusticeMixinPlugin.java")));
     }
 
     /**
@@ -400,7 +416,13 @@ class MixinConfigTest {
     }
 
     private static String packageSuffix(Path config) {
-        return config.equals(TOWNSTEAD_CONFIG) ? "townstead" : "";
+        if (config.equals(TOWNSTEAD_CONFIG)) {
+            return "townstead";
+        }
+        if (config.equals(MCA_CONFIG)) {
+            return "mca";
+        }
+        return "";
     }
 
     private static JsonObject config(Path path) {

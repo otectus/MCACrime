@@ -1,0 +1,100 @@
+{
+  "project_slug": "mca-crime",
+  "project_title": "MCA: Crime",
+  "mod_id": "mcacrime",
+  "publish_to_site": true,
+  "versions": ["1.20.1", "1.21.1"],
+  "loaders": ["Forge", "NeoForge"],
+  "guides": [
+    {
+      "file": "GETTING_STARTED.md",
+      "slug": "mca-crime-getting-started",
+      "title": "MCA: Crime: Getting Started",
+      "nav_title": "Getting Started",
+      "section": "players",
+      "order": 1,
+      "summary": "Install MCA: Crime on 1.20.1 Forge or 1.21.1 NeoForge, learn keybinds and controls, craft the Field Guide, and survive your first ten minutes."
+    },
+    {
+      "file": "LAW_AND_ENFORCEMENT.md",
+      "slug": "mca-crime-law-and-enforcement",
+      "title": "MCA: Crime: Law, Karma & Heat",
+      "nav_title": "Law, Karma & Heat",
+      "section": "players",
+      "order": 2,
+      "summary": "Understand Karma bands, Heat escalation, all 16 crimes, witnesses, victim memory, apologies, combat rules, reports, village news, and bounties."
+    },
+    {
+      "file": "CUSTODY_JAIL_AND_DEVICES.md",
+      "slug": "mca-crime-custody-jail-and-devices",
+      "title": "MCA: Crime: Restraints, Jail & Custody",
+      "nav_title": "Restraints, Jail & Custody",
+      "section": "players",
+      "order": 3,
+      "summary": "Master restraints, keys, chains, pillories, gallows, guillotines, kidnapping, ransoms, fines, surrendering, permanent jails, and prison crafting."
+    },
+    {
+      "file": "LOCKS_AND_MASKS.md",
+      "slug": "mca-crime-locks-and-masks",
+      "title": "MCA: Crime: Locks, Masks & Jobs",
+      "nav_title": "Locks, Masks & Jobs",
+      "section": "players",
+      "order": 4,
+      "summary": "Use padlocks, safes, key molds, lockpicks, the Mask Station, 16 dyeable disguise masks, sand bottles, thieves, fences, and the guard service."
+    },
+    {
+      "file": "COMMANDS.md",
+      "slug": "mca-crime-commands",
+      "title": "MCA: Crime: Commands",
+      "nav_title": "Commands",
+      "section": "pack-makers",
+      "order": 5,
+      "summary": "Complete reference for every /crime command, subcommand, target rule, and permission tier across players, moderators, rulers, and operators."
+    },
+    {
+      "file": "CONFIGURATION.md",
+      "slug": "mca-crime-configuration",
+      "title": "MCA: Crime: Configuration",
+      "nav_title": "Configuration",
+      "section": "pack-makers",
+      "order": 6,
+      "summary": "Full configuration guide covering mcacrime-common.toml, mcacrime-client.toml, live reloading, restraint presets, game rules, and all 551 keys."
+    },
+    {
+      "file": "COMPATIBILITY.md",
+      "slug": "mca-crime-compatibility",
+      "title": "MCA: Crime: Compatibility & Integrations",
+      "nav_title": "Compatibility & Integrations",
+      "section": "pack-makers",
+      "order": 7,
+      "summary": "How MCA: Crime integrates with MCA: Reputation, Townstead, Quests, Capitals, Kingdoms, Locks Reforged, Numismatic Overhaul, Iron's Spells, Curios, PlayerRevive, Exposure, Epic Fight, and Cuffed."
+    },
+    {
+      "file": "PACK_AUTHORS.md",
+      "slug": "mca-crime-pack-authors",
+      "title": "MCA: Crime: Pack Authors & Datapacks",
+      "nav_title": "Pack Authors",
+      "section": "pack-makers",
+      "order": 8,
+      "summary": "Datapack JSON schemas, inline examples, tags, dyed mask resources, Java API overview, and Minecraft 1.20.1 Forge vs 1.21.1 NeoForge port notes."
+    },
+    {
+      "file": "MIGRATION.md",
+      "slug": "mca-crime-migration",
+      "title": "MCA: Crime: Upgrading & Recovery",
+      "nav_title": "Upgrading & Migration",
+      "section": "pack-makers",
+      "order": 9,
+      "summary": "World schema migration notes, major release milestones, safe mod removal steps, and operator /crime repair and /crime recovery workflows."
+    },
+    {
+      "file": "FAQ.md",
+      "slug": "mca-crime-faq",
+      "title": "MCA: Crime: FAQ & Troubleshooting",
+      "nav_title": "FAQ & Troubleshooting",
+      "section": "players",
+      "order": 10,
+      "summary": "Answers to frequent gameplay and integration questions, Blueprint prison troubleshooting, and an operator bug-report diagnostic checklist."
+    }
+  ]
+}

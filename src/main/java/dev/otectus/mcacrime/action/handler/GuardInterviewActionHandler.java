@@ -49,9 +49,11 @@ public final class GuardInterviewActionHandler implements CrimeActionHandler {
             return ActionResult.rejected("mcacrime.guard.not_officer");
         }
         GuardService.Result result = GuardService.interview(player, target);
-        player.sendSystemMessage(result.message());
-        return result.ok() ? ActionResult.accepted("mcacrime.action.feedback_sent")
-                : ActionResult.rejected(result.key(), result.args());
+        if (result.ok()) {
+            player.sendSystemMessage(result.message());
+            return ActionResult.accepted("mcacrime.action.feedback_sent");
+        }
+        return ActionResult.rejected(result.key(), result.args());
     }
 
     @Override

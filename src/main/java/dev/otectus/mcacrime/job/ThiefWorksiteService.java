@@ -226,7 +226,7 @@ public final class ThiefWorksiteService {
      * simultaneous movement owners": {@code MoveToTargetSink} is already the villager's mover, and
      * handing it a destination is cooperation rather than a fight.
      */
-    private static void approach(Entity entity, WorksiteRef site) {
+    public static void approach(Entity entity, WorksiteRef site) {
         if (entity instanceof Villager villager) {
             villager.getBrain().setMemory(MemoryModuleType.WALK_TARGET,
                     new WalkTarget(site.pos(), 0.5F, 1));

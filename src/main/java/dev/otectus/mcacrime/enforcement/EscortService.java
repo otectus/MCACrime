@@ -363,6 +363,8 @@ public final class EscortService {
         // Whatever ended this escort, nobody is arriving at the reserved cell. Released once, through
         // the store, so a second path into here finds nothing to do.
         CrimeFacilityService.releaseFor(server, prisoner.getUUID());
+        dev.otectus.mcacrime.facility.PermanentJails.releaseFor(server, prisoner.getUUID());
+        dev.otectus.mcacrime.jail.HoldingCellService.dismantle(server, prisoner.getUUID());
         if (ArrestService.inLawfulCustody(server, prisoner.getUUID())) {
             CustodyService.release(server, prisoner.getUUID(),
                     dev.otectus.mcacrime.captivity.CustodyReleaseReason.ADMIN);

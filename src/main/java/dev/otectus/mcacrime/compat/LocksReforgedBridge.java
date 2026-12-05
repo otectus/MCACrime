@@ -37,21 +37,21 @@ public final class LocksReforgedBridge {
         }
         initialised = true;
 
-        if (!McaCrimeConfig.COMMON.locksReforgedFenceTrades.get()) {
-            status = "disabled by config";
-            return;
-        }
         if (!ModList.get().isLoaded(MOD_ID)) {
             status = "not installed";
             return;
         }
         try {
-            // Class.forName rather than a direct reference, for the reason in the class note.
-            Class.forName("dev.otectus.mcacrime.compat.locksreforged.LocksReforgedCompat")
-                    .getMethod("register").invoke(null);
+            Class<?> compat = Class.forName("dev.otectus.mcacrime.compat.locksreforged.LocksReforgedCompat");
+            compat.getMethod("registerLockpickStats").invoke(null);
+            if (!McaCrimeConfig.COMMON.locksReforgedFenceTrades.get()) {
+                status = "pick compat ready; fence trades disabled by config";
+                return;
+            }
+            compat.getMethod("register").invoke(null);
             status = "ready";
-            McaCrime.LOGGER.info("MCA: Crime - Locks Reforged detected; fences will stock its locks, picks "
-                    + "and keys.");
+            McaCrime.LOGGER.info("MCA: Crime - Locks Reforged detected; lockpick compat active and fences "
+                    + "will stock its locks, picks and keys.");
         } catch (NoClassDefFoundError | NoSuchMethodError e) {
             status = "adapter unavailable";
             McaCrime.LOGGER.error("MCA: Crime - the Locks Reforged fence integration could not load; fences "

@@ -10,19 +10,14 @@ MCA: Crime is server-authoritative. It does not use generative AI, send gameplay
 
 ---
 
-## Latest Release
+## Latest Release — 0.9.0
 
-**0.8.0 is a usability release: the things that worked but were hard to find or hard to trust.**
+- **Broader modpack compatibility.** Tested across the full companion ecosystem: **Locks Reforged 1.8.3**, **Townstead 0.8.1**, **MCA Reborn 7.6.x–7.7.2**, **MCA: Reputation**, **MCA: Quests**, **MCA: Conversations**, **MCA: Kingdoms (`0.4.0+`)**, **Numismatic Overhaul (`2.0.1+`)**, **Iron's Spells 'n Spellbooks** (Silence mana drain), **Curios** / **Cosmetic Armor Reworked** / **Sophisticated Storage**, **PlayerRevive**, **Exposure**, and **Epic Fight**.
+- **Nether, End & underground villages.** Guard patrol routes, jail commissioning, temporary cells, village ransoms, and crime reactions now locate valid surface/interior floor spots inside roofed, subterranean, Nether, and End settlements.
+- **Economy & Fence reliability.** Numismatic coin formatting breaks totals down into gold, silver, and bronze pieces and converts payouts into real stacks; Fence trading prevents concurrent dual-trader races and updates stock limits cleanly; server-formatted currency text travels over the wire in Dossier and Bail screens.
+- **HUD, UI & localization polish.** Stacked HUD panels avoid bottom-left/top-right overlaps, keyless restraints (tape, hoods) display clear removal hints, the Field Guide sidebar and Client Config screen scroll smoothly at every GUI scale, Epic Fight battle mode forwards keys/lockpicks/chains/cutting tools reliably, and all **2,036 translation keys** are verified 100% matched across English, Spanish, and Simplified Chinese.
 
-- **Commands find the villager you mean.** `/crime mug` and `/crime report` now pick the villager or guard under your crosshair within 4 blocks (before 0.8.0 they could not select anybody). Operator job and debug commands use the villager you are looking at, never a closer bystander or one behind a wall, take an explicit `[target]` from the console, and say exactly why when they refuse. `/crime debug target` shows what a command saw.
-- **The pillory and guillotine explain themselves.** The action bar names who was secured or released, why a blade fell harmlessly, and why a placement was refused. A blade slower than the order window no longer lets every execution expire unstruck, and the blow lands only for the exact order, device, occupant and live sentence it was released for.
-- **Key copying you can learn in the game.** A blank Key Mold now takes an impression from a bound key, renamed keys keep their names on a ring, every key item explains its next step, and a ring shows the server's real capacity.
-- **Every mask in every dye.** All 16 styles in all 16 colours, named by colour ("Blue Plague Doctor Mask"), with dyed art that keeps lenses, eyes, straps and trim their own colours. A **Masks** creative tab holds all 272, and a water cauldron washes the colour out.
-- **Help in the game.** `/crime help` covers commands, targeting, the guillotine, keys, key rings, key molds and masks; tooltips point at the right topic; fixed recipes appear in the recipe book when you pick up an ingredient.
-
-0.8.0 also ships the fixes prepared as 0.7.9, which was never published on its own: items taken from a thief no longer become a second copy in owner escrow, royal decrees stop at their village's boundary, paying a decree in prison releases a sentence held only by that decree, and a restrained player sees their own restraint changes at once.
-
-0.8.0 uses **network protocol 21**: update the client and the server together. Coming from 0.7.8, worlds migrate automatically to **world schema 18**: back up your world first, and roll back only from that backup. No config key was added or removed.
+`0.9.0` uses **network protocol 24** and **world schema 19** (automatic forward migration from older schemas): update the client and the server together and back up older worlds before upgrading.
 
 For the full list of changes, see [CHANGELOG.md](https://github.com/otectus/MCACrime/blob/main/CHANGELOG.md).
 
@@ -32,7 +27,7 @@ For the full list of changes, see [CHANGELOG.md](https://github.com/otectus/MCAC
 
 ### Crime actions
 
-Open MCA's normal villager interaction screen and select **Crime…**, or simply **right-click the villager while holding a weapon**. An unbound keybind opens the same server-issued menu for whoever is under your crosshair. Gameplay commands under `/crime` are accessibility fallbacks and use the same validation, cooldowns, locks, and finite accounts as the menu.
+Open MCA's normal villager interaction screen and select **Crime…** (or bind **Open Crime Menu** in Controls); legacy right-click interception (`weaponTrigger.enabled`) defaults to off in `0.8.1+`. Gameplay commands under `/crime` are accessibility fallbacks and use the same validation, cooldowns, locks, and finite accounts as the menu.
 
 #### Mug
 

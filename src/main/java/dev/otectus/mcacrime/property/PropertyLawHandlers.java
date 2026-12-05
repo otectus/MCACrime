@@ -3,6 +3,7 @@ package dev.otectus.mcacrime.property;
 import dev.otectus.mcacrime.McaCrime;
 import dev.otectus.mcacrime.api.event.FinePaidEvent;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -63,7 +64,7 @@ public final class PropertyLawHandlers {
 
     private static boolean swept;
 
-    private record Interaction(BlockPos pos, long gameTime) {
+    private record Interaction(ResourceLocation dimension, BlockPos pos, long gameTime) {
     }
 
     private PropertyLawHandlers() {
@@ -84,8 +85,9 @@ public final class PropertyLawHandlers {
         if (INTERACTIONS.size() > MAX_WATCHERS) {
             INTERACTIONS.clear();
         }
+        ServerLevel level = player.serverLevel();
         INTERACTIONS.put(player.getUUID(),
-                new Interaction(event.getPos().immutable(), player.serverLevel().getGameTime()));
+                new Interaction(level.dimension().location(), event.getPos().immutable(), level.getGameTime()));
     }
 
     /** Starts watching a container that something actually claims. */
@@ -99,7 +101,7 @@ public final class PropertyLawHandlers {
             return;
         }
         ServerLevel level = player.serverLevel();
-        BlockPos pos = interactionPosition(player, level.getGameTime());
+        BlockPos pos = interactionPosition(player, level.dimension().location(), level.getGameTime());
         if (pos == null) {
             return; // nothing was right-clicked; nothing can be attributed, and nothing is guessed
         }
@@ -233,14 +235,14 @@ public final class PropertyLawHandlers {
 
     /** The block this player reached for in this tick or the one before, or null. */
     @Nullable
-    private static BlockPos interactionPosition(ServerPlayer player, long now) {
+    private static BlockPos interactionPosition(ServerPlayer player, ResourceLocation dimension, long now) {
         Interaction interaction = INTERACTIONS.get(player.getUUID());
-        if (interaction == null) {
+        if (interaction == null || !interaction.dimension().equals(dimension)) {
             return null;
         }
         // One tick of tolerance. The interact event and the menu open happen in the same tick today;
         // accepting the previous one as well costs nothing and survives a loader that defers the open.
-        return now - interaction.gameTime() <= 1 ? interaction.pos() : null;
+        return now - interaction.gameTime() <= 1 && now >= interaction.gameTime() ? interaction.pos() : null;
     }
 
     private static void reportUnsupported(AbstractContainerMenu menu, String reason) {

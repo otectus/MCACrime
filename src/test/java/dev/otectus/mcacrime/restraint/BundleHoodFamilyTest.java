@@ -29,8 +29,12 @@ class BundleHoodFamilyTest {
     static void bootstrapGame() {
         try {
             net.minecraft.SharedConstants.tryDetectVersion();
-            net.minecraft.server.Bootstrap.bootStrap();
-            CrimeItems.familyFor(ItemStack.EMPTY);
+            try {
+                net.minecraft.server.Bootstrap.bootStrap();
+            } catch (Throwable forgeNetworking) {
+                // Vanilla registries remain available even if Forge network init throws off-launcher.
+            }
+            CrimeItems.familyFor(new ItemStack(Items.BUNDLE));
             gameAvailable = true;
         } catch (Throwable unavailable) {
             gameAvailable = false;

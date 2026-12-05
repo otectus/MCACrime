@@ -217,12 +217,25 @@ public class CrimeInteractionScreen extends Screen {
             if (minecraft != null) {
                 minecraft.setScreen(new CrimeConfirmationScreen(this,
                         Component.translatable(entry.labelKey()), menu.targetName(), entry.legality(),
-                        () -> send(entry)));
+                        () -> dispatchFromMenu(entry)));
             }
             return;
         }
+        dispatchFromMenu(entry);
+        if (minecraft != null && (minecraft.screen == this || minecraft.screen instanceof CrimeConfirmationScreen)) {
+            minecraft.setScreen(null);
+        }
+    }
+
+    private void dispatchFromMenu(ActionMenuEntry entry) {
+        if (parent != null && dev.otectus.mcacrime.compat.mca.client.McaInteractionScreenBridge
+                .isInteractScreen(parent.getClass().getName())) {
+            try {
+                parent.onClose();
+            } catch (RuntimeException ignored) {
+            }
+        }
         send(entry);
-        if (minecraft != null) minecraft.setScreen(null);
     }
 
     private void send(ActionMenuEntry entry) {

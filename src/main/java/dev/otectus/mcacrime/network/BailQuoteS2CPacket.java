@@ -2,6 +2,7 @@ package dev.otectus.mcacrime.network;
 
 import dev.otectus.mcacrime.client.CrimeClientHandlers;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
@@ -23,7 +24,14 @@ import java.util.function.Supplier;
  */
 public record BailQuoteS2CPacket(UUID menuId, int menuRevision, UUID targetId, long cost,
                                  String relativeName, String offenceKey, long remainingTicks,
-                                 String releaseConditionKey) {
+                                 String releaseConditionKey, Component costText) {
+
+    public BailQuoteS2CPacket(UUID menuId, int menuRevision, UUID targetId, long cost,
+                              String relativeName, String offenceKey, long remainingTicks,
+                              String releaseConditionKey) {
+        this(menuId, menuRevision, targetId, cost, relativeName, offenceKey, remainingTicks,
+                releaseConditionKey, null);
+    }
 
     public BailQuoteS2CPacket {
         relativeName = relativeName == null ? "" : relativeName;
@@ -31,6 +39,7 @@ public record BailQuoteS2CPacket(UUID menuId, int menuRevision, UUID targetId, l
         releaseConditionKey = releaseConditionKey == null ? "" : releaseConditionKey;
         cost = Math.max(0L, cost);
         remainingTicks = Math.max(0L, remainingTicks);
+        costText = costText == null ? Component.literal(Long.toString(cost)) : costText;
     }
 
     public static void encode(BailQuoteS2CPacket msg, FriendlyByteBuf buf) {
@@ -43,12 +52,13 @@ public record BailQuoteS2CPacket(UUID menuId, int menuRevision, UUID targetId, l
         buf.writeUtf(msg.offenceKey, PacketBounds.MAX_ID_LENGTH);
         buf.writeVarLong(msg.remainingTicks);
         buf.writeUtf(msg.releaseConditionKey, PacketBounds.MAX_ID_LENGTH);
+        buf.writeComponent(msg.costText);
     }
 
     public static BailQuoteS2CPacket decode(FriendlyByteBuf buf) {
         return new BailQuoteS2CPacket(buf.readUUID(), buf.readVarInt(), buf.readUUID(), buf.readVarLong(),
                 buf.readUtf(PacketBounds.MAX_DISPLAY_LENGTH), PacketBounds.readId(buf),
-                buf.readVarLong(), PacketBounds.readId(buf));
+                buf.readVarLong(), PacketBounds.readId(buf), buf.readComponent());
     }
 
     public static void handle(BailQuoteS2CPacket msg, Supplier<NetworkEvent.Context> ctx) {

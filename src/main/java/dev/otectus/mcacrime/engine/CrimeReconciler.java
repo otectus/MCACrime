@@ -38,6 +38,7 @@ public final class CrimeReconciler {
     public static void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             onLogin(player);
+            dev.otectus.mcacrime.decree.ExternalWarrants.onLogin(player);
         }
     }
 
@@ -47,6 +48,7 @@ public final class CrimeReconciler {
         if (event.getEntity() instanceof ServerPlayer player) {
             CrimeState.recomputeDerived(player);
             CrimeNetwork.sendSelfStatus(player);
+            CrimeNetwork.sendCaptiveStatus(player);
         }
     }
 
@@ -56,7 +58,6 @@ public final class CrimeReconciler {
             // Touch (and dirty) the store so mcacrime.dat actually serialises even while empty.
             CrimeWorldData.get(server).setDirty();
             warnOperator(player, server);
-            deliverEscrow(player, server);
             dev.otectus.mcacrime.bounty.BountyService.collect(player);
         }
         CrimeState.recomputeDerived(player);
@@ -65,6 +66,9 @@ public final class CrimeReconciler {
         // Finish an arrest whose escort was interrupted by the logout, a restart, or a death. The walk
         // is not replayed -- the sentence is what matters, and nobody was there to watch the walk.
         dev.otectus.mcacrime.enforcement.ArrestService.reconcileOnLogin(player);
+        if (server != null) {
+            deliverEscrow(player, server);
+        }
         // 0.7.7: last, after the arrest has had its own chance: whatever a crash, an interrupted escort or
         // a failed listener left behind -- an orphaned cell, custody or restraint, a stale escape, a
         // pardoned sentence still running -- is put right, the safe subset only. /crime repair runs the
@@ -134,7 +138,9 @@ public final class CrimeReconciler {
      */
     public static void deliverEscrow(ServerPlayer player, MinecraftServer server) {
         if (player == null || !player.isAlive() || !ServerMutationGate.allows(server)) return;
+        if (dev.otectus.mcacrime.jail.JailService.isJailed(player)) return;
         CrimeWorldData data = CrimeWorldData.get(server);
+        if (data.isCaptive(player.getUUID())) return;
         if (data.propertyEscrowFor(player.getUUID()).isEmpty()) {
             return;
         }
@@ -152,9 +158,12 @@ public final class CrimeReconciler {
      * confirm its credit; a failure is ambiguous and must not be retried automatically.
      */
     private static PropertyLot handover(ServerPlayer player, PropertyLot lot) {
-        var currency = Currencies.active();
-        if (lot.currency() > 0 && !lot.providerId().isEmpty()
-                && !lot.providerId().equals(currency.id().toString())) return lot;
+        var currency = lot.providerId().isEmpty()
+                ? Currencies.active()
+                : java.util.Optional.ofNullable(net.minecraft.resources.ResourceLocation.tryParse(lot.providerId()))
+                        .flatMap(Currencies::byId)
+                        .orElse(null);
+        if (lot.currency() > 0L && currency == null) return lot;
         CompoundTag stillOwed = null;
         if (lot.hasStack()) {
             ItemStack stack = lot.stack();
@@ -164,9 +173,10 @@ public final class CrimeReconciler {
         }
         long owedCurrency = lot.currency();
         if (owedCurrency > 0L) {
-            if (!currency.tryCredit(player, owedCurrency, TransactionReason.RECOVERY))
+            long left = currency.creditBounded(player, owedCurrency, TransactionReason.RECOVERY);
+            if (left < 0L)
                 throw new IllegalStateException("Currency provider did not confirm property delivery");
-            owedCurrency = 0L;
+            owedCurrency = left;
         }
         if (java.util.Objects.equals(stillOwed, lot.stackTag()) && owedCurrency == lot.currency()) return lot;
         return lot.remaining(stillOwed, owedCurrency);

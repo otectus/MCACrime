@@ -1,6 +1,9 @@
 package dev.otectus.mcacrime.item.creative;
 
+import dev.otectus.mcacrime.locks.LockInteractions;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.context.UseOnContext;
 
 /**
  * An operator tool that clears a subject's physical state outright: gear, tether and device.
@@ -14,5 +17,11 @@ public class BindBreakerItem extends Item {
 
     public BindBreakerItem(Properties properties) {
         super(properties);
+    }
+
+    @Override
+    public InteractionResult useOn(UseOnContext context) {
+        InteractionResult result = LockInteractions.useOnBlock(context);
+        return result == InteractionResult.PASS ? super.useOn(context) : result;
     }
 }

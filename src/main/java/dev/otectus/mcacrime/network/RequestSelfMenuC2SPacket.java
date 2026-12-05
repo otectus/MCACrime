@@ -24,7 +24,7 @@ public record RequestSelfMenuC2SPacket(ActionMenuKind kind) {
     private static final ActionMenuKind[] KINDS = ActionMenuKind.values();
 
     public RequestSelfMenuC2SPacket {
-        kind = kind == null ? ActionMenuKind.SELF : kind;
+        kind = kind == ActionMenuKind.CAPTIVE ? ActionMenuKind.CAPTIVE : ActionMenuKind.SELF;
     }
 
     public static void encode(RequestSelfMenuC2SPacket msg, FriendlyByteBuf buf) {
@@ -33,8 +33,8 @@ public record RequestSelfMenuC2SPacket(ActionMenuKind kind) {
 
     public static RequestSelfMenuC2SPacket decode(FriendlyByteBuf buf) {
         int ordinal = buf.readVarInt();
-        return new RequestSelfMenuC2SPacket(
-                ordinal >= 0 && ordinal < KINDS.length ? KINDS[ordinal] : ActionMenuKind.SELF);
+        ActionMenuKind decoded = ordinal >= 0 && ordinal < KINDS.length ? KINDS[ordinal] : ActionMenuKind.SELF;
+        return new RequestSelfMenuC2SPacket(decoded == ActionMenuKind.CAPTIVE ? ActionMenuKind.CAPTIVE : ActionMenuKind.SELF);
     }
 
     public static void handle(RequestSelfMenuC2SPacket msg, Supplier<NetworkEvent.Context> ctx) {

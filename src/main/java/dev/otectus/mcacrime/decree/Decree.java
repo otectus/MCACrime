@@ -35,11 +35,14 @@ import java.util.UUID;
  * @param provenance    how it was issued
  * @param sentenceId    the custody sentence answering it, while one is running
  * @param revision      bumped on every change
+ * @param external      set for an external fiscal warrant (0.8.2); then {@code capitalId} holds the authority's polity
+ *                      id and {@code issuedBy} the authority's warrant id, and standing comes from the authority
  */
 public record Decree(UUID id, UUID offender, String offenderName, CrimeCommunityKey community, UUID capitalId,
                      UUID issuedBy, String issuedByName, DecreeReason reason, long issuedAt, long expiresAt,
                      DecreeState state, long resolvedAt, @Nullable UUID resolvedBy, String note,
-                     DecreeProvenance provenance, @Nullable UUID sentenceId, long revision) {
+                     DecreeProvenance provenance, @Nullable UUID sentenceId, long revision,
+                     @Nullable ExternalWarrant external) {
 
     /** Bounds on the free-text fields. Player names are at most 16 characters. */
     public static final int MAX_NAME_LENGTH = 32;
@@ -58,6 +61,28 @@ public record Decree(UUID id, UUID offender, String offenderName, CrimeCommunity
         issuedByName = bounded(issuedByName, MAX_NAME_LENGTH);
         note = bounded(note, MAX_NOTE_LENGTH);
         revision = Math.max(0L, revision);
+    }
+
+    /** A royal decree (every decree before 0.8.2). */
+    public Decree(UUID id, UUID offender, String offenderName, CrimeCommunityKey community, UUID capitalId,
+                  UUID issuedBy, String issuedByName, DecreeReason reason, long issuedAt, long expiresAt,
+                  DecreeState state, long resolvedAt, @Nullable UUID resolvedBy, String note,
+                  DecreeProvenance provenance, @Nullable UUID sentenceId, long revision) {
+        this(id, offender, offenderName, community, capitalId, issuedBy, issuedByName, reason, issuedAt, expiresAt, state,
+                resolvedAt, resolvedBy, note, provenance, sentenceId, revision, null);
+    }
+
+    /** Whether this is an external fiscal warrant rather than a royal decree. */
+    public boolean isExternal() {
+        return external != null;
+    }
+
+    /** A new open external warrant decree for one village. */
+    public static Decree external(UUID id, UUID offender, String offenderName, CrimeCommunityKey community, ExternalWarrant warrant,
+                                  long now, long expiresAt) {
+        return new Decree(id, offender, offenderName, community, warrant.realm(), warrant.warrant(), warrant.authorityName(),
+                DecreeReason.OTHER, now, Math.max(now + 1L, expiresAt), DecreeState.OPEN, 0L, null, "", DecreeProvenance.EXTERNAL,
+                null, 1L, warrant);
     }
 
     private static String bounded(@Nullable String value, int limit) {
@@ -99,19 +124,19 @@ public record Decree(UUID id, UUID offender, String offenderName, CrimeCommunity
      */
     public Decree ended(DecreeState next, long now, @Nullable UUID by, String why) {
         return new Decree(id, offender, offenderName, community, capitalId, issuedBy, issuedByName, reason,
-                issuedAt, expiresAt, next, now, by, why, provenance, null, revision + 1L);
+                issuedAt, expiresAt, next, now, by, why, provenance, null, revision + 1L, external);
     }
 
     /** This decree, held by a custody sentence. */
     public Decree bound(UUID sentence) {
         return new Decree(id, offender, offenderName, community, capitalId, issuedBy, issuedByName, reason,
-                issuedAt, expiresAt, state, resolvedAt, resolvedBy, note, provenance, sentence, revision + 1L);
+                issuedAt, expiresAt, state, resolvedAt, resolvedBy, note, provenance, sentence, revision + 1L, external);
     }
 
     /** This decree, released from a sentence that ended without answering it. */
     public Decree unbound() {
         return new Decree(id, offender, offenderName, community, capitalId, issuedBy, issuedByName, reason,
-                issuedAt, expiresAt, state, resolvedAt, resolvedBy, note, provenance, null, revision + 1L);
+                issuedAt, expiresAt, state, resolvedAt, resolvedBy, note, provenance, null, revision + 1L, external);
     }
 
     public CompoundTag save() {
@@ -137,6 +162,9 @@ public record Decree(UUID id, UUID offender, String offenderName, CrimeCommunity
             tag.putUUID("sentence", sentenceId);
         }
         tag.putLong("revision", revision);
+        if (external != null) {
+            tag.put("external", external.save());
+        }
         return tag;
     }
 
@@ -156,11 +184,16 @@ public record Decree(UUID id, UUID offender, String offenderName, CrimeCommunity
             if (community == null || reason == null || state == null) {
                 return null;
             }
+            ExternalWarrant external = tag.contains("external") ? ExternalWarrant.load(tag.getCompound("external")) : null;
+            if ((tag.contains("external") || provenance == DecreeProvenance.EXTERNAL) && external == null) {
+                return null;
+            }
             return new Decree(tag.getUUID("id"), tag.getUUID("offender"), tag.getString("offenderName"), community,
                     tag.getUUID("capital"), tag.getUUID("issuedBy"), tag.getString("issuedByName"), reason,
                     tag.getLong("issuedAt"), tag.getLong("expiresAt"), state, tag.getLong("resolvedAt"),
                     tag.hasUUID("resolvedBy") ? tag.getUUID("resolvedBy") : null, tag.getString("note"),
-                    provenance, tag.hasUUID("sentence") ? tag.getUUID("sentence") : null, tag.getLong("revision"));
+                    provenance, tag.hasUUID("sentence") ? tag.getUUID("sentence") : null, tag.getLong("revision"),
+                    external);
         } catch (RuntimeException malformed) {
             return null;
         }

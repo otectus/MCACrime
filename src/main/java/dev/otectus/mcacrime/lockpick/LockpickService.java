@@ -604,17 +604,43 @@ public final class LockpickService {
         CrimeNetwork.sendLockpickResult(player, new LockpickResultS2CPacket(session.id(), outcome));
     }
 
-    /** Spends one point of the held pick, and counts the break separately from the use. */
+    /** Spends {@link PickWear#NATIVE_PICK_WEAR} durability on one pick, splitting multi-item stacks safely. */
     private static void damagePick(ServerPlayer player) {
         ItemStack held = player.getMainHandItem();
-        if (!LockInteractions.isLockpick(held) || !held.isDamageableItem()) {
+        if (!LockInteractions.isLockpick(held) || !held.isDamageableItem() || player.getAbilities().instabuild) {
             return;
         }
-        // Decided before the damage lands, so "used" and "broken" are two answers to one question
-        // rather than a callback that may or may not run (§8: a used pick is not a broken pick).
-        PickWear.Outcome outcome = PickWear.wear(held.getDamageValue(), held.getMaxDamage());
-        held.hurtAndBreak(1, player, broken -> broken.broadcastBreakEvent(InteractionHand.MAIN_HAND));
-        if (outcome == PickWear.Outcome.BROKEN) {
+        int wear = PickWear.NATIVE_PICK_WEAR;
+        boolean broke;
+        if (held.getCount() <= 1) {
+            int countBefore = held.getCount();
+            held.hurtAndBreak(wear, player, broken -> broken.broadcastBreakEvent(InteractionHand.MAIN_HAND));
+            broke = held.getCount() < countBefore;
+        } else {
+            ItemStack wornPick = held.copy();
+            wornPick.setCount(1);
+            int damageBefore = wornPick.getDamageValue();
+            wornPick.hurtAndBreak(wear, player, broken -> broken.broadcastBreakEvent(InteractionHand.MAIN_HAND));
+            if (wornPick.isEmpty()) {
+                held.shrink(1);
+                if (!held.isEmpty()) {
+                    held.setDamageValue(0);
+                }
+                broke = true;
+            } else {
+                broke = false;
+                if (wornPick.getDamageValue() != damageBefore) {
+                    ItemStack remainder = held.copy();
+                    remainder.shrink(1);
+                    remainder.setDamageValue(0);
+                    player.setItemInHand(InteractionHand.MAIN_HAND, wornPick);
+                    if (!player.getInventory().add(remainder)) {
+                        player.drop(remainder, false);
+                    }
+                }
+            }
+        }
+        if (broke) {
             CrimeSounds.lockpickBroke(player);
             CrimeStats.award(player, CrimeStats.LOCKPICKS_BROKEN);
         }

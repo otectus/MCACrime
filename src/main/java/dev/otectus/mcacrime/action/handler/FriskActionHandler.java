@@ -73,7 +73,7 @@ public final class FriskActionHandler implements CrimeActionHandler {
             return ActionAvailability.hidden("");
         }
         boolean self = player.getUUID().equals(target.getUUID());
-        boolean restrainable = RestraintService.restrainable(target);
+        boolean restrainable = RestraintService.restrainable(target) && RestraintService.hostileTargetPermitted(target);
         boolean helpless = restrainable && FriskingService.restraintSatisfied(
                 RestraintService.state(target), FriskingService.requiresArmRestraint());
         boolean inReach = ActionValidation.inReach(player, target, FriskingService.maxRange());

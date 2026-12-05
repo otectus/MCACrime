@@ -2048,6 +2048,7 @@ public final class ConfigValidator {
 
         problems.addAll(validateTownstead(
                 TownsteadBridge.installed(),
+                TownsteadBridge.isBound(),
                 c.townsteadEnabled.get(),
                 TownsteadDiagnostics.currentSwitches(),
                 TownsteadBridge::has,
@@ -2123,6 +2124,19 @@ public final class ConfigValidator {
                                                  Predicate<TownsteadCapability> available,
                                                  int snapshotCacheTicks, int activityLeaseTicks,
                                                  int facilitySearchRadius, int holdingCellSearchRadius) {
+        return validateTownstead(installed, true, enabled, switches, available,
+                snapshotCacheTicks, activityLeaseTicks, facilitySearchRadius, holdingCellSearchRadius);
+    }
+
+    /**
+     * Evaluates {@code [townstead]} with explicit bridge binding knowledge so load-time checks
+     * during {@code FMLCommonSetupEvent} do not report capabilities as missing before server start.
+     */
+    public static List<String> validateTownstead(boolean installed, boolean bound, boolean enabled,
+                                                 Map<String, Boolean> switches,
+                                                 Predicate<TownsteadCapability> available,
+                                                 int snapshotCacheTicks, int activityLeaseTicks,
+                                                 int facilitySearchRadius, int holdingCellSearchRadius) {
         List<String> problems = new ArrayList<>();
 
         if (facilitySearchRadius < 1) {
@@ -2160,6 +2174,10 @@ public final class ConfigValidator {
                 problems.add("townstead.enabled is false while " + on + " [townstead] setting(s) are on; "
                         + "none of them does anything until enabled is true.");
             }
+            return problems;
+        }
+
+        if (!bound) {
             return problems;
         }
 
@@ -2272,6 +2290,63 @@ public final class ConfigValidator {
             problems.add("townstead.communityService is on while jail.enableFines is off. Civic work "
                     + "is offered only where a fine could have been paid, so with fines disabled there "
                     + "is nothing for it to replace and no contract will ever be offered.");
+        }
+        return problems;
+    }
+
+    /**
+     * Validates only the Townstead and Capitals sections once both bridges have bound at server
+     * start, omitting numeric/general warnings already emitted at setup.
+     */
+    public static List<String> validateBoundBridgeIntegrations() {
+        McaCrimeConfig.Common c = McaCrimeConfig.COMMON;
+        List<String> problems = new ArrayList<>();
+        if (TownsteadBridge.installed() && TownsteadBridge.isBound() && c.townsteadEnabled.get()) {
+            for (TownsteadDiagnostics.SwitchRequirement requirement : TownsteadDiagnostics.REQUIREMENTS) {
+                boolean switchedOn = Boolean.TRUE.equals(TownsteadDiagnostics.currentSwitches().get(requirement.setting()));
+                if (TownsteadDiagnostics.stateOf(requirement, switchedOn, TownsteadBridge::has)
+                        != TownsteadDiagnostics.FeatureState.DEGRADED) {
+                    continue;
+                }
+                List<String> missing = new ArrayList<>();
+                for (TownsteadCapability capability : requirement.capabilities()) {
+                    if (!TownsteadBridge.has(capability)) {
+                        missing.add(capability.id());
+                    }
+                }
+                problems.add("townstead." + requirement.setting() + " is on but the installed Townstead does "
+                        + "not provide " + String.join(", ", missing) + "; the feature is DEGRADED (not running), "
+                        + "not off. " + requirement.summary() + " — until then MCA: Crime uses its own "
+                        + "behaviour unchanged.");
+            }
+        }
+        if (dev.otectus.mcacrime.compat.CapitalsBridge.installed()
+                && dev.otectus.mcacrime.compat.CapitalsBridge.state() != dev.otectus.mcacrime.compat.CapitalsBridge.State.ABSENT
+                && c.capitalsEnabled.get()) {
+            if (c.decreesEnabled.get()) {
+                List<String> missing = new ArrayList<>();
+                for (dev.otectus.mcacrime.compat.CapitalsCapability capability
+                        : dev.otectus.mcacrime.compat.CapitalsBridge.DECREE_CAPABILITIES) {
+                    if (!dev.otectus.mcacrime.compat.CapitalsBridge.has(capability)) {
+                        missing.add(capability.id());
+                    }
+                }
+                if (!missing.isEmpty()) {
+                    problems.add("capitals.decrees.enabled is on but the installed MCA Capitals does not provide "
+                            + String.join(", ", missing) + "; royal decrees are DEGRADED (none can be issued or "
+                            + "enforced), not off. Run /crime debug capitals.");
+                }
+            }
+            if (c.decreesEnabled.get() && c.decreesChronicle.get()
+                    && !dev.otectus.mcacrime.compat.CapitalsBridge.has(dev.otectus.mcacrime.compat.CapitalsCapability.CHRONICLE)) {
+                problems.add("capitals.decrees.chronicle is on but the installed MCA Capitals does not provide "
+                        + "chronicle; no chronicle line is written.");
+            }
+            if (c.capitalsReadPlayerWarrants.get()
+                    && !dev.otectus.mcacrime.compat.CapitalsBridge.has(dev.otectus.mcacrime.compat.CapitalsCapability.PLAYER_WARRANTS)) {
+                problems.add("capitals.readPlayerWarrants is on but the installed MCA Capitals does not provide "
+                        + "player_warrants; /crime status cannot mention Capitals' own warrants.");
+            }
         }
         return problems;
     }

@@ -47,7 +47,9 @@ public record SelectMaskRecipeC2SPacket(int containerId, ResourceLocation recipe
 
     public static void handle(SelectMaskRecipeC2SPacket msg, Supplier<NetworkEvent.Context> ctx) {
         ServerPacketGuard.accept(ctx, RequestBudget.Category.MENU, sender -> {
-            if (!(sender.containerMenu instanceof MaskStationMenu menu)) {
+            if (!ActionValidation.actionable(sender)
+                    || !(sender.containerMenu instanceof MaskStationMenu menu)
+                    || !menu.stillValid(sender)) {
                 warn(sender, MaskSelectionOutcome.WRONG_CONTAINER);
                 return;
             }

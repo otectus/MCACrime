@@ -31,8 +31,16 @@ public final class ExternalInventoryAdapters {
 
     private static final String CURIOS_ID = "curios";
     private static final String COSMETIC_ID = "cosmeticarmorreworked";
+    private static final String IMMERSIVE_JEWELRY_ID = "immersive_jewelry";
+
+    private static final java.util.Set<String> BOUND_MOD_IDS = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private ExternalInventoryAdapters() {
+    }
+
+    /** Whether {@code modId} bound an inventory provider at the last probe. */
+    public static boolean isBound(String modId) {
+        return modId != null && BOUND_MOD_IDS.contains(modId);
     }
 
     /**
@@ -41,9 +49,20 @@ public final class ExternalInventoryAdapters {
      * @return the providers to register, each already proved to work on this build
      */
     public static List<InventoryProvider> probe(List<String> report) {
-        List<InventoryProvider> providers = new ArrayList<>(2);
-        bindCurios(report).ifPresent(providers::add);
-        bindCosmetic(report).ifPresent(providers::add);
+        BOUND_MOD_IDS.clear();
+        List<InventoryProvider> providers = new ArrayList<>(3);
+        bindCurios(report).ifPresent(p -> {
+            BOUND_MOD_IDS.add(CURIOS_ID);
+            providers.add(p);
+        });
+        bindCosmetic(report).ifPresent(p -> {
+            BOUND_MOD_IDS.add(COSMETIC_ID);
+            providers.add(p);
+        });
+        bindImmersiveJewelry(report).ifPresent(p -> {
+            BOUND_MOD_IDS.add(IMMERSIVE_JEWELRY_ID);
+            providers.add(p);
+        });
         return providers;
     }
 
@@ -65,7 +84,7 @@ public final class ExternalInventoryAdapters {
             Class<?> handler = Class.forName("top.theillusivec4.curios.api.type.capability.ICuriosItemHandler");
             Method equipped = handler.getMethod("getEquippedCurios");
             report.add(CURIOS_ID + " " + version(CURIOS_ID) + ": supported");
-            return java.util.Optional.of(new ReflectiveProvider("curios", inventory, equipped, true));
+            return java.util.Optional.of(new ReflectiveProvider("curios", inventory, equipped, true, false));
         } catch (Throwable t) {
             report.add(CURIOS_ID + " " + version(CURIOS_ID) + ": unsupported build ("
                     + t.getClass().getSimpleName() + "); curio slots are not searchable");
@@ -81,12 +100,37 @@ public final class ExternalInventoryAdapters {
         }
         try {
             Class<?> api = Class.forName("lain.mods.cos.api.CosArmorAPI");
-            Method inventory = api.getMethod("getCosArmorInventory", java.util.UUID.class);
+            Method inventory;
+            try {
+                inventory = api.getMethod("getCAStacks", java.util.UUID.class);
+            } catch (NoSuchMethodException ignored) {
+                inventory = api.getMethod("getCosArmorInventory", java.util.UUID.class);
+            }
             report.add(COSMETIC_ID + " " + version(COSMETIC_ID) + ": supported");
-            return java.util.Optional.of(new ReflectiveProvider("cosmetic_armor", inventory, null, false));
+            return java.util.Optional.of(new ReflectiveProvider("cosmetic_armor", inventory, null, false, true));
         } catch (Throwable t) {
             report.add(COSMETIC_ID + " " + version(COSMETIC_ID) + ": unsupported build ("
                     + t.getClass().getSimpleName() + "); cosmetic slots are not searchable");
+            return java.util.Optional.empty();
+        }
+    }
+
+    // --- Immersive Jewelry (built-in slots when Curios is inactive) ----------------------------------
+
+    private static java.util.Optional<InventoryProvider> bindImmersiveJewelry(List<String> report) {
+        if (!loaded(IMMERSIVE_JEWELRY_ID)) {
+            return java.util.Optional.empty();
+        }
+        try {
+            Class<?> slots = Class.forName("com.otectus.immersivejewelry.equipment.builtin.BuiltinSlots");
+            Method inventory = slots.getMethod("get",
+                    Class.forName("net.minecraft.world.entity.player.Player"));
+            report.add(IMMERSIVE_JEWELRY_ID + " " + version(IMMERSIVE_JEWELRY_ID) + ": supported");
+            return java.util.Optional.of(new ReflectiveProvider(
+                    "immersive_jewelry", inventory, null, true, true));
+        } catch (Throwable t) {
+            report.add(IMMERSIVE_JEWELRY_ID + " " + version(IMMERSIVE_JEWELRY_ID) + ": unsupported build ("
+                    + t.getClass().getSimpleName() + "); built-in jewelry slots are not searchable");
             return java.util.Optional.empty();
         }
     }
@@ -98,7 +142,8 @@ public final class ExternalInventoryAdapters {
      * handler is exactly the stale reference that makes a rollback land in the wrong container after
      * the owning mod has swapped its backing store.
      */
-    private record ReflectiveProvider(String id, Method accessor, Method equipped, boolean byEntity)
+    private record ReflectiveProvider(String id, Method accessor, Method equipped, boolean byEntity,
+                                      boolean playersOnly)
             implements InventoryProvider {
 
         @Override
@@ -165,13 +210,18 @@ public final class ExternalInventoryAdapters {
         }
 
         private Object handler(LivingEntity subject) {
-            if (subject == null) {
+            if (subject == null || subject.level().isClientSide()) {
+                return null;
+            }
+            if (playersOnly && !(subject instanceof net.minecraft.world.entity.player.Player)) {
                 return null;
             }
             try {
                 Object result = byEntity ? accessor.invoke(null, subject)
                         : accessor.invoke(null, subject.getUUID());
-                if (result instanceof java.util.Optional<?> optional) {
+                if (result instanceof net.minecraftforge.common.util.LazyOptional<?> lazy) {
+                    result = lazy.resolve().orElse(null);
+                } else if (result instanceof java.util.Optional<?> optional) {
                     result = optional.orElse(null);
                 }
                 if (result != null && equipped != null) {

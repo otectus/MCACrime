@@ -58,14 +58,22 @@ class EpicFightInteractShimTest {
     }
 
     @Test
-    void anArmedHandForwardsOnlyWhileTheTriggerIsOnAndItsSneakRuleIsSatisfied() {
-        assertTrue(EpicFightInteractShim.crimeTriggerApplies(true, false, false, false, true));
-        assertFalse(EpicFightInteractShim.crimeTriggerApplies(false, false, false, false, true),
-                "the server has turned the weapon trigger off");
-        assertFalse(EpicFightInteractShim.crimeTriggerApplies(true, true, false, false, true),
-                "sneak is required and the player is not sneaking");
-        assertTrue(EpicFightInteractShim.crimeTriggerApplies(true, true, true, false, true));
+    void anArmedHandWithoutRestraintIsLeftToMcaScreen() {
+        assertFalse(EpicFightInteractShim.crimeTriggerApplies(true, false, false, false, true),
+                "armed hands no longer hijack right-click when the player opens MCA's menu");
+        assertFalse(EpicFightInteractShim.crimeTriggerApplies(false, false, false, false, true));
+        assertFalse(EpicFightInteractShim.crimeTriggerApplies(true, true, true, false, true));
         assertFalse(EpicFightInteractShim.crimeTriggerApplies(true, false, false, false, false),
                 "an empty or unqualified hand is left to MCA's own screen");
+    }
+
+    @Test
+    void sevenArgOverloadForwardsToolsAndButtonBackedWeapons() {
+        assertTrue(EpicFightInteractShim.crimeTriggerApplies(false, false, false, false, true, false, false),
+                "keys, lockpicks, chains and cutting tools must forward even without the MCA screen button");
+        assertTrue(EpicFightInteractShim.crimeTriggerApplies(false, false, false, false, false, true, true),
+                "drawn weapon forwards when the MCA Crime button is shown");
+        assertFalse(EpicFightInteractShim.crimeTriggerApplies(true, false, false, false, false, true, false),
+                "drawn weapon alone does not forward when the MCA Crime button is hidden");
     }
 }

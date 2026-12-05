@@ -85,9 +85,19 @@ public final class ImbueHandler {
                 continue;
             }
             PhysicalRestraintState state = data == null ? null : data.physicalRestraint(subjectId);
-            int worn = RestraintEnchantments.levelOn(state, CrimeEnchantKind.IMBUE);
+            int worn = 0;
+            if (state != null) {
+                UUID captorId = captor.getUUID();
+                for (dev.otectus.mcacrime.restraint.RestraintSlot slot : dev.otectus.mcacrime.restraint.RestraintSlot.values()) {
+                    dev.otectus.mcacrime.restraint.AppliedRestraint applied = state.slot(slot).orElse(null);
+                    if (applied != null && applied.applier() != null
+                            && applied.applier().entityId().filter(captorId::equals).isPresent()) {
+                        worn = Math.max(worn, RestraintEnchantments.levelOn(applied, CrimeEnchantKind.IMBUE));
+                    }
+                }
+            }
             if (worn <= 0) {
-                continue; // the index is a second old; the authority is what they are wearing now
+                continue; // the index is a second old; the authority is what they are wearing now for this captor
             }
             level = Math.max(level, worn);
             recipients.add(subject);

@@ -39,31 +39,58 @@ public final class NpcEscrowDelivery {
         }
         counter = 0;
         CrimeWorldData data = CrimeWorldData.get(server);
-        Set<UUID> owners = new LinkedHashSet<>();
+        Set<UUID> seenNonVillagers = new LinkedHashSet<>();
+        Set<UUID> deliveredOwners = new LinkedHashSet<>();
+        long now = server.overworld().getGameTime();
         for (PropertyLot lot : data.propertyLotsView()) {
-            if (server.getPlayerList().getPlayer(lot.owner()) == null) {
-                owners.add(lot.owner());
+            if (lot.heldForCustody()) {
+                continue;
             }
-            if (owners.size() >= OWNERS_PER_PASS) {
+            UUID owner = lot.owner();
+            if (deliveredOwners.contains(owner) || seenNonVillagers.contains(owner)
+                    || server.getPlayerList().getPlayer(owner) != null || data.isCaptive(owner)) {
+                seenNonVillagers.add(owner);
+                continue;
+            }
+            if (deliverVillager(server, data, owner, now)) {
+                deliveredOwners.add(owner);
+            } else {
+                seenNonVillagers.add(owner);
+            }
+            if (deliveredOwners.size() >= OWNERS_PER_PASS) {
                 break;
             }
         }
-        long now = server.overworld().getGameTime();
-        for (UUID owner : owners) {
-            Container pockets = null;
-            for (ServerLevel level : server.getAllLevels()) {
-                Entity entity = level.getEntity(owner);
-                if (entity != null && McaCompat.isMcaVillager(entity)) {
-                    pockets = McaCompat.villagerInventory(entity).orElse(null);
-                    break;
-                }
-            }
-            if (pockets == null) {
-                continue;
-            }
-            Container into = pockets;
-            PropertyEscrow.deliverPending(data, owner, lot -> handover(into, lot), now);
+    }
+
+    /** Attempts immediate escrow return to one loaded villager owner when their custody ends. */
+    public static void deliverForOwner(@javax.annotation.Nullable MinecraftServer server,
+                                       @javax.annotation.Nullable UUID owner) {
+        if (server == null || owner == null || !ServerMutationGate.allows(server)) {
+            return;
         }
+        CrimeWorldData data = CrimeWorldData.get(server);
+        if (data.isCaptive(owner) || data.propertyEscrowFor(owner).isEmpty()) {
+            return;
+        }
+        deliverVillager(server, data, owner, server.overworld().getGameTime());
+    }
+
+    private static boolean deliverVillager(MinecraftServer server, CrimeWorldData data, UUID owner, long now) {
+        Container pockets = null;
+        for (ServerLevel level : server.getAllLevels()) {
+            Entity entity = level.getEntity(owner);
+            if (entity != null && McaCompat.isMcaVillager(entity)) {
+                pockets = McaCompat.villagerInventory(entity).orElse(null);
+                break;
+            }
+        }
+        if (pockets == null) {
+            return false;
+        }
+        Container into = pockets;
+        PropertyEscrow.deliverPending(data, owner, lot -> handover(into, lot), now);
+        return true;
     }
 
     /** Returns the exact remainder of one lot after putting what fits into {@code pockets}. */

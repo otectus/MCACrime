@@ -190,7 +190,7 @@ public class SafeBlockEntity extends RandomizableContainerBlockEntity
 
     /** How many slots the menu shows. Overflow above this is carried, not shown and not lost. */
     public int menuSlots() {
-        return SafeInventoryPolicy.menuSlots(getContainerSize());
+        return SafeInventoryPolicy.menuSlots(Math.min(getContainerSize(), SafeInventoryPolicy.configuredSlots()));
     }
 
     @Override

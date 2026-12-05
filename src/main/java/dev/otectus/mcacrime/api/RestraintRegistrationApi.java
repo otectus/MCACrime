@@ -63,9 +63,9 @@ public final class RestraintRegistrationApi {
     private RestraintRegistrationApi() {
     }
 
-    /** Whether registrations are still being accepted. True only during mod setup. */
+    /** Whether registrations are still being accepted. True through mod setup until load complete. */
     public static boolean open() {
-        return RestraintDefinitions.registrationOpen();
+        return RestraintDefinitions.registrationOpen() && InventoryProviders.registrationOpen();
     }
 
     /**

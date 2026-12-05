@@ -64,8 +64,9 @@ public final class RelationshipConsequences {
         // particular villager feels about you, so there is nothing to double up on above this line.
         // Community standing is the part that can be counted twice, and is handled below.
         if (!dev.otectus.mcacrime.config.CrimeWorldSettings.resolve(level).observations()) {
-            applyVillagePenalty(level, offender, event.getCrimeType(), event.getRecordView()
-                    .flatMap(dev.otectus.mcacrime.api.model.CrimeRecordView::community).orElse(null));
+            applyVillagePenalty(level, offender, event.getCrimeType(),
+                    event.getRecordView().map(CrimeRecordView::id).orElse(null),
+                    event.getRecordView().flatMap(CrimeRecordView::community).orElse(null));
         }
     }
 
@@ -150,24 +151,29 @@ public final class RelationshipConsequences {
      */
     private static void applyVillagePenalty(ServerLevel level, ServerPlayer offender,
                                             net.minecraft.resources.ResourceLocation crimeType,
+                                            @Nullable UUID recordId,
                                             @Nullable CrimeCommunityKey community) {
         int repDrop = McaCrimeConfig.COMMON.villageRepDrop.get();
         if (repDrop <= 0 || level.getServer() == null || community == null) {
             return;
         }
+        CrimeWorldData data = CrimeWorldData.get(level.getServer());
+        if (recordId != null && data.recordById(recordId)
+                .map(dev.otectus.mcacrime.ledger.CrimeRecord::localPenaltyApplied).orElse(false)) {
+            return;
+        }
         if (CrimeIntegrationHooks.willRecordCanonically(level.getServer(), crimeType)) {
             return;
         }
-        CrimeWorldData.get(level.getServer()).addReputation(community, offender.getUUID(), -repDrop);
+        data.addReputation(community, offender.getUUID(), -repDrop);
+        if (recordId != null) {
+            data.recordById(recordId).ifPresent(record -> data.replaceRecord(record.withLocalPenaltyApplied()));
+        }
     }
 
     /**
      * Applies the village penalty that was skipped because a companion mod was expected to record the
-     * deed, after that delivery has definitively failed.
-     *
-     * <p>Without this, a crime whose civic record never arrived would cost the player nothing publicly
-     * at all — the local penalty suppressed in favour of a write that never happened. Late and local
-     * is a better answer than silently free.
+     * deed, after that delivery has definitively failed (or the outbox lacked capacity).
      */
     public static void applyDeferredVillagePenalty(MinecraftServer server, @Nullable UUID recordId) {
         int repDrop = McaCrimeConfig.COMMON.villageRepDrop.get();
@@ -175,11 +181,34 @@ public final class RelationshipConsequences {
             return;
         }
         CrimeWorldData data = CrimeWorldData.get(server);
-        data.recordById(recordId).ifPresent(record -> record.communityKey().ifPresent(community -> {
-            data.addReputation(community, record.offender(), -repDrop);
-            McaCrime.LOGGER.info("MCA: Crime applied its own village standing penalty for crime {} after the "
-                    + "cross-mod record could not be delivered.", recordId);
-        }));
+        data.recordById(recordId).ifPresent(record -> {
+            if (record.localPenaltyApplied()) {
+                return;
+            }
+            record.communityKey().ifPresent(community -> {
+                data.addReputation(community, record.offender(), -repDrop);
+                data.replaceRecord(record.withLocalPenaltyApplied());
+                McaCrime.LOGGER.info("MCA: Crime applied its own village standing penalty for crime {} after the "
+                        + "cross-mod record could not be delivered.", recordId);
+            });
+        });
+    }
+
+    /**
+     * Applies local {@code villageRepRise} at most once per rescue episode using a durable one-shot receipt.
+     */
+    public static void applyRescueStandingOnce(@Nullable MinecraftServer server, @Nullable UUID rescuerId,
+                                               @Nullable CrimeCommunityKey community, @Nullable UUID receiptKey) {
+        int rise = McaCrimeConfig.COMMON.villageRepRise.get();
+        if (server == null || rescuerId == null || community == null || receiptKey == null || rise <= 0) {
+            return;
+        }
+        CrimeWorldData data = CrimeWorldData.get(server);
+        if (data.hasOneShotReceipt(receiptKey)) {
+            return;
+        }
+        data.recordOneShotReceipt(receiptKey);
+        data.addReputation(community, rescuerId, rise);
     }
 
     /**

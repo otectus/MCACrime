@@ -249,6 +249,7 @@ public final class ThiefOccupationLifecycle {
         }
         if (!ThiefWorksiteService.arrived(site.pos(), entity.getX(), entity.getY(), entity.getZ(),
                 ThiefWorksiteService.ARRIVAL_DISTANCE)) {
+            ThiefWorksiteService.approach(entity, site);
             return record;
         }
         OccupationTransitionResult result = jobs.requestThiefOccupation(OccupationRequest.station(
@@ -258,8 +259,9 @@ public final class ThiefOccupationLifecycle {
             OccupationCompat.releaseTicket(level, site.pos());
             return record.withReservation(null, 0L);
         }
-        // requestThiefOccupation has already written the committed record; re-read is the caller's job.
-        return record.withReservation(null, 0L).withWorksite(site).withStatus(result.status());
+        CriminalVillagerRecord committed = CrimeWorldData.get(level.getServer()).criminalVillager(record.villager());
+        return committed != null ? committed
+                : record.withReservation(null, 0L).withWorksite(site).withStatus(result.status());
     }
 
     /** Death: release the claim and retire, after the existing death/loot handling has run. */

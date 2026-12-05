@@ -63,9 +63,11 @@ public final class VictimMemoryService {
         if (victim == null || !McaCompat.isMcaVillager(victim) || !ServerMutationGate.allows(level.getServer())
                 || !McaCrimeConfig.COMMON.enableVictimMemory.get()) return;
         long now = level.getGameTime();
-        // A blindfolded or sleeping victim cannot remember an identity the perception service withheld.
-        boolean identified = !actor.isInvisible() && victim.hasLineOfSight(actor)
-                && !victim.hasEffect(net.minecraft.world.effect.MobEffects.BLINDNESS) && !McaCompat.isVillagerSleeping(victim);
+        // A blindfolded, sanded, or sleeping victim cannot remember an identity the perception service withheld.
+        boolean identified = !actor.isInvisible()
+                && dev.otectus.mcacrime.ai.NpcAwareness.canSeeNow(victim, actor)
+                && !victim.hasEffect(net.minecraft.world.effect.MobEffects.BLINDNESS)
+                && !McaCompat.isVillagerSleeping(victim);
         if (victim.isAlive() && identified) {
             remember(level.getServer(), victim.getUUID(), create(actor.getUUID(), victim.getUUID(), incident,
                     CrimeMemoryCategory.of(crime, robbery), now, awareness, 1, false), "created");

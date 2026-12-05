@@ -424,8 +424,8 @@ public final class McaCrimeConfig {
         // contraband (0.7.0) -- read by item/contraband and enforcement/Contraband*
         public final ForgeConfigSpec.BooleanValue enableContraband;
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> illegalItems;
-        public final ForgeConfigSpec.LongValue contrabandHeat;
-        public final ForgeConfigSpec.LongValue contrabandKarma;
+        public final ForgeConfigSpec.IntValue contrabandHeat;
+        public final ForgeConfigSpec.IntValue contrabandKarma;
         public final ForgeConfigSpec.BooleanValue perItemStackHeat;
         public final ForgeConfigSpec.ConfigValue<String> contrabandDiscoveryMode;
         public final ForgeConfigSpec.DoubleValue contrabandSearchRadius;
@@ -588,7 +588,7 @@ public final class McaCrimeConfig {
         public final ForgeConfigSpec.ConfigValue<List<? extends String>> lawfulPersonalities;
         public final ForgeConfigSpec.IntValue personalityLoyaltyBonus;
         public final ForgeConfigSpec.IntValue personalityLoyaltyPenalty;
-        public final ForgeConfigSpec.LongValue loyaltyMaxCrimeHeat;
+        public final ForgeConfigSpec.IntValue loyaltyMaxCrimeHeat;
         public final ForgeConfigSpec.BooleanValue notifyOnLoyalWitness;
 
         // ambient messages + chat coloring (§10.3) — read by AmbientMessages / ChatNameColor
@@ -650,6 +650,7 @@ public final class McaCrimeConfig {
         public final ForgeConfigSpec.BooleanValue capitalsEnabled;
         public final ForgeConfigSpec.BooleanValue capitalsReadPlayerWarrants;
         public final ForgeConfigSpec.BooleanValue decreesEnabled;
+        public final ForgeConfigSpec.BooleanValue externalWarrantsEnabled;
         public final ForgeConfigSpec.IntValue decreesDurationTicks;
         public final ForgeConfigSpec.IntValue decreesCooldownTicks;
         public final ForgeConfigSpec.IntValue decreesMaxOpenPerCapital;
@@ -1025,15 +1026,15 @@ public final class McaCrimeConfig {
                     .defineInRange("speechRadius", 16.0, 4.0, 64.0);
             dialogueMessageFormat = b.comment(
                     "How a spoken line is laid out in chat. %1$s is the villager's name, %2$s the line.",
-                    "The default matches MCA Conversations' chat mode so both mods read alike;",
+                    "Defaults to MCA's \"%1$s: %2$s\" style;",
                     "a template missing either placeholder falls back to \"%1$s: %2$s\".")
-                    .define("dialogueMessageFormat", "<%1$s> %2$s");
+                    .define("dialogueMessageFormat", "%1$s: %2$s");
             dialogueNameColor = b.comment(
-                    "Hex colour for the villager's name in spoken lines, e.g. #FFC34D (Conversations' gold).",
+                    "Hex colour (#RRGGBB) for the villager's name in spoken lines, or empty for MCA's default plain white.",
                     "An unparseable value leaves the name uncoloured.")
-                    .define("dialogueNameColor", "#FFC34D");
-            dialogueNameBold = b.comment("Whether the villager's name in spoken lines is bold.")
-                    .define("dialogueNameBold", true);
+                    .define("dialogueNameColor", "");
+            dialogueNameBold = b.comment("Whether the villager's name in spoken lines is bold (false matches MCA).")
+                    .define("dialogueNameBold", false);
             b.pop();
 
             b.comment("RESERVED, no effect in this release. These cap the reward sources in",
@@ -2017,18 +2018,18 @@ public final class McaCrimeConfig {
                     .defineInRange("patrolCooldownTicks", 12000, 1200, 240000);
             guardPatrolWaypoints = b.comment("How many waypoints a patrol route has.")
                     .defineInRange("patrolWaypoints", 4, 2, 8);
-            guardRewardPatrol = b.comment("Emeralds for a completed patrol.")
+            guardRewardPatrol = b.comment("Reward (in active currency units) for a completed patrol.")
                     .defineInRange("rewardPatrol", 2, 0, 64);
             guardRewardHandover = b.comment(
-                    "Emeralds for delivering a lawfully captured suspect into a cell. Never paid for a",
+                    "Reward (in active currency units) for delivering a lawfully captured suspect into a cell. Never paid for a",
                     "cooperative re-arrest of the same person, a prisoner moved between cells, or a crime the",
                     "officer or an accomplice caused.")
                     .defineInRange("rewardHandover", 6, 0, 64);
-            guardRewardRecovery = b.comment("Emeralds for returning somebody else's stolen goods to their escrow.")
+            guardRewardRecovery = b.comment("Reward (in active currency units) for returning somebody else's stolen goods to their escrow.")
                     .defineInRange("rewardRecovery", 4, 0, 64);
-            guardRewardRescue = b.comment("Emeralds for rescuing a captive held by somebody else.")
+            guardRewardRescue = b.comment("Reward (in active currency units) for rescuing a captive held by somebody else.")
                     .defineInRange("rewardRescue", 8, 0, 64);
-            guardRewardInvestigation = b.comment("Emeralds for closing an investigation task with a witness account.")
+            guardRewardInvestigation = b.comment("Reward (in active currency units) for closing an investigation task with a witness account.")
                     .defineInRange("rewardInvestigation", 3, 0, 64);
             guardTaskExpiryTicks = b.comment("How long an accepted task stays open before it lapses.")
                     .defineInRange("taskExpiryTicks", 48000, 2400, 1_000_000);
@@ -2244,10 +2245,10 @@ public final class McaCrimeConfig {
 
             b.push("weaponTrigger");
             weaponTriggerEnabled = b.comment(
-                    "Right-clicking an MCA villager while holding a weapon opens the Crime menu.",
-                    "While this is on, right-click gifting of a weapon to a villager is pre-empted: blacklist",
-                    "the item under [weapons] or turn this off to gift it.")
-                    .define("enabled", true);
+                    "Legacy toggle (deprecated in 0.8.1, default false): right-clicking an MCA villager",
+                    "with a weapon no longer hijacks MCA's villager interaction screen. Open the Crime",
+                    "menu from the 'Crime' button on MCA's interaction menu or via key.mcacrime.crime_menu.")
+                    .define("enabled", false);
             weaponTriggerRequireSneak = b.comment("Require sneaking as well as a weapon before the menu opens.")
                     .define("requireSneak", false);
             weaponTriggerAllowOffHand = b.comment("Also open the menu for an off-hand weapon interaction.")
@@ -2367,11 +2368,11 @@ public final class McaCrimeConfig {
                     .defineList("illegalItems", List.of(), o -> o instanceof String);
             contrabandHeat = b.comment(
                     "Heat one contraband charge adds, or -1 to use the crime type's own value.")
-                    .defineInRange("contrabandHeat", -1L, -1L, 100000L);
+                    .defineInRange("contrabandHeat", -1, -1, 100000);
             contrabandKarma = b.comment(
                     "Karma one contraband charge applies, or -1 to use the crime type's own value.",
                     "A positive number here is still applied as the crime type would apply it.")
-                    .defineInRange("contrabandKarma", -1L, -1L, 100000L);
+                    .defineInRange("contrabandKarma", -1, -1, 100000);
             perItemStackHeat = b.comment(
                     "Charge once per distinct illegal item found rather than once for the whole search.")
                     .define("perItemStackHeat", false);
@@ -2462,7 +2463,7 @@ public final class McaCrimeConfig {
             personalityLoyaltyBonus = b.defineInRange("personalityLoyaltyBonus", 20, 0, 500);
             personalityLoyaltyPenalty = b.defineInRange("personalityLoyaltyPenalty", 20, 0, 500);
             loyaltyMaxCrimeHeat = b.comment("Family never cover for an offender whose Heat is above this.")
-                    .defineInRange("loyaltyMaxCrimeHeat", 60L, 0L, 100_000L);
+                    .defineInRange("loyaltyMaxCrimeHeat", 60, 0, 100_000);
             notifyOnLoyalWitness = b.comment("Tell the offender that a relative saw it and said nothing.")
                     .define("notifyOnLoyalWitness", true);
             b.pop();
@@ -2716,6 +2717,11 @@ public final class McaCrimeConfig {
             decreesEnabled = b.comment(
                     "Whether a ruler may issue royal decrees at all.")
                     .define("enabled", true);
+            externalWarrantsEnabled = b.comment(
+                    "Whether a registered civil authority (MCA: Kingdoms' fiscal-enforcement contract) may ask the",
+                    "guards to bring in a debtor (0.8.2). Independent of MCA Capitals and of royal decrees. Off: no",
+                    "new external warrant is accepted and every existing one is kept but not enforced.")
+                    .define("externalWarrants", true);
             decreesDurationTicks = b.comment(
                     "How long a decree stands, in overworld game ticks, counted whether or not the target is",
                     "online. 72000 is three in-game days. A decree bound to a running sentence does not",
@@ -2774,6 +2780,7 @@ public final class McaCrimeConfig {
         public final ForgeConfigSpec.IntValue hudOffsetY;
         public final ForgeConfigSpec.BooleanValue maskHidesNameTag;
         public final ForgeConfigSpec.EnumValue<SandParticleMode> sandParticles;
+        public final ForgeConfigSpec.EnumValue<PatrolWaypointStyle> patrolWaypointStyle;
 
         Client(ForgeConfigSpec.Builder b) {
             b.push("client");
@@ -2850,6 +2857,12 @@ public final class McaCrimeConfig {
                     "How much dust a sand burst throws up. Presentation only: REDUCED and OFF change",
                     "nothing the server decides, and a blinded NPC is exactly as blind either way.")
                     .defineEnum("sandParticles", SandParticleMode.NORMAL);
+            patrolWaypointStyle = b.comment(
+                    "How active guard patrol waypoints are displayed to the assigned officer (0.8.1).",
+                    "FULL shows the HUD tracker, in-world beacon beam, ground markers, and ambient particles;",
+                    "MINIMAL shows the HUD tracker and a compact ground marker; HUD_ONLY disables world markers;",
+                    "OFF disables both patrol HUD and world markers.")
+                    .defineEnum("patrolWaypointStyle", PatrolWaypointStyle.FULL);
             b.pop();
         }
     }
@@ -2894,5 +2907,13 @@ public final class McaCrimeConfig {
     public enum NameColorMode {
         FULL,
         PREFIX_ONLY
+    }
+
+    /** How guard patrol waypoints are shown to the assigned officer (0.8.1). */
+    public enum PatrolWaypointStyle {
+        FULL,
+        MINIMAL,
+        HUD_ONLY,
+        OFF
     }
 }

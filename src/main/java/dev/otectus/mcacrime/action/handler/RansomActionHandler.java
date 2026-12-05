@@ -23,7 +23,8 @@ public final class RansomActionHandler implements CrimeActionHandler {
 
     @Override
     public ActionAvailability evaluate(CrimeActor actor, LivingEntity target, ServerLevel level, long now) {
-        return CustodyRegistry.isActiveKidnapperOf(level.getServer(), actor.id(), target.getUUID())
+        return dev.otectus.mcacrime.restraint.RestraintService.hostileTargetPermitted(target)
+                && CustodyRegistry.isActiveKidnapperOf(level.getServer(), actor.id(), target.getUUID())
                 ? ActionAvailability.available() : ActionAvailability.hidden("mcacrime.ransom.notholding");
     }
 
@@ -35,8 +36,8 @@ public final class RansomActionHandler implements CrimeActionHandler {
         ServerPlayer player = actor.asPlayer();
         if (player == null) return ActionResult.rejected("mcacrime.ransom.notholding");
         int result = RansomService.demandFor(player, target.getUUID());
-        // RansomService reports its own refusal reason; suppress the generic follow-up in that case.
-        return result == 1 ? ActionResult.accepted("mcacrime.ransom.demanded")
+        // RansomService reports its own outcome and refusal reasons with formatted currency amounts.
+        return result == 1 ? ActionResult.accepted("mcacrime.action.feedback_sent")
                 : ActionResult.rejected("mcacrime.action.feedback_sent");
     }
 

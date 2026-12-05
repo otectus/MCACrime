@@ -35,7 +35,7 @@ class EvidenceReturnTest {
     @Test
     void aLawfulSeizureBecomesAnEscrowLotOwedToItsOwner() {
         String ledger = read(LEDGER);
-        assertTrue(ledger.contains("PropertyLot.ofStack(transferId, subject, taken, transferId, now)"),
+        assertTrue(ledger.contains("PropertyLot.ofStack(lotId, subject, taken, transferId, now)"),
                 "the lot names the subject as owner and the transfer as its source");
         assertTrue(ledger.contains("data.putPropertyLot(lot).stored()"),
                 "the lot goes into the escrow the recovery ledger already reads");

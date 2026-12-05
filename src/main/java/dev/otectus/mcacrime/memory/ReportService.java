@@ -287,7 +287,12 @@ public final class ReportService {
                 .count() > 1) return;
         world.recordById(report.incidentId()).ifPresent(record ->
                 dev.otectus.mcacrime.integration.CrimeIntegrationHooks.onCommitted(server, record.view()));
-        if (dev.otectus.mcacrime.integration.CrimeIntegrationHooks.willRecordCanonically(server, report.actionId())) return;
+        boolean fallbackApplied = world.recordById(report.incidentId())
+                .map(CrimeRecord::localPenaltyApplied).orElse(false);
+        if (fallbackApplied
+                || dev.otectus.mcacrime.integration.CrimeIntegrationHooks.willRecordCanonically(server, report.actionId())) {
+            return;
+        }
         int drop = McaCrimeConfig.COMMON.villageRepDrop.get();
         if (drop <= 0) {
             return;

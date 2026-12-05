@@ -74,52 +74,39 @@ public final class CrimeIntegrationHooks {
     }
 
     /**
-     * Queues the civic incident for a freshly committed case.
+     * Queues the civic incident and settlement reaction for a freshly committed case.
      *
-     * <p>Called from inside the commit, before the events are posted, so the record and the operation
-     * land in one dirty cycle.
+     * @return true when a Reputation operation was queued
      */
-    public static void onCommitted(MinecraftServer server, CrimeRecordView view) {
-        if (server == null || view == null) {
-            return;
-        }
-        boolean delivering = McaCrimeConfig.COMMON.enableReputation.get();
-        // With delivery to MCA: Reputation switched off, one thing can still be ours: the Chronicle entry
-        // Townstead's own bridge stops writing once Reputation is installed (it then no longer reads
-        // CrimeCommittedEvent). The routing table decides whether that gap is ours; the knowledge gate
-        // below applies to it unchanged.
-        if (!delivering && !TownsteadChronicles.publishes(server,
-                dev.otectus.mcacrime.compat.TownsteadChronicleRouting.Family.PLAYER_DEED)) {
-            return;
-        }
-        if (!isPlayerAttributed(view)) {
-            // An NPC thief's theft is a real case in our ledger and has nothing to do with anybody's
-            // civic standing. Sending it across would open a standing record keyed by a villager's
-            // UUID, and under MCA: Reputation 0.6.0 attach public profile evidence to it -- a
-            // villager who is "known for" theft, in a system that only describes players.
-            return;
+    public static boolean onCommitted(MinecraftServer server, CrimeRecordView view) {
+        if (server == null || view == null || !isPlayerAttributed(view)) {
+            return false;
         }
         // Personal records become public only after identified information reaches an authority.
         if (dev.otectus.mcacrime.config.CrimeWorldSettings.resolve(server).observations()
                 && !"jailbreak".equals(view.context().get("detection")) && !"command".equals(view.context().get("detection"))
                 && CrimeWorldData.get(server).reportsAgainst(view.offenderId()).stream().noneMatch(report ->
-                        report.incidentId().equals(view.id()) && report.supportsArrest(McaCrimeConfig.COMMON.reportConfidenceThreshold.get()))) return;
+                        report.incidentId().equals(view.id()) && report.supportsArrest(McaCrimeConfig.COMMON.reportConfidenceThreshold.get()))) {
+            return false;
+        }
         Optional<ResourceLocation> incident = CrimeIncidentMapping.incidentFor(view.crimeType());
         if (incident.isEmpty() || view.community().isEmpty()) {
             // No civic meaning, or no community to record it against. A crime in the wilderness is
             // still a crime; it just is not anybody's business.
-            return;
+            return false;
+        }
+        // Settlement reactions and Chronicle gap-fills depend only on the crime becoming public in
+        // a community, never on whether MCA: Reputation is enabled or holding authority (BUG-004).
+        TownsteadReactions.onPublicIncident(server, view);
+
+        if (!McaCrimeConfig.COMMON.enableReputation.get()) {
+            return false;
         }
         if (CrimeIncidentMapping.overlapsNativeDetection(view.crimeType())
                 && !ReputationBridge.holdsAuthority()) {
             // MCA: Reputation is still detecting this deed itself. Queuing it would produce a second
             // incident for one swing the moment the bridge came up.
-            return;
-        }
-        if (!delivering) {
-            // Only the Chronicle gap-fill; reactions stay with the delivering path, as before.
-            TownsteadReactions.chronicleDeed(server, view);
-            return;
+            return false;
         }
 
         CompoundTag payload = new CompoundTag();
@@ -130,15 +117,76 @@ public final class CrimeIntegrationHooks {
         payload.putLong(IntegrationTargets.PAYLOAD_GAME_TIME, view.committedGameTime());
         payload.put(IntegrationTargets.PAYLOAD_COMMUNITY, view.community().get().save());
 
-        enqueue(server, CrimeIntegrationOperation.create(UUID.randomUUID(),
+        boolean queued = enqueue(server, CrimeIntegrationOperation.create(UUID.randomUUID(),
                 IntegrationTargets.REPUTATION_RECORD_INCIDENT, view.offenderId(), view.id(),
                 IntegrationTargets.ACTION_CREATE, payload, view.committedGameTime()));
+        if (!queued && willRecordCanonically(server, view.crimeType())) {
+            dev.otectus.mcacrime.relationship.RelationshipConsequences
+                    .applyDeferredVillagePenalty(server, view.id());
+        }
+        return queued;
+    }
 
-        // The settlement's own reaction to the same moment, queued on the same outbox and routed
-        // separately. Here rather than at the top of this method on purpose: everything above is the
-        // knowledge gate -- attributed to a player, reported to an authority, in a community -- and a
-        // village reacting to something that did not pass it would be reacting to private information.
-        TownsteadReactions.onPublicIncident(server, view);
+    /**
+     * Records civic goodwill for a hostage/captive rescue, routing to MCA: Reputation when active
+     * and falling back to once-per-episode local standing otherwise (INC-001).
+     */
+    public static void onCaptiveRescued(@javax.annotation.Nullable MinecraftServer server,
+                                        @javax.annotation.Nullable net.minecraft.server.level.ServerPlayer rescuer,
+                                        @javax.annotation.Nullable net.minecraft.world.entity.LivingEntity rescued,
+                                        @javax.annotation.Nullable UUID custodyId) {
+        if (server == null || rescuer == null || rescued == null
+                || !(rescued.level() instanceof net.minecraft.server.level.ServerLevel level)) {
+            return;
+        }
+        Optional<dev.otectus.mcacrime.api.model.CrimeCommunityKey> community =
+                dev.otectus.mcacrime.detect.CrimeCommunityResolver.resolve(rescued, level);
+        if (community.isEmpty()) {
+            return;
+        }
+        long now = level.getGameTime();
+        UUID episodeId = custodyId != null ? custodyId
+                : UUID.nameUUIDFromBytes(("rescue:" + rescuer.getUUID() + ":" + rescued.getUUID() + ":" + now)
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        UUID receiptKey = UUID.nameUUIDFromBytes(("rescue_standing:" + episodeId + ":" + rescuer.getUUID())
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        if (!McaCrimeConfig.COMMON.enableReputation.get()
+                || !dev.otectus.mcacrime.compat.OptionalMods.installed("mcareputation")) {
+            dev.otectus.mcacrime.relationship.RelationshipConsequences.applyRescueStandingOnce(
+                    server, rescuer.getUUID(), community.get(), receiptKey);
+            return;
+        }
+
+        java.util.Set<UUID> witnesses = new java.util.TreeSet<>();
+        witnesses.add(rescued.getUUID());
+        witnesses.addAll(dev.otectus.mcacrime.detect.WitnessChecker.resolve(level, rescuer, rescued).witnessIds());
+
+        CompoundTag payload = new CompoundTag();
+        payload.putString(IntegrationTargets.PAYLOAD_INCIDENT_TYPE, CrimeIncidentMapping.CAPTIVE_RESCUED.toString());
+        payload.putString(IntegrationTargets.PAYLOAD_DEDUPE_KEY,
+                "captive-rescued:" + episodeId + ":" + rescuer.getUUID());
+        payload.putLong(IntegrationTargets.PAYLOAD_GAME_TIME, now);
+        payload.put(IntegrationTargets.PAYLOAD_COMMUNITY, community.get().save());
+        payload.putUUID(IntegrationTargets.PAYLOAD_SUBJECT_ID, rescued.getUUID());
+        payload.putString(IntegrationTargets.PAYLOAD_SUBJECT_NAME,
+                dev.otectus.mcacrime.compat.McaCompat.getVillagerDisplayName(rescued).getString());
+        payload.putString(IntegrationTargets.PAYLOAD_SUBJECT_ROLE,
+                dev.otectus.mcacrime.compat.McaCompat.isGuard(rescued) ? "guard" : "villager");
+        net.minecraft.nbt.ListTag witnessList = new net.minecraft.nbt.ListTag();
+        witnesses.forEach(id -> witnessList.add(net.minecraft.nbt.NbtUtils.createUUID(id)));
+        payload.put(IntegrationTargets.PAYLOAD_WITNESSES, witnessList);
+        payload.putUUID(IntegrationTargets.PAYLOAD_FALLBACK_KEY, receiptKey);
+
+        UUID operationId = UUID.nameUUIDFromBytes(
+                ("mcacrime:captive-rescued:" + episodeId + ":" + rescuer.getUUID())
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        if (!enqueue(server, CrimeIntegrationOperation.create(operationId,
+                IntegrationTargets.REPUTATION_RECORD_INCIDENT, rescuer.getUUID(), episodeId,
+                IntegrationTargets.ACTION_POSITIVE_DEED, payload, now))) {
+            dev.otectus.mcacrime.relationship.RelationshipConsequences.applyRescueStandingOnce(
+                    server, rescuer.getUUID(), community.get(), receiptKey);
+        }
     }
 
     /**
@@ -212,12 +260,14 @@ public final class CrimeIntegrationHooks {
         return "crime-resolution:" + recordId + ":" + revision;
     }
 
-    private static void enqueue(MinecraftServer server, CrimeIntegrationOperation operation) {
+    private static boolean enqueue(MinecraftServer server, CrimeIntegrationOperation operation) {
         if (!CrimeWorldData.get(server).enqueueOperation(operation)) {
             McaCrime.LOGGER.warn("MCA: Crime — the integration outbox is full, so the civic record of crime {} "
                             + "was not queued. The crime itself is committed and unaffected. Check "
                             + "/crime debug integrations for a stuck delivery.",
                     operation.crimeRecordId());
+            return false;
         }
+        return true;
     }
 }

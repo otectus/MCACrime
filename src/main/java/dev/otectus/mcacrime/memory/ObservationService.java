@@ -119,8 +119,8 @@ public final class ObservationService {
                 stored.add(observation);
             }
         } else if (victim != null && dev.otectus.mcacrime.ai.NpcAwareness.canObserveAct(victim) && McaCompat.isMcaVillager(victim)) {
-            boolean faceToFace = !offender.isInvisible() && victim.hasLineOfSight(offender)
-                    && !dev.otectus.mcacrime.effect.SandBlindness.blocksSight(victim, offender)
+            boolean faceToFace = !offender.isInvisible()
+                    && dev.otectus.mcacrime.ai.NpcAwareness.canSeeNow(victim, offender)
                     && !victim.hasEffect(net.minecraft.world.effect.MobEffects.BLINDNESS)
                     && !McaCompat.isVillagerSleeping(victim);
             covered.add(victim.getUUID());
@@ -248,8 +248,8 @@ public final class ObservationService {
         }
         boolean masked = dev.otectus.mcacrime.mask.Masks.isMasked(offender)
                 && McaCrimeConfig.COMMON.maskHidesIdentityFromWitnesses.get();
-        boolean identifies = !masked && !offender.isInvisible() && victim.hasLineOfSight(offender)
-                && !dev.otectus.mcacrime.effect.SandBlindness.blocksSight(victim, offender)
+        boolean identifies = !masked && !offender.isInvisible()
+                && dev.otectus.mcacrime.ai.NpcAwareness.canSeeNow(victim, offender)
                 && !victim.hasEffect(net.minecraft.world.effect.MobEffects.BLINDNESS);
         long expiresAt = observedAt + McaCrimeConfig.COMMON.observationStatuteTicks.get();
         CrimeObservation observation = new CrimeObservation(observationId, incidentId, victim.getUUID(),
@@ -425,8 +425,8 @@ public final class ObservationService {
         // 1. The direct victim, on record's own gate: awake, an MCA villager, not a responder, and in a
         //    state to have reacted at all.
         if (victim != null && dev.otectus.mcacrime.ai.NpcAwareness.canObserveAct(victim) && McaCompat.isMcaVillager(victim)) {
-            boolean faceToFace = !offender.isInvisible() && victim.hasLineOfSight(offender)
-                    && !dev.otectus.mcacrime.effect.SandBlindness.blocksSight(victim, offender)
+            boolean faceToFace = !offender.isInvisible()
+                    && dev.otectus.mcacrime.ai.NpcAwareness.canSeeNow(victim, offender)
                     && !victim.hasEffect(net.minecraft.world.effect.MobEffects.BLINDNESS)
                     && !McaCompat.isVillagerSleeping(victim);
             covered.add(victim.getUUID());

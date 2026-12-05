@@ -1,6 +1,10 @@
 {
   "replace": false,
   "values": [
-    "mcacrime:lockpick"
+    "mcacrime:lockpick",
+    {
+      "id": "#locks:lock_picks",
+      "required": false
+    }
   ]
 }

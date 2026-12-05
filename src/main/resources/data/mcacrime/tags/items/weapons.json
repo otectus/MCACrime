@@ -14,6 +14,30 @@
     {
       "id": "#forge:tools/tridents",
       "required": false
+    },
+    {
+      "id": "#c:tools/bows",
+      "required": false
+    },
+    {
+      "id": "#c:tools/crossbows",
+      "required": false
+    },
+    {
+      "id": "#c:tools/melee_weapons",
+      "required": false
+    },
+    {
+      "id": "#forge:tools/knives",
+      "required": false
+    },
+    {
+      "id": "#farmersdelight:tools/knives",
+      "required": false
+    },
+    {
+      "id": "#irons_spellbooks:staff",
+      "required": false
     }
   ]
 }

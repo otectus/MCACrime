@@ -68,13 +68,12 @@ public final class MugActionHandler implements CrimeActionHandler {
         if (CustodyRegistry.isCaptive(level.getServer(), actor.id())
                 || CustodyRegistry.isCaptive(level.getServer(), target.getUUID()))
             return ActionAvailability.blocked("mcacrime.mug.custody");
-        VillagerCrimeProfile profile = CrimeMemoryService.profile(level.getServer(), target, now / 24000L);
-        OffenderMemory memory = profile.memory(actor.id());
-        if (c.muggingAttemptCooldownTicks.get() > 0 && memory.lastAttempt() > 0L
+        CrimeWorldData world = CrimeWorldData.get(level.getServer());
+        VillagerCrimeProfile profile = world.villagerProfile(target.getUUID()).orElse(null);
+        OffenderMemory memory = profile == null ? null : profile.memory(actor.id());
+        if (c.muggingAttemptCooldownTicks.get() > 0 && memory != null && memory.lastAttempt() > 0L
                 && now - memory.lastAttempt() < c.muggingAttemptCooldownTicks.get())
             return ActionAvailability.blocked("mcacrime.mug.repeat");
-        CrimeWorldData world = CrimeWorldData.get(level.getServer());
-        world.pruneActionCounters(now / 24000L);
         if (world.actionCounter(actorSuccessKey(actor.id(), now)) >= c.muggingActorSuccessCapPerDay.get())
             return ActionAvailability.blocked("mcacrime.mug.daily_limit");
         return ActionAvailability.available();

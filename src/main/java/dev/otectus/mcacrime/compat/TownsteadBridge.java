@@ -392,6 +392,11 @@ public final class TownsteadBridge {
         release();
     }
 
+    /** Whether {@link #bind(MinecraftServer)} has run for the current server lifecycle. */
+    public static boolean isBound() {
+        return bound;
+    }
+
     /** Whether Townstead is installed at all, regardless of what bound. */
     public static boolean installed() {
         try {

@@ -1,6 +1,7 @@
 package dev.otectus.mcacrime.client;
 
 import dev.otectus.mcacrime.network.CaseLedgerS2CPacket;
+import net.minecraft.network.chat.Component;
 
 import java.util.List;
 
@@ -17,6 +18,7 @@ public final class ClientCaseData {
     private static volatile List<CaseLedgerS2CPacket.Row> rows = List.of();
     private static volatile int totalOpen;
     private static volatile long totalDue;
+    private static volatile Component totalDueText = Component.empty();
     private static volatile boolean received;
     private static volatile int revision;
 
@@ -27,6 +29,7 @@ public final class ClientCaseData {
         rows = packet.rows();
         totalOpen = packet.totalOpen();
         totalDue = packet.totalDue();
+        totalDueText = packet.totalDueText();
         received = true;
         revision++;
     }
@@ -35,6 +38,7 @@ public final class ClientCaseData {
         rows = List.of();
         totalOpen = 0;
         totalDue = 0L;
+        totalDueText = Component.empty();
         received = false;
         revision++;
     }
@@ -49,6 +53,10 @@ public final class ClientCaseData {
 
     public static long totalDue() {
         return totalDue;
+    }
+
+    public static Component totalDueText() {
+        return totalDueText;
     }
 
     /**

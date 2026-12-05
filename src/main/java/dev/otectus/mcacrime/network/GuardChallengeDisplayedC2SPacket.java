@@ -17,10 +17,7 @@ public record GuardChallengeDisplayedC2SPacket(UUID encounterId) {
     }
 
     public static void handle(GuardChallengeDisplayedC2SPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        NetworkEvent.Context context = ctx.get();
-        context.setPacketHandled(true);
-        if (!context.getDirection().getReceptionSide().isServer()) return;
-        var player = context.getSender();
-        if (player != null) context.enqueueWork(() -> GuardChallengeService.menuDisplayed(player, msg.encounterId));
+        ServerPacketGuard.accept(ctx, RequestBudget.Category.CHALLENGE_ACK,
+                player -> GuardChallengeService.menuDisplayed(player, msg.encounterId));
     }
 }

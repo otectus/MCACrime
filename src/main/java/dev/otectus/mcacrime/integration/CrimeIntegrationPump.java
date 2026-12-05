@@ -88,6 +88,16 @@ public final class CrimeIntegrationPump {
         // MCA Capitals binds here too (0.7.8): its records are a per-server map, read-only questions,
         // and the operator wants this line beside the other companions' in the log.
         dev.otectus.mcacrime.compat.CapitalsBridge.bind();
+        try {
+            List<String> bridgeProblems = dev.otectus.mcacrime.config.ConfigValidator.validateBoundBridgeIntegrations();
+            if (!bridgeProblems.isEmpty()) {
+                McaCrime.LOGGER.warn("MCA: Crime integration compatibility report ({} issue(s)):",
+                        bridgeProblems.size());
+                bridgeProblems.forEach(p -> McaCrime.LOGGER.warn("  - {}", p));
+            }
+        } catch (Throwable ignored) {
+            // Diagnostics must never stop server startup.
+        }
         if (!McaCrimeConfig.COMMON.replayPendingOperations.get()) {
             return;
         }
@@ -130,6 +140,15 @@ public final class CrimeIntegrationPump {
         dev.otectus.mcacrime.decree.DecreeService.clearRuntime();
         TownsteadReactions.clearAll();
         dev.otectus.mcacrime.detect.CombatExemptions.clearDecisions();
+        dev.otectus.mcacrime.locks.LockService.clearRuntime();
+        dev.otectus.mcacrime.action.handler.RescueActionHandler.clearRuntime();
+        dev.otectus.mcacrime.event.AmbientMessages.clearRuntime();
+        dev.otectus.mcacrime.mug.MuggingService.clearRuntime();
+        dev.otectus.mcacrime.captivity.CustodyCareService.clearAll();
+        dev.otectus.mcacrime.enforcement.NpcCustodyService.clearAll();
+        dev.otectus.mcacrime.npccrime.NpcCrimeDirector.reset();
+        dev.otectus.mcacrime.memory.WitnessSocialService.clearAll();
+        dev.otectus.mcacrime.economy.fence.FenceTradeService.clearRuntime();
         tickCounter = 0;
     }
 
@@ -217,6 +236,14 @@ public final class CrimeIntegrationPump {
             // target: see appliesLocalVillagePenalty.
             if (DeliveryPolicy.appliesLocalVillagePenalty(operation.target(), operation.action(), next)) {
                 RelationshipConsequences.applyDeferredVillagePenalty(server, operation.crimeRecordId());
+            } else if (DeliveryPolicy.appliesPositiveFallback(operation.target(), operation.action(), next)) {
+                CompoundTag payload = operation.payload();
+                CrimeCommunityKey.load(payload.getCompound(IntegrationTargets.PAYLOAD_COMMUNITY)).ifPresent(community -> {
+                    UUID receiptKey = payload.hasUUID(IntegrationTargets.PAYLOAD_FALLBACK_KEY)
+                            ? payload.getUUID(IntegrationTargets.PAYLOAD_FALLBACK_KEY) : null;
+                    RelationshipConsequences.applyRescueStandingOnce(server, operation.playerId(),
+                            community, receiptKey);
+                });
             }
             return;
         }
@@ -344,6 +371,9 @@ public final class CrimeIntegrationPump {
             if (operation.action().equals(IntegrationTargets.ACTION_CREATE)) {
                 return deliverCreate(server, ops, operation);
             }
+            if (operation.action().equals(IntegrationTargets.ACTION_POSITIVE_DEED)) {
+                return deliverPositiveDeed(server, ops, operation);
+            }
             if (operation.action().equals(IntegrationTargets.ACTION_RESOLVE)) {
                 return deliverResolve(server, ops, operation);
             }
@@ -430,6 +460,39 @@ public final class CrimeIntegrationPump {
 
     private static long supersedeWindowTicks() {
         return McaCrimeConfig.COMMON.reputationSupersedeWindowTicks.get();
+    }
+
+    /** Delivers a positive civic deed (for example, {@code mcacrime:captive_rescued}). */
+    private static DeliveryOutcome deliverPositiveDeed(MinecraftServer server, ReputationOps ops,
+                                                         CrimeIntegrationOperation operation) {
+        CompoundTag payload = operation.payload();
+        ResourceLocation incidentType =
+                ResourceLocation.tryParse(payload.getString(IntegrationTargets.PAYLOAD_INCIDENT_TYPE));
+        Optional<CrimeCommunityKey> community =
+                CrimeCommunityKey.load(payload.getCompound(IntegrationTargets.PAYLOAD_COMMUNITY));
+        if (incidentType == null || community.isEmpty() || operation.playerId() == null) {
+            return DeliveryOutcome.INVALID;
+        }
+        String operationKey = payload.getString(IntegrationTargets.PAYLOAD_DEDUPE_KEY);
+        long gameTime = payload.getLong(IntegrationTargets.PAYLOAD_GAME_TIME);
+        UUID subjectId = payload.hasUUID(IntegrationTargets.PAYLOAD_SUBJECT_ID)
+                ? payload.getUUID(IntegrationTargets.PAYLOAD_SUBJECT_ID) : null;
+        String subjectName = payload.getString(IntegrationTargets.PAYLOAD_SUBJECT_NAME);
+        String subjectRole = payload.getString(IntegrationTargets.PAYLOAD_SUBJECT_ROLE);
+        java.util.Set<UUID> witnesses = new java.util.TreeSet<>();
+        if (payload.contains(IntegrationTargets.PAYLOAD_WITNESSES, net.minecraft.nbt.Tag.TAG_LIST)) {
+            net.minecraft.nbt.ListTag list =
+                    payload.getList(IntegrationTargets.PAYLOAD_WITNESSES, net.minecraft.nbt.Tag.TAG_INT_ARRAY);
+            for (int i = 0; i < list.size(); i++) {
+                try {
+                    witnesses.add(net.minecraft.nbt.NbtUtils.loadUUID(list.get(i)));
+                } catch (RuntimeException ignored) {
+                }
+            }
+        }
+        ReputationDelivery delivery = ops.deliverPositiveDeed(server, operation.playerId(), community.get(),
+                incidentType, operationKey, gameTime, subjectId, subjectName, subjectRole, witnesses);
+        return DeliveryOutcome.forCreate(delivery.outcome());
     }
 
     /**

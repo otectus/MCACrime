@@ -47,6 +47,12 @@ class OptionalClassloadTest {
             "melonslise/locks/",
             // Exposure (0.8.0 review I3): reached reflectively by its event's dotted name, never linked.
             "io/github/mortuusars/",
+            // Runecraft RPG optional mods (0.9.0): resolved via reflection or Item/Capability lookup only.
+            "io/redspace/",
+            "top/theillusivec4/curios/",
+            "lain/mods/cos/",
+            "team/creative/playerrevive/",
+            "tallestred/numismaticoverhaul/",
             "dev/architectury/",
             "me/shedaniel/");
 

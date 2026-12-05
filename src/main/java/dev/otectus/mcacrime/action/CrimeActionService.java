@@ -68,6 +68,7 @@ public final class CrimeActionService {
             CrimeActionIds.RANSOM,
             CrimeActionIds.RELEASE_CAPTIVE,
             CrimeActionIds.RESCUE,
+            CrimeActionIds.FRISK,
             CrimeActionIds.FENCE_TRADE,
             CrimeActionIds.APOLOGIZE,
             CrimeActionIds.ASK_LOOKOUT,
@@ -126,6 +127,9 @@ public final class CrimeActionService {
     public static ActionResult startTargeted(ServerPlayer actor, ResourceLocation action, UUID targetId, UUID nonce) {
         bootstrap();
         if (!(actor.level() instanceof ServerLevel level)) return ActionResult.rejected("mcacrime.action.server_only");
+        if (!dev.otectus.mcacrime.network.ActionValidation.actionable(actor)) {
+            return ActionResult.rejected("mcacrime.action.invalid_target");
+        }
         if (!ServerMutationGate.allows(actor.getServer())) return ActionResult.rejected("mcacrime.readonly");
         ActionResult replay = ActionSessionManager.replay(actor.getUUID(), nonce).orElse(null);
         if (replay != null) return replay;
@@ -135,6 +139,12 @@ public final class CrimeActionService {
         }
         Entity entity = level.getEntity(targetId);
         if (!(entity instanceof LivingEntity target)) return ActionResult.rejected("mcacrime.action.target_gone");
+        if (!actor.getUUID().equals(targetId)
+                && (!target.isAlive() || target.isRemoved()
+                || !level.dimension().location().equals(target.level().dimension().location())
+                || actor.distanceToSqr(target) > 25.0D || !actor.hasLineOfSight(target))) {
+            return ActionResult.rejected("mcacrime.action.target_gone");
+        }
         CrimeActionHandler handler = ActionHandlerRegistry.get(action);
         if (handler == null) return ActionResult.rejected("mcacrime.action.unknown");
         ActionResult result = handler.start(new PlayerActor(actor), target, level, nonce);
@@ -264,7 +274,7 @@ public final class CrimeActionService {
      */
     private static int reportCommandResult(ServerPlayer actor, ActionResult result) {
         if (!result.accepted() && !"mcacrime.action.feedback_sent".equals(result.code())) {
-            actor.sendSystemMessage(Component.translatable(result.code()));
+            actor.sendSystemMessage(result.message());
         }
         return result.accepted() ? 1 : 0;
     }
@@ -272,11 +282,18 @@ public final class CrimeActionService {
     public static boolean openMenu(ServerPlayer actor, UUID targetId) {
         bootstrap();
         if (!(actor.level() instanceof ServerLevel level)) return false;
+        if (actor.getUUID().equals(targetId)) return false;
+        if (!dev.otectus.mcacrime.network.ActionValidation.actionable(actor)) return false;
         // Refused at the menu rather than at the action: offering choices that will all be rejected is
         // a worse experience than saying up front that nothing can be done this session.
         if (!ServerMutationGate.allows(actor.getServer())) return false;
         Entity entity = level.getEntity(targetId);
-        if (!(entity instanceof LivingEntity target) || actor.distanceToSqr(target) > 16.0D
+        if (!(entity instanceof LivingEntity target)
+                || !target.isAlive()
+                || target.isRemoved()
+                || (target instanceof ServerPlayer sp && sp.isSpectator())
+                || !level.dimension().location().equals(target.level().dimension().location())
+                || actor.distanceToSqr(target) > 16.0D
                 || !actor.hasLineOfSight(target)) return false;
         // Reconciliation must remain reachable with the weapon lowered, including while the
         // villager refuses ordinary conversation. The weapon requirement only filters coercion.
@@ -292,6 +309,7 @@ public final class CrimeActionService {
     public static boolean openSelfMenu(ServerPlayer actor, ActionMenuKind kind) {
         bootstrap();
         if (!(actor.level() instanceof ServerLevel level)) return false;
+        if (!dev.otectus.mcacrime.network.ActionValidation.actionable(actor)) return false;
         if (!ServerMutationGate.allows(actor.getServer())) return false;
         return sendMenu(actor, level, actor, actor.getUUID(), SELF_MENU, kind, false);
     }
@@ -356,6 +374,9 @@ public final class CrimeActionService {
 
     public static ActionResult startFromMenu(ServerPlayer actor, StartActionC2SPacket request) {
         if (!(actor.level() instanceof ServerLevel level)) return ActionResult.rejected("mcacrime.action.server_only");
+        if (!dev.otectus.mcacrime.network.ActionValidation.actionable(actor)) {
+            return ActionResult.rejected("mcacrime.action.invalid_target");
+        }
         if (!ServerMutationGate.allows(actor.getServer())) return ActionResult.rejected("mcacrime.readonly");
         ActionSession active = ActionSessionManager.forActor(actor.getUUID()).orElse(null);
         if (active != null && active.requestNonce().equals(request.nonce())) {
@@ -395,7 +416,7 @@ public final class CrimeActionService {
         }
         ActionResult result = startTargeted(actor, request.actionId(), request.targetId(), request.nonce());
         if (!result.accepted() && !"mcacrime.action.feedback_sent".equals(result.code())) {
-            actor.sendSystemMessage(Component.translatable(result.code()));
+            actor.sendSystemMessage(result.message());
         }
         return result;
     }

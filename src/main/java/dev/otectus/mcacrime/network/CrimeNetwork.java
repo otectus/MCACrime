@@ -40,9 +40,8 @@ public final class CrimeNetwork {
     // the paused-sentence flag to the self status; 20 (0.7.8) appends the royal decree menu and its answer;
     // 21 (0.8.0) appends the server-rules sync the key ring tooltip quotes its capacity from; 22 (the 0.8.0
     // review) carries the device descriptor and rig in every physical-state view, batches scoped snapshots
-    // under one snapshot id, names a generation on removals, widens the server-rules snapshot, and appends the
-    // field guide, device-loading, guard-service and evidence messages.
-    private static final String PROTOCOL_VERSION = "22";
+    // 23 (0.8.1) adds guard duty/patrol sync; 24 (0.9.0) adds server-formatted currency text to ledger & bail packets.
+    private static final String PROTOCOL_VERSION = "24";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(McaCrime.MOD_ID, "main"),
@@ -173,6 +172,16 @@ public final class CrimeNetwork {
         // 0.8.0 review, protocol 22: the field guide.
         toClient(OpenGuideS2CPacket.class,
                 OpenGuideS2CPacket::encode, OpenGuideS2CPacket::decode, OpenGuideS2CPacket::handle);
+        // 0.8.1, protocol 23: guard commission & patrol waypoint sync.
+        toClient(GuardStatusS2CPacket.class,
+                GuardStatusS2CPacket::encode, GuardStatusS2CPacket::decode, GuardStatusS2CPacket::handle);
+    }
+
+    /** Syncs the officer's current guard commission and active patrol/task state (0.8.1). */
+    public static void sendGuardStatus(ServerPlayer player, GuardStatusS2CPacket packet) {
+        if (player != null && packet != null) {
+            CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+        }
     }
 
     /**

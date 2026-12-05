@@ -27,7 +27,7 @@ dev.otectus.mcacrime.action.handler                  24 files
 dev.otectus.mcacrime.activity                        4 files
 dev.otectus.mcacrime.ai                              16 files
 dev.otectus.mcacrime.ai.thief                        10 files
-dev.otectus.mcacrime.api                             7 files
+dev.otectus.mcacrime.api                             8 files
 dev.otectus.mcacrime.api.event                       32 files
 dev.otectus.mcacrime.api.jurisdiction                3 files
 dev.otectus.mcacrime.api.model                       23 files
@@ -39,9 +39,9 @@ dev.otectus.mcacrime.block.prison                    11 files
 dev.otectus.mcacrime.bounty                          9 files
 dev.otectus.mcacrime.captivity                       10 files
 dev.otectus.mcacrime.civic                           10 files
-dev.otectus.mcacrime.client                          24 files
+dev.otectus.mcacrime.client                          25 files
 dev.otectus.mcacrime.client.hud                      4 files
-dev.otectus.mcacrime.client.render                   5 files
+dev.otectus.mcacrime.client.render                   6 files
 dev.otectus.mcacrime.client.render.mask              4 files
 dev.otectus.mcacrime.client.render.restraint         4 files
 dev.otectus.mcacrime.client.screen                   18 files
@@ -64,7 +64,7 @@ dev.otectus.mcacrime.compat.townstead.client         1 file
 dev.otectus.mcacrime.config                          5 files
 dev.otectus.mcacrime.crime                           3 files
 dev.otectus.mcacrime.crime.type                      6 files
-dev.otectus.mcacrime.decree                          10 files
+dev.otectus.mcacrime.decree                          13 files
 dev.otectus.mcacrime.detect                          19 files
 dev.otectus.mcacrime.detention                       8 files
 dev.otectus.mcacrime.dialogue                        7 files
@@ -80,7 +80,7 @@ dev.otectus.mcacrime.event                           3 files
 dev.otectus.mcacrime.evidence                        5 files
 dev.otectus.mcacrime.facility                        13 files
 dev.otectus.mcacrime.frisk                           18 files
-dev.otectus.mcacrime.guard                           7 files
+dev.otectus.mcacrime.guard                           9 files
 dev.otectus.mcacrime.help                            7 files
 dev.otectus.mcacrime.incident                        4 files
 dev.otectus.mcacrime.integration                     10 files
@@ -96,20 +96,20 @@ dev.otectus.mcacrime.job                             27 files
 dev.otectus.mcacrime.justice                         6 files
 dev.otectus.mcacrime.ledger                          15 files
 dev.otectus.mcacrime.lockpick                        6 files
-dev.otectus.mcacrime.locks                           16 files
+dev.otectus.mcacrime.locks                           17 files
 dev.otectus.mcacrime.loot                            3 files
 dev.otectus.mcacrime.mask                            9 files
 dev.otectus.mcacrime.memory                          18 files
 dev.otectus.mcacrime.menu                            10 files
 dev.otectus.mcacrime.mixin                           13 files
-dev.otectus.mcacrime.mixin.client                    1 file
+dev.otectus.mcacrime.mixin.client                    2 files
 dev.otectus.mcacrime.mixin.locks                     2 files
 dev.otectus.mcacrime.mixin.mca                       4 files
 dev.otectus.mcacrime.mixin.townstead                 5 files
 dev.otectus.mcacrime.mixin.townstead.client          1 file
 dev.otectus.mcacrime.mug                             1 file
 dev.otectus.mcacrime.mug.npc                         13 files
-dev.otectus.mcacrime.network                         52 files
+dev.otectus.mcacrime.network                         53 files
 dev.otectus.mcacrime.news                            2 files
 dev.otectus.mcacrime.npccrime                        4 files
 dev.otectus.mcacrime.property                        15 files
@@ -289,11 +289,11 @@ _No datagen providers detected — assets and data JSON are hand-written._
 | blockstates | 16 |
 | block models | 64 |
 | item models | 70 |
-| block textures | 27 |
+| block textures | 24 |
 | item textures | 72 |
 | recipes | 42 |
 | block loot tables | 16 |
-| block tags | 2 |
+| block tags | 3 |
 | item tags | 15 |
 | biome modifiers | 0 |
 | lang files | en_us.json, es_es.json, zh_cn.json |
@@ -304,13 +304,17 @@ Run `check_mod.py` for a full consistency check (missing models, lang keys, text
 
 <!-- MODMAP:AUTO:END — everything below is hand-maintained and preserved -->
 
+
+
 ## Current focus
 
-_What you are working on right now. One or two lines._
+`0.9.0` release: Runecraft RPG compatibility (`Locks Reforged 1.8.3`, `Townstead 0.8.1`, `MCA 7.7.1-beta.6` / `7.7.2`, `Numismatic Overhaul 2.0.2`, `Iron's Spells 'n Spellbooks`, `Curios`, `Cosmetic Armor Reworked`, `PlayerRevive`), Nether/End/underground village support, Protocol `24` networking/API hardening, HUD stacking & scrollable Guide/Config screens, and full `2,036`-key `en_us`/`es_es`/`zh_cn` localization parity.
 
 ## Roadmap
 
-- [ ] …
+- [x] Runecraft RPG optional compatibility bridges & probe verification (`0.9.0`)
+- [x] Nether/End/underground village cell, jail, patrol, and guard support (`0.9.0`)
+- [x] Client UI/HUD stacking, EpicFight/MCA shim cleanup & 3-locale parity (`0.9.0`)
 
 ## Decisions
 

@@ -43,7 +43,9 @@ public final class EvidenceCommand {
 
     public static LiteralArgumentBuilder<CommandSourceStack> tree() {
         return Commands.literal("evidence")
-                .then(Commands.literal("status").executes(EvidenceCommand::status))
+                .then(Commands.literal("status")
+                        .requires(src -> src.hasPermission(2))
+                        .executes(EvidenceCommand::status))
                 .then(Commands.literal("cases").executes(EvidenceCommand::cases))
                 .then(Commands.literal("view")
                         .then(Commands.argument("case", StringArgumentType.word()).executes(EvidenceCommand::view)))

@@ -1,6 +1,7 @@
 package dev.otectus.mcacrime.client;
 
 import dev.otectus.mcacrime.McaCrime;
+import dev.otectus.mcacrime.McaCrimeConfig;
 import dev.otectus.mcacrime.compat.EpicFightCompat;
 import dev.otectus.mcacrime.compat.McaCompat;
 import dev.otectus.mcacrime.item.CrimeItems;
@@ -8,8 +9,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -84,10 +88,13 @@ public final class EpicFightInteractShim {
         Entity target = ehr.getEntity();
         InteractionHand hand = event.getHand();
 
-        // The 0.7.5 restraint set, not the legacy three: duct tape must forward the same way the
-        // cuffs do, or Epic Fight's battle mode swallows the interaction for exactly the items
-        // restraint/RestraintInteractHandler was written to receive.
-        boolean holdingRestraint = CrimeItems.familyFor(mc.player.getMainHandItem()).isPresent();
+        // The 0.7.5 restraint set and direct world-interaction tools: cuffs, duct tape, keys,
+        // lockpicks, cutting tools, tether chains, and creative tools must forward even when Epic Fight
+        // cancels the right-click in battle mode.
+        ItemStack held = mc.player.getMainHandItem();
+        boolean holdingRestraint = CrimeItems.familyFor(held).isPresent();
+        boolean holdingTool = holdingInteractionTool(held);
+        boolean showButton = McaCrimeConfig.clientLoaded() && McaCrimeConfig.CLIENT.showButtonOnMcaScreen.get();
         // The server's own trigger settings, as they arrived with the weapon policy -- never the
         // client's COMMON file, which on a multiplayer server is not what the gate is evaluated
         // against. The server re-checks everything anyway, so a stale policy costs a refusal.
@@ -96,9 +103,14 @@ public final class EpicFightInteractShim {
                 ClientWeaponPolicy.triggerRequireSneak(),
                 mc.player.isShiftKeyDown(),
                 holdingRestraint,
-                ClientWeaponPolicy.hasQualifyingDrawnWeapon(mc.player));
+                holdingTool,
+                ClientWeaponPolicy.hasQualifyingDrawnWeapon(mc.player),
+                showButton);
 
         long now = mc.level.getGameTime();
+        if (now < lastForwardTick) {
+            resetThrottle();
+        }
         if (!shouldForward(true, event.isCanceled(), event.isUseItem(), hand,
                 McaCompat.isMcaVillager(target), triggerApplies, now - lastForwardTick)) {
             return;
@@ -148,15 +160,37 @@ public final class EpicFightInteractShim {
     /**
      * Whether the interaction is one MCA: Crime would have acted on had it reached the server.
      *
-     * <p>A restraint bypasses the weapon trigger's own switches because capture is a separate mechanic
-     * with its own handler and its own rules; the weapon path honours both the master switch and the
-     * sneak requirement, so a server that has turned the trigger off does not get the packet forwarded
-     * on its behalf.
+     * <p>Since 0.8.1, weapon right-clicks are handled by MCA's normal interaction screen (via the
+     * "Crime" button), so only physical restraints bypass Epic Fight's battle-mode cancellation here.
      */
     static boolean crimeTriggerApplies(boolean triggerEnabled, boolean requireSneak, boolean sneaking,
                                        boolean holdingRestraint, boolean holdingQualifyingWeapon) {
+        return holdingRestraint;
+    }
+
+    static boolean crimeTriggerApplies(boolean triggerEnabled, boolean requireSneak, boolean sneaking,
+                                       boolean holdingRestraint, boolean holdingInteractionTool,
+                                       boolean holdingQualifyingWeapon, boolean showButtonOnMcaScreen) {
         return holdingRestraint
-                || (triggerEnabled && holdingQualifyingWeapon && (!requireSneak || sneaking));
+                || holdingInteractionTool
+                || (holdingQualifyingWeapon && showButtonOnMcaScreen);
+    }
+
+    static boolean holdingInteractionTool(ItemStack stack) {
+        if (stack.isEmpty()) {
+            return false;
+        }
+        return CrimeItems.keyOpens(stack).isPresent()
+                || dev.otectus.mcacrime.locks.LockInteractions.isLockpick(stack)
+                || stack.is(dev.otectus.mcacrime.item.RestraintTags.CUTTING_TOOLS)
+                || stack.is(Items.CHAIN)
+                || stack.is(CrimeItems.CREATIVE_KEY.get())
+                || dev.otectus.mcacrime.restraint.RemovalService.isOperatorTool(stack);
+    }
+
+    @SubscribeEvent
+    public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+        resetThrottle();
     }
 
     /** Test and disconnect hook: the next world's game time is not this one's. */

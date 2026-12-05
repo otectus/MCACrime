@@ -51,6 +51,9 @@ public final class IntegrationTargets {
     /** Move an existing companion-side record to a new state. */
     public static final ResourceLocation ACTION_RESOLVE = McaCrime.id("resolve");
 
+    /** Record a non-case positive civic deed such as a hostage rescue. */
+    public static final ResourceLocation ACTION_POSITIVE_DEED = McaCrime.id("positive_deed");
+
     /** Play a bounded, one-shot social reaction. Carries no record and settles nothing. */
     public static final ResourceLocation ACTION_REACT = McaCrime.id("react");
 
@@ -80,6 +83,11 @@ public final class IntegrationTargets {
     public static final String PAYLOAD_COMMUNITY = "community";
     public static final String PAYLOAD_STATUS = "status";
     public static final String PAYLOAD_INCIDENT_ID = "incidentId";
+    public static final String PAYLOAD_SUBJECT_ID = "subjectId";
+    public static final String PAYLOAD_SUBJECT_NAME = "subjectName";
+    public static final String PAYLOAD_SUBJECT_ROLE = "subjectRole";
+    public static final String PAYLOAD_WITNESSES = "witnesses";
+    public static final String PAYLOAD_FALLBACK_KEY = "fallbackReceiptKey";
 
     // --- Townstead reaction payload ---
 

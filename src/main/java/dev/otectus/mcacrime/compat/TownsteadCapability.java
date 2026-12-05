@@ -97,7 +97,9 @@ public enum TownsteadCapability {
     STORAGE_RECEIPTS("storage_receipts",
             "A purpose-aware storage permission before a transfer and an attributable receipt after it."),
     RIG_ATTACHMENTS("rig_attachments",
-            "Querying which humanoid attachment points a root's rig actually supports.");
+            "Querying which humanoid attachment points a root's rig actually supports."),
+    SHIFT_ASSIGNMENT("shift_assignment",
+            "Assigning guard shifts directly through Townstead's own scheduler.");
 
     private final String id;
     private final String description;

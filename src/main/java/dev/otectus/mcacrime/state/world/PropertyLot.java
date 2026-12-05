@@ -25,7 +25,7 @@ import java.util.UUID;
  */
 public record PropertyLot(UUID lotId, UUID owner, @Nullable CompoundTag stackTag, long currency,
                           String providerId, @Nullable UUID sourceRecordId, DeliveryState state,
-                          long createdAt) {
+                          long createdAt, @Nullable UUID heldCustodyId, boolean heldForCustody) {
 
     /** How far a lot has got towards its owner. Persisted by name; ordinals are never written. */
     public enum DeliveryState {
@@ -43,6 +43,13 @@ public record PropertyLot(UUID lotId, UUID owner, @Nullable CompoundTag stackTag
         state = state == null ? DeliveryState.PENDING : state;
         providerId = providerId == null ? "" : providerId;
         currency = Math.max(0L, currency);
+    }
+
+    /** Backwards-compatible constructor for ordinary deliverable recovery lots. */
+    public PropertyLot(UUID lotId, UUID owner, @Nullable CompoundTag stackTag, long currency,
+                       String providerId, @Nullable UUID sourceRecordId, DeliveryState state,
+                       long createdAt) {
+        this(lotId, owner, stackTag, currency, providerId, sourceRecordId, state, createdAt, null, false);
     }
 
     @Override public CompoundTag stackTag() { return stackTag == null ? null : stackTag.copy(); }
@@ -80,11 +87,27 @@ public record PropertyLot(UUID lotId, UUID owner, @Nullable CompoundTag stackTag
         return hasStack() ? ItemStack.of(stackTag.copy()) : ItemStack.EMPTY;
     }
 
+    /** The same lot marked as evidence held until {@code custodyId} concludes cleanly. */
+    public PropertyLot withCustodyHold(@Nullable UUID custodyId) {
+        return new PropertyLot(lotId, owner, stackTag, currency, providerId, sourceRecordId, state, createdAt,
+                custodyId, true);
+    }
+
+    /** This lot released from custody hold so normal escrow delivery may proceed. */
+    public PropertyLot releasedFromHold() {
+        if (!heldForCustody && heldCustodyId == null) {
+            return this;
+        }
+        return new PropertyLot(lotId, owner, stackTag, currency, providerId, sourceRecordId, state, createdAt,
+                null, false);
+    }
+
     /** The same lot holding only what is still owed after a partial handover. */
     public PropertyLot remaining(@Nullable CompoundTag stillOwedStack, long stillOwedCurrency) {
         boolean anything = (stillOwedStack != null && !stillOwedStack.isEmpty()) || stillOwedCurrency > 0L;
         return new PropertyLot(lotId, owner, stillOwedStack, stillOwedCurrency, providerId, sourceRecordId,
-                anything ? DeliveryState.PARTIAL : DeliveryState.DELIVERED, createdAt);
+                anything ? DeliveryState.PARTIAL : DeliveryState.DELIVERED, createdAt,
+                heldCustodyId, heldForCustody);
     }
 
     public CompoundTag save() {
@@ -101,6 +124,12 @@ public record PropertyLot(UUID lotId, UUID owner, @Nullable CompoundTag stackTag
         }
         tag.putString("state", state.name());
         tag.putLong("created", createdAt);
+        if (heldForCustody) {
+            tag.putBoolean("heldForCustody", true);
+        }
+        if (heldCustodyId != null) {
+            tag.putUUID("heldCustody", heldCustodyId);
+        }
         return tag;
     }
 
@@ -113,7 +142,9 @@ public record PropertyLot(UUID lotId, UUID owner, @Nullable CompoundTag stackTag
                 tag.contains("stack") ? tag.getCompound("stack") : null,
                 tag.getLong("currency"), tag.getString("provider"),
                 tag.hasUUID("source") ? tag.getUUID("source") : null,
-                parseState(tag.getString("state")), tag.getLong("created"));
+                parseState(tag.getString("state")), tag.getLong("created"),
+                tag.hasUUID("heldCustody") ? tag.getUUID("heldCustody") : null,
+                tag.getBoolean("heldForCustody"));
     }
 
     /** An unknown name reads as {@link DeliveryState#PENDING}: still owed is the safe answer. */

@@ -18,13 +18,19 @@ import java.util.UUID;
  * @param note     why the reward is what it is (a combined bounty, a refusal of a farmed arrest), or empty
  * @param at       game time it was written
  */
-public record GuardReward(UUID taskId, UUID officer, long amount, long paid, String kind, String note, long at) {
+public record GuardReward(UUID taskId, UUID officer, long amount, long paid, String kind, String note, long at,
+                          String currency) {
+
+    public GuardReward(UUID taskId, UUID officer, long amount, long paid, String kind, String note, long at) {
+        this(taskId, officer, amount, paid, kind, note, at, "");
+    }
 
     public GuardReward {
         amount = Math.max(0L, amount);
         paid = Math.max(0L, Math.min(amount, paid));
         kind = kind == null ? "" : kind;
         note = note == null ? "" : note;
+        currency = currency == null ? "" : currency;
     }
 
     public long owed() {
@@ -36,7 +42,7 @@ public record GuardReward(UUID taskId, UUID officer, long amount, long paid, Str
     }
 
     public GuardReward delivered(long more) {
-        return new GuardReward(taskId, officer, amount, paid + Math.max(0L, more), kind, note, at);
+        return new GuardReward(taskId, officer, amount, paid + Math.max(0L, more), kind, note, at, currency);
     }
 
     public CompoundTag save() {
@@ -48,6 +54,9 @@ public record GuardReward(UUID taskId, UUID officer, long amount, long paid, Str
         tag.putString("kind", kind);
         tag.putString("note", note);
         tag.putLong("at", at);
+        if (!currency.isEmpty()) {
+            tag.putString("currency", currency);
+        }
         return tag;
     }
 
@@ -57,6 +66,6 @@ public record GuardReward(UUID taskId, UUID officer, long amount, long paid, Str
             return null;
         }
         return new GuardReward(tag.getUUID("task"), tag.getUUID("officer"), tag.getLong("amount"), tag.getLong("paid"),
-                tag.getString("kind"), tag.getString("note"), tag.getLong("at"));
+                tag.getString("kind"), tag.getString("note"), tag.getLong("at"), tag.getString("currency"));
     }
 }

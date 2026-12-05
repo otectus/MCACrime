@@ -605,15 +605,12 @@ public final class CrimeCommand {
         MinecraftServer server = ctx.getSource().getServer();
         WorldCriminalJobService jobs = WorldCriminalJobService.of(server);
         Component name = McaCompat.getVillagerDisplayName(villager);
-        if (job == CriminalJob.THIEF || jobs.get(villager.getUUID()) == CriminalJob.THIEF) {
+        if (job == CriminalJob.THIEF) {
             // 0.7.2: a Thief is a real occupation, so the operator path goes through the same
             // transition as every other route -- and says "pending validation" rather than "assigned"
             // when that is the truth (spec §9.4).
-            var transition = job == CriminalJob.THIEF
-                    ? jobs.requestThiefOccupation(dev.otectus.mcacrime.job.OccupationRequest.unbound(
-                            villager.getUUID(), dev.otectus.mcacrime.job.OccupationSource.OPERATOR, false))
-                    : jobs.retireOccupation(villager.getUUID(),
-                            dev.otectus.mcacrime.job.OccupationSource.OPERATOR);
+            var transition = jobs.requestThiefOccupation(dev.otectus.mcacrime.job.OccupationRequest.unbound(
+                    villager.getUUID(), dev.otectus.mcacrime.job.OccupationSource.OPERATOR, false));
             if (transition.pending()) {
                 ctx.getSource().sendSuccess(() -> Component.translatable(
                         "mcacrime.command.job.pending", name), true);
@@ -624,10 +621,27 @@ public final class CrimeCommand {
                         transition.reason().name().toLowerCase(java.util.Locale.ROOT)));
                 return 0;
             }
-            ctx.getSource().sendSuccess(() -> job == CriminalJob.NONE
-                    ? Component.translatable("mcacrime.command.job.cleared", name)
-                    : Component.translatable("mcacrime.command.job.assigned", name, job.id()), true);
+            ctx.getSource().sendSuccess(() -> Component.translatable("mcacrime.command.job.assigned", name, job.id()),
+                    true);
             return 1;
+        }
+        if (jobs.get(villager.getUUID()) == CriminalJob.THIEF) {
+            var transition = jobs.retireOccupation(villager.getUUID(),
+                    dev.otectus.mcacrime.job.OccupationSource.OPERATOR);
+            if (transition.pending()) {
+                ctx.getSource().sendSuccess(() -> Component.translatable(
+                        "mcacrime.command.job.pending", name), true);
+                return 1;
+            }
+            if (!transition.committed()) {
+                ctx.getSource().sendFailure(Component.translatable("mcacrime.command.job.failed", name,
+                        transition.reason().name().toLowerCase(java.util.Locale.ROOT)));
+                return 0;
+            }
+            if (job == CriminalJob.NONE) {
+                ctx.getSource().sendSuccess(() -> Component.translatable("mcacrime.command.job.cleared", name), true);
+                return 1;
+            }
         }
         // The typed result rather than the void delegate: a refusal used to be silent, so an operator
         // pointing /crime job fence at a guard was told "is now a fence" and nothing had happened.
@@ -954,6 +968,10 @@ public final class CrimeCommand {
         sendSentence(src, player);
         // Royal decrees (0.7.8): local wanted orders, listed apart from Heat and the global Wanted flag.
         for (Component line : dev.otectus.mcacrime.decree.DecreeService.statusLines(player)) {
+            src.sendSuccess(() -> line, false);
+        }
+        // Guard duty & active patrol waypoints (0.8.1).
+        for (Component line : dev.otectus.mcacrime.guard.GuardService.crimeStatusLines(player)) {
             src.sendSuccess(() -> line, false);
         }
     }
@@ -1534,7 +1552,8 @@ public final class CrimeCommand {
                 false);
         var receipts = dev.otectus.mcacrime.state.world.CrimeWorldData.get(source.getServer())
                 .propertyReceipts().stream()
-                .filter(receipt -> receipt.container().equals(where))
+                .filter(receipt -> receipt.container().equals(where)
+                        && receipt.dimension().equals(level.dimension().location()))
                 .limit(PROPERTY_RECEIPT_LIST_LIMIT)
                 .toList();
         for (var receipt : receipts) {
@@ -1654,8 +1673,9 @@ public final class CrimeCommand {
             return 0;
         }
         source.sendSuccess(() -> Component.literal("Offered " + offer.contract().describe()
-                + "; it stands in for a fine of "
-                + Currencies.active().format(offer.fineAvoided()) + "."), true);
+                + "; it stands in for a fine of ")
+                .append(Currencies.active().format(offer.fineAvoided()))
+                .append("."), true);
         source.sendSuccess(() -> Component.literal("  They accept it from the crime action menu; "
                 + "nothing is settled until the work is done.").withStyle(ChatFormatting.GRAY), false);
         return 1;
@@ -2066,7 +2086,8 @@ public final class CrimeCommand {
                 known.slot().orElseThrow(),
                 dev.otectus.mcacrime.restraint.AppliedRestraint.ApplicationContext.ADMINISTRATIVE, null);
         if (!applied) {
-            ctx.getSource().sendFailure(Component.translatable("mcacrime.command.restraint.refused"));
+            ctx.getSource().sendFailure(Component.translatable("mcacrime.command.restraint.refused",
+                    id.toString()));
             return 0;
         }
         ctx.getSource().sendSuccess(() -> Component.translatable("mcacrime.command.restraint.applied",
@@ -2078,16 +2099,18 @@ public final class CrimeCommand {
     private static int restraintRemove(CommandContext<CommandSourceStack> ctx)
             throws CommandSyntaxException {
         var target = EntityArgument.getEntity(ctx, "target");
-        var slot = dev.otectus.mcacrime.restraint.RestraintSlot.parse(
-                StringArgumentType.getString(ctx, "slot")).orElse(null);
+        String slotArg = StringArgumentType.getString(ctx, "slot");
+        var slot = dev.otectus.mcacrime.restraint.RestraintSlot.parse(slotArg).orElse(null);
         if (!(target instanceof net.minecraft.world.entity.LivingEntity subject) || slot == null) {
-            ctx.getSource().sendFailure(Component.translatable("mcacrime.command.restraint.refused"));
+            ctx.getSource().sendFailure(Component.translatable("mcacrime.command.restraint.refused",
+                    slotArg));
             return 0;
         }
         var result = dev.otectus.mcacrime.restraint.RemovalService.remove(subject, slot,
                 dev.otectus.mcacrime.restraint.RemovalService.Reason.ADMINISTRATIVE, null);
         if (!result.removed()) {
-            ctx.getSource().sendFailure(Component.translatable("mcacrime.command.restraint.refused"));
+            ctx.getSource().sendFailure(Component.translatable("mcacrime.command.restraint.refused",
+                    slot.id()));
             return 0;
         }
         ctx.getSource().sendSuccess(() -> Component.translatable("mcacrime.command.restraint.removed",

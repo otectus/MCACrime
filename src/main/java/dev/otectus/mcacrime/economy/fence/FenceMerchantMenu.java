@@ -2,7 +2,9 @@ package dev.otectus.mcacrime.economy.fence;
 
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.MerchantMenu;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * Vanilla's merchant screen with a fence's validity rules behind it (0.6.0, audit finding B07).
@@ -23,8 +25,34 @@ public final class FenceMerchantMenu extends MerchantMenu {
         this.merchant = merchant;
     }
 
+    public FenceMerchant merchant() {
+        return merchant;
+    }
+
     @Override
     public boolean stillValid(Player player) {
         return super.stillValid(player) && merchant.stillValid(player);
+    }
+
+    @Override
+    public void clicked(int slotId, int button, ClickType clickType, Player player) {
+        if (slotId == 2 && !player.level().isClientSide()) {
+            merchant.syncStock();
+        }
+        super.clicked(slotId, button, clickType, player);
+    }
+
+    @Override
+    public ItemStack quickMoveStack(Player player, int slotId) {
+        if (slotId == 2 && !player.level().isClientSide()) {
+            merchant.syncStock();
+        }
+        return super.quickMoveStack(player, slotId);
+    }
+
+    @Override
+    public void removed(Player player) {
+        super.removed(player);
+        FenceTradeService.releaseTrader(merchant.fenceId(), player.getUUID());
     }
 }

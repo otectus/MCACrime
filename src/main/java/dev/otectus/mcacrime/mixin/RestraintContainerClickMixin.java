@@ -1,7 +1,7 @@
 package dev.otectus.mcacrime.mixin;
 
+import dev.otectus.mcacrime.enforcement.RestraintHandlers;
 import dev.otectus.mcacrime.restraint.RestraintAction;
-import dev.otectus.mcacrime.restraint.RestraintService;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -34,7 +34,7 @@ public abstract class RestraintContainerClickMixin {
         if (!(player instanceof ServerPlayer)) {
             return;
         }
-        if (!RestraintService.policy(player).permits(RestraintAction.MUTATE_INVENTORY)) {
+        if (!RestraintHandlers.permits(player, RestraintAction.MUTATE_INVENTORY)) {
             ci.cancel();
         }
     }

@@ -192,8 +192,9 @@ public final class RemovalService {
         // Removing one restraint is not a release -- but it may have been the last thing holding
         // somebody, and only the bridge is allowed to decide that (§14.1, M4.8). An administrative or
         // operator removal is an authorised equipment change and never an escape.
-        CustodyTransitionService.onRestraintRemoved(subject.getServer(), subject,
-                reason == Reason.ADMINISTRATIVE || reason == Reason.CREATIVE);
+        boolean authorised = reason == Reason.ADMINISTRATIVE || reason == Reason.CREATIVE
+                || CustodyTransitionService.isLawfulCustodySteward(subject.getServer(), subject.getUUID(), recipient);
+        CustodyTransitionService.onRestraintRemoved(subject.getServer(), subject, authorised);
         // Post-commit (M6.4). The cause is the physical one; whether this was also a legal release is
         // the bridge's answer above and is deliberately not restated here.
         PhysicalApiEvents.removed(subject, recipient == null ? null : recipient.getUUID(),

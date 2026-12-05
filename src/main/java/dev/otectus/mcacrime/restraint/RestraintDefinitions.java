@@ -97,13 +97,13 @@ public final class RestraintDefinitions {
         return registrationOpen;
     }
 
-    /** Closes the window. Called once, at the end of common setup. */
-    public static void closeRegistration() {
+    /** Closes the window. Called once, at load complete. */
+    public static synchronized void closeRegistration() {
         registrationOpen = false;
     }
 
     /** Reopens it. Test-only: a test that registered a definition must be able to undo that. */
-    public static void resetThirdParty() {
+    public static synchronized void resetThirdParty() {
         THIRD_PARTY.clear();
         registrationOpen = true;
     }
@@ -114,7 +114,7 @@ public final class RestraintDefinitions {
     }
 
     /** The registration itself. Every refusal is a value; nothing here throws. */
-    public static dev.otectus.mcacrime.api.RestraintRegistrationApi.Result registerThirdParty(
+    public static synchronized dev.otectus.mcacrime.api.RestraintRegistrationApi.Result registerThirdParty(
             RestraintDefinition definition) {
         if (!registrationOpen) {
             return dev.otectus.mcacrime.api.RestraintRegistrationApi.Result.TOO_LATE;

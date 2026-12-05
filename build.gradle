@@ -245,8 +245,14 @@ test {
 // `test` JVM an earlier class can leave BuiltInRegistries unable to initialise, and a test that needs it
 // then skips on its assumption instead of proving anything -- MaskColorsTest checks the sixteen standard
 // mask colours against vanilla's own dye blend, which needs real item stacks.
-ext.bootstrappedTests = ['dev.otectus.mcacrime.mask.MaskColorsTest', 'dev.otectus.mcacrime.compat.TownsteadPropsTest',
-        'dev.otectus.mcacrime.compat.townstead.TownsteadV1AdapterTest']
+ext.bootstrappedTests = [
+        'dev.otectus.mcacrime.mask.MaskColorsTest',
+        'dev.otectus.mcacrime.compat.TownsteadPropsTest',
+        'dev.otectus.mcacrime.compat.townstead.TownsteadV1AdapterTest',
+        'dev.otectus.mcacrime.restraint.BundleHoodFamilyTest',
+        'dev.otectus.mcacrime.economy.ItemCurrencyInventoryTest',
+        'dev.otectus.mcacrime.ProfessionRestorationRevisionTest'
+]
 
 test {
     filter {
@@ -296,6 +302,7 @@ ext.townsteadProbeNamedPairs = [
         'townsteadModernJar' : ['source-0.7.7-modern', '7.7.1-alpha.2+1.20.1'],
         'townstead076Jar'    : ['published-0.7.6', '7.6.26+1.20.1'],
         'townstead080Jar'    : ['published-0.8.0', '7.7.1-beta.5+1.20.1'],
+        'townstead081Jar'    : ['published-0.8.1', '7.7.1-beta.6+1.20.1'],
 ]
 ext.townsteadProbePairs = []
 townsteadProbeNamedPairs.each { property, pair ->
@@ -595,6 +602,10 @@ def apiReadModel = [
         'dev/otectus/mcacrime/decree/DecreeProvenance',
         'dev/otectus/mcacrime/decree/DecreeReason',
         'dev/otectus/mcacrime/decree/DecreeState',
+        // 0.8.2: an external fiscal warrant rides on a decree, and CrimeWorldData names its ledger.
+        'dev/otectus/mcacrime/decree/ExternalWarrant',
+        'dev/otectus/mcacrime/decree/ExternalWarrantLedger',
+        'dev/otectus/mcacrime/decree/ExternalWarrantLedger$Receipt',
         'dev/otectus/mcacrime/detention/DetentionKind',
         'dev/otectus/mcacrime/detention/DetentionRecord',
         'dev/otectus/mcacrime/dialogue/DialogueContext',

@@ -157,8 +157,17 @@ public final class ActionSessionManager {
     }
 
     public static void clearFor(UUID entity, CancelReason reason) {
+        clearForExcept(entity, reason, null);
+    }
+
+    public static void clearForExcept(UUID entity, CancelReason reason, @Nullable UUID keepSessionId) {
         for (ActionSession session : active()) {
-            if (session.actorId().equals(entity) || session.targetId().equals(entity)) cancel(session, reason);
+            if (keepSessionId != null && keepSessionId.equals(session.sessionId())) {
+                continue;
+            }
+            if (session.actorId().equals(entity) || session.targetId().equals(entity)) {
+                cancel(session, reason);
+            }
         }
     }
 

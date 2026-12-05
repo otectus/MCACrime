@@ -261,7 +261,7 @@ public class PadlockEntity extends HangingEntity
     /** A padlock only hangs on a block the {@code mcacrime:lockable_blocks} tag names. */
     public boolean onSuitableBlock() {
         try {
-            return level().getBlockState(this.pos).is(LockTags.LOCKABLE_BLOCKS);
+            return dev.otectus.mcacrime.locks.LockTags.isLockable(level().getBlockState(this.pos));
         } catch (RuntimeException unloaded) {
             return true; // an unloaded chunk is not a missing block; wait rather than drop
         }
@@ -341,7 +341,9 @@ public class PadlockEntity extends HangingEntity
             return false;
         }
         reinforcedWith = id;
-        stack.shrink(1);
+        if (!player.isCreative()) {
+            stack.shrink(1);
+        }
         CrimeWorldData data = LockService.data(level());
         if (lockId != null) {
             LockService.setReinforced(data, lockId, true);
@@ -367,6 +369,7 @@ public class PadlockEntity extends HangingEntity
         detaching = true;
         dropStacks();
         CrimeWorldData data = LockService.data(level());
+        LockService.setReinforced(data, lockId, false);
         LockService.detach(data, lockId);
         playSound(SoundEvents.CHAIN_BREAK, 1.0F, 1.0F);
         discard();
@@ -387,6 +390,7 @@ public class PadlockEntity extends HangingEntity
             dropReinforcement();
         }
         CrimeWorldData data = LockService.data(level());
+        LockService.setReinforced(data, lockId, false);
         LockService.detach(data, lockId);
         CrimeSounds.lockPicked(level(), this.pos);
         discard();
@@ -444,13 +448,19 @@ public class PadlockEntity extends HangingEntity
         }
         detaching = true;
         dropStacks();
-        LockService.detach(LockService.data(level()), lockId);
+        CrimeWorldData data = LockService.data(level());
+        LockService.setReinforced(data, lockId, false);
+        LockService.detach(data, lockId);
         playSound(SoundEvents.CHAIN_BREAK, 1.0F, 1.0F);
     }
 
     private void dropStacks() {
         if (!generated) {
-            spawnAtLocation(new ItemStack(CrimeItems.PADLOCK.get()), 0.0F);
+            ItemStack drop = new ItemStack(CrimeItems.PADLOCK.get());
+            if (lockId != null) {
+                drop.getOrCreateTag().putUUID(TAG_LOCK_ID, lockId);
+            }
+            spawnAtLocation(drop, 0.0F);
         }
         dropReinforcement();
     }

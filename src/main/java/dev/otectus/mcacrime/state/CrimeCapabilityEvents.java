@@ -37,7 +37,12 @@ public final class CrimeCapabilityEvents {
             if (event.getOriginal() instanceof net.minecraft.server.level.ServerPlayer player)
                 dev.otectus.mcacrime.detect.CrimeDetectionHandlers.reconcileBeforePlayerSave(player.getServer());
             CrimeCapabilities.get(event.getOriginal()).ifPresent(old ->
-                    CrimeCapabilities.get(event.getEntity()).ifPresent(fresh -> fresh.copyFrom(old)));
+                    CrimeCapabilities.get(event.getEntity()).ifPresent(fresh -> {
+                        fresh.copyFrom(old);
+                        if (!event.isWasDeath()) {
+                            fresh.setMaskedPursuitUntilTick(old.getMaskedPursuitUntilTick());
+                        }
+                    }));
         } finally {
             event.getOriginal().invalidateCaps();
         }

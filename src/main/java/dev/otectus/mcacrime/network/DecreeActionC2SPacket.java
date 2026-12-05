@@ -19,7 +19,7 @@ public record DecreeActionC2SPacket(UUID nonce, UUID menuId, int revision, Decre
         buf.writeUUID(msg.nonce);
         buf.writeUUID(msg.menuId);
         buf.writeVarInt(msg.revision);
-        buf.writeUtf(msg.op.name(), PacketBounds.MAX_ID_LENGTH);
+        buf.writeUtf(msg.op == null ? "" : msg.op.name(), PacketBounds.MAX_ID_LENGTH);
         buf.writeUUID(msg.subject);
         buf.writeUtf(msg.reason == null ? "" : msg.reason, PacketBounds.MAX_ID_LENGTH);
     }

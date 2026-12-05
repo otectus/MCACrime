@@ -26,10 +26,10 @@ import java.util.UUID;
  *   <li>record the transfer id on the session so a replayed packet is recognised.</li>
  * </ol>
  *
- * <p>Steps 2 to 4 run inside one server tick with no yield, so nothing can observe the half state
- * and no save can be taken between them. The durable record is written by
- * {@link SeizureLedger} into world data — the same {@code SavedData} the custody table lives in —
- * which is why a crash cannot leave an escrowed lot without the item or an item without a lot.
+ * <p>Steps 2 to 4 run inside one server tick with no yield, so in-memory state stays synchronized and
+ * no transfer is double-applied within a tick. The durable record is written by {@link SeizureLedger}
+ * into world {@code SavedData}; cross-file player/entity inventory saves are still separate Minecraft
+ * files, though same-tick ordering and receipt checks keep in-memory ownership consistent (NV-008).
  *
  * <p>Upstream has none of this. Its container moves the whole stack regardless of the requested
  * count, records nothing, checks nothing, and exposes a {@code clearContent} that empties the
@@ -80,8 +80,8 @@ public final class FriskTransaction {
         if (provider == null) {
             return Result.refused(FriskRefusal.SLOT_CHANGED);
         }
-        UUID transferId = SeizureLedger.transferId(session.id(), viewIndex, expectedRevision,
-                intendedCount);
+        UUID transferId = SeizureLedger.transferId(session.episodeId(), ref.providerId(), ref.index(),
+                expectedRevision, intendedCount);
         if (session.alreadyApplied(transferId)) {
             return Result.refused(FriskRefusal.ALREADY_DONE);
         }

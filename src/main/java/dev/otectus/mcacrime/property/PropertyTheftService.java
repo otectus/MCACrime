@@ -155,10 +155,15 @@ public final class PropertyTheftService {
             return 0;
         }
         CrimeWorldData data = CrimeWorldData.get(level.getServer());
+        List<PropertyReceipt> candidates = new ArrayList<>(
+                data.outstandingPropertyReceipts(actor, deposit.dimension(), deposit.container()));
+        BlockPos partner = PropertyRegistry.chestPartner(level, deposit.container());
+        if (partner != null) {
+            candidates.addAll(data.outstandingPropertyReceipts(actor, deposit.dimension(), partner));
+        }
         int restored = 0;
         int remaining = deposit.count();
-        for (PropertyReceipt receipt : data.outstandingPropertyReceipts(actor, deposit.dimension(),
-                deposit.container())) {
+        for (PropertyReceipt receipt : candidates) {
             if (remaining <= 0) {
                 break;
             }

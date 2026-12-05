@@ -104,9 +104,9 @@ public final class CrimeItems {
             () -> new BakedKeyMoldItem(new Item.Properties().stacksTo(1)));
     public static final RegistryObject<Item> PADLOCK = ITEMS.register("padlock",
             () -> new PadlockItem(new Item.Properties().stacksTo(16)));
-    /** Three uses, as upstream: a pick is a consumable, and a free one makes every lock scenery. */
+    /** Copper-tier durability (48): 4 native sessions or multiple wrong pins on Locks Reforged locks. */
     public static final RegistryObject<Item> LOCKPICK = ITEMS.register("lockpick",
-            () -> new LockpickItem(new Item.Properties().stacksTo(1).durability(3)));
+            () -> new LockpickItem(new Item.Properties().stacksTo(1).durability(48)));
 
     // --- operator tools, gated by item/creative/CreativeAuthorization on the server ---------------
 

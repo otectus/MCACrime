@@ -147,6 +147,9 @@ public final class WeaponRules {
     }
 
     private boolean hasGunKeyword(WeaponProbe probe) {
+        if (probe.isBlockItem() || probe.isStackable() || probe.isDiggerNonAxe()) {
+            return false;
+        }
         String path = probe.path().toLowerCase(Locale.ROOT);
         if (path.isEmpty()) {
             return false;

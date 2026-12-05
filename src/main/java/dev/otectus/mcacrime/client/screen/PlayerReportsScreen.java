@@ -39,19 +39,28 @@ public final class PlayerReportsScreen extends Screen {
         graphics.drawCenteredString(font, title, left + PANEL_W / 2, top + 10, PanelColours.TEXT);
         if (packet.reports().isEmpty()) {
             graphics.drawCenteredString(font, Component.translatable("gui.mcacrime.reports.empty"),
-                    left + PANEL_W / 2, top + 75, PanelColours.TEXT_MUTED);
+                    left + PANEL_W / 2, top + 75, PanelColours.TEXT);
         }
         int start = page * 8;
         for (int i = 0; i < 8 && start + i < packet.reports().size(); i++) {
             var row = packet.reports().get(start + i);
             int y = top + 30 + i * 16;
+            if ((i & 1) == 0) {
+                graphics.fill(left + 10, y - 2, left + PANEL_W - 10, y + 12, 0x14000000);
+            }
             Component status = Component.translatable("gui.mcacrime.report.status."
                     + row.status().name().toLowerCase(java.util.Locale.ROOT));
-            graphics.drawString(font, font.plainSubstrByWidth(row.suspectName().getString(), 132), left + 12, y, PanelColours.TEXT, false);
+            graphics.drawString(font, font.plainSubstrByWidth(row.suspectName().getString(), 132), left + 12, y,
+                    PanelColours.TEXT, false);
             graphics.drawString(font, font.plainSubstrByWidth(status.getString(), 132), left + 155, y,
-                    PanelColours.TEXT_MUTED, false);
+                    PanelColours.TEXT, false);
             if (mouseX >= left + 12 && mouseX < left + PANEL_W - 12 && mouseY >= y && mouseY < y + 12)
                 graphics.renderTooltip(font, Component.empty().append(row.suspectName()).append("\n").append(status), mouseX, mouseY);
+        }
+        if (packet.reports().size() > 8) {
+            int totalPages = (packet.reports().size() + 7) / 8;
+            String pageText = (page + 1) + " / " + totalPages;
+            graphics.drawString(font, pageText, left + 40, top + PANEL_H - 21, PanelColours.TEXT_MUTED, false);
         }
         super.render(graphics, mouseX, mouseY, partialTick);
     }

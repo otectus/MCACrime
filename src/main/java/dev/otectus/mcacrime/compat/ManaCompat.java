@@ -28,13 +28,14 @@ public final class ManaCompat {
 
     /** The three mod ids, exactly as their own {@code mods.toml} files declare them. */
     public static final List<String> SUPPORTED_MOD_IDS =
-            List.of("irons_spellbooks", "ars_nouveau", "mana-and-artifice");
+            List.of("irons_spellbooks", "ars_nouveau", "mna");
 
     private static final String ADAPTER = "dev.otectus.mcacrime.compat.mana.ManaDrainAdapters";
 
     private static volatile boolean initialised;
     private static volatile String status = "not initialised";
     private static volatile Method drainMethod;
+    private static volatile Method isBoundMethod;
 
     private ManaCompat() {
     }
@@ -72,10 +73,16 @@ public final class ManaCompat {
             Object report = adapter.getMethod("probe").invoke(null);
             status = String.valueOf(report);
             drainMethod = adapter.getMethod("drain", Object.class, double.class);
-            McaCrime.LOGGER.info("MCA: Crime - Silence mana drain: {}", status);
+            isBoundMethod = adapter.getMethod("isBound", String.class);
+            if (status.contains("unsupported build")) {
+                McaCrime.LOGGER.warn("MCA: Crime - Silence mana drain: {}", status);
+            } else {
+                McaCrime.LOGGER.info("MCA: Crime - Silence mana drain: {}", status);
+            }
         } catch (Throwable t) {
             status = "adapter unavailable: " + t.getClass().getSimpleName();
             drainMethod = null;
+            isBoundMethod = null;
             McaCrime.LOGGER.warn("MCA: Crime - a spell mod is installed but the Silence drain adapter "
                     + "could not start; Silence will drain nothing. ({})", t.toString());
         }
@@ -102,6 +109,19 @@ public final class ManaCompat {
         }
     }
 
+    /** Whether {@code modId}'s spell pool actually bound cleanly during {@link #init()}. */
+    public static boolean isBound(String modId) {
+        Method check = isBoundMethod;
+        if (check == null || modId == null) {
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(check.invoke(null, modId));
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     /** A short human-readable state for the debug commands. */
     public static String status() {
         return status;
@@ -112,5 +132,6 @@ public final class ManaCompat {
         initialised = false;
         status = "not initialised";
         drainMethod = null;
+        isBoundMethod = null;
     }
 }

@@ -14,6 +14,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.event.entity.EntityMountEvent;
+import net.minecraftforge.event.entity.EntityTeleportEvent;
 import net.minecraftforge.event.entity.item.ItemTossEvent;
 import net.minecraftforge.event.entity.player.AttackEntityEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
@@ -228,6 +229,25 @@ public final class RestraintHandlers {
                 ? !policy.permits(RestraintAction.STEER_VEHICLE)
                 : !policy.permits(RestraintAction.DISMOUNT);
         if (denied) {
+            event.setCanceled(true);
+            explain(player);
+        }
+    }
+
+    /** Teleports via pearls, chorus fruit, or spell abilities cannot bypass movement restraints. */
+    @SubscribeEvent
+    public static void onTeleport(EntityTeleportEvent event) {
+        if (event instanceof EntityTeleportEvent.TeleportCommand
+                || event instanceof EntityTeleportEvent.SpreadPlayersCommand) {
+            return;
+        }
+        if (!(event.getEntity() instanceof ServerPlayer player) || !restrictionsEnabled()) {
+            return;
+        }
+        if (dev.otectus.mcacrime.tether.MountTransfer.trustedTransfer(player)) {
+            return;
+        }
+        if (!policy(player).permits(RestraintAction.VOLUNTARY_MOVEMENT)) {
             event.setCanceled(true);
             explain(player);
         }

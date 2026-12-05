@@ -43,7 +43,8 @@ public record RequestCaseLedgerC2SPacket() {
     private static CaseLedgerS2CPacket build(ServerPlayer player) {
         MinecraftServer server = player.getServer();
         if (server == null) {
-            return new CaseLedgerS2CPacket(List.of(), 0, 0L);
+            return new CaseLedgerS2CPacket(List.of(), 0, 0L,
+                    dev.otectus.mcacrime.economy.Currencies.active().format(0L));
         }
         CrimeWorldData data = CrimeWorldData.get(server);
         List<CrimeRecord> records = data.recordsForOffender(player.getUUID());
@@ -66,6 +67,7 @@ public record RequestCaseLedgerC2SPacket() {
         SettlementQuote quote = challenge != null && challenge.offer() != null ? challenge.offer().quote()
                 : SettlementPolicy.quote(data, player.getUUID(), CrimeState.getHeat(player),
                         CrimeState.getBand(player), server.overworld().getGameTime());
-        return new CaseLedgerS2CPacket(rows, open, quote.amount());
+        return new CaseLedgerS2CPacket(rows, open, quote.amount(),
+                dev.otectus.mcacrime.economy.Currencies.active().format(quote.amount()));
     }
 }

@@ -21,6 +21,9 @@ public final class PickWear {
         BROKEN
     }
 
+    /** Wear per completed/failed native MCA: Crime lockpicking session (4 uses on 48-durability lockpick). */
+    public static final int NATIVE_PICK_WEAR = 12;
+
     /** The two statistic ids, named here so the pair can be compared without a registry. */
     public static final ResourceLocation SUCCESSFUL_LOCKPICKS = McaCrime.id("successful_lockpicks");
     public static final ResourceLocation LOCKPICKS_BROKEN = McaCrime.id("lockpicks_broken");
@@ -28,24 +31,25 @@ public final class PickWear {
     private PickWear() {
     }
 
-    /**
-     * Whether spending one point finishes this pick.
-     *
-     * @param damageBefore the damage already on it
-     * @param maxDamage    its total durability; zero or less means it cannot be damaged at all
-     */
     public static Outcome wear(int damageBefore, int maxDamage) {
+        return wear(damageBefore, maxDamage, 1);
+    }
+
+    public static Outcome wear(int damageBefore, int maxDamage, int cost) {
         if (maxDamage <= 0) {
             return Outcome.USED;
         }
-        return damageBefore + 1 >= maxDamage ? Outcome.BROKEN : Outcome.USED;
+        return damageBefore + Math.max(1, cost) >= maxDamage ? Outcome.BROKEN : Outcome.USED;
     }
 
-    /** The damage a pick carries after one session. Never past its maximum. */
     public static int damageAfter(int damageBefore, int maxDamage) {
+        return damageAfter(damageBefore, maxDamage, 1);
+    }
+
+    public static int damageAfter(int damageBefore, int maxDamage, int cost) {
         if (maxDamage <= 0) {
             return Math.max(0, damageBefore);
         }
-        return Math.min(maxDamage, Math.max(0, damageBefore) + 1);
+        return Math.min(maxDamage, Math.max(0, damageBefore) + Math.max(1, cost));
     }
 }

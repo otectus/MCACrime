@@ -13,6 +13,22 @@
     "minecraft:iron_axe",
     "minecraft:golden_axe",
     "minecraft:diamond_axe",
-    "minecraft:netherite_axe"
+    "minecraft:netherite_axe",
+    {
+      "id": "#forge:shears",
+      "required": false
+    },
+    {
+      "id": "#forge:tools/knives",
+      "required": false
+    },
+    {
+      "id": "#farmersdelight:tools/knives",
+      "required": false
+    },
+    {
+      "id": "#c:tools/knives",
+      "required": false
+    }
   ]
 }

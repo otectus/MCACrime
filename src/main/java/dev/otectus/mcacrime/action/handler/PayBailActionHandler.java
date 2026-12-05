@@ -177,7 +177,7 @@ public final class PayBailActionHandler implements CrimeActionHandler {
                 target.getUUID(), cost, McaCompat.getVillagerDisplayName(target).getString(),
                 "crime." + CrimeIds.AIDING_A_CRIMINAL.getNamespace() + "."
                         + CrimeIds.AIDING_A_CRIMINAL.getPath(),
-                remaining, BailQuote.releaseConditionKey(remaining)));
+                remaining, BailQuote.releaseConditionKey(remaining), Currencies.active().format(cost)));
         player.sendSystemMessage(Component.translatable("mcacrime.bail.quote",
                 McaCompat.getVillagerDisplayName(target), Currencies.active().format(cost)));
         return true;

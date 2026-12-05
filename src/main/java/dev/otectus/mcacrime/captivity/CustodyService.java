@@ -234,8 +234,10 @@ public final class CustodyService {
         if (data.isCaptive(captiveUuid)) {
             return CaptureCommitResult.ALREADY_HELD;
         }
-        data.putCustody(new CustodyRecord(captiveUuid, captiveIsPlayer, true, owner, startTick,
-                holdPos, holdDim));
+        if (data.putCustody(new CustodyRecord(captiveUuid, captiveIsPlayer, true, owner, startTick,
+                holdPos, holdDim)) != dev.otectus.mcacrime.state.world.CapacityResult.OK) {
+            return CaptureCommitResult.GATED;
+        }
         return CaptureCommitResult.CAPTURED;
     }
 
@@ -264,6 +266,7 @@ public final class CustodyService {
             return CaptureCommitResult.GATED;
         }
         if (captive instanceof ServerPlayer held) {
+            CrimeCapabilities.get(held).ifPresent(d -> d.setHeldByRef(captor.getUUID()));
             RestraintHandlers.onRestrained(held);
             CrimeNetwork.sendSelfStatus(held);
             CrimeNetwork.sendCaptiveStatus(held);
@@ -407,10 +410,21 @@ public final class CustodyService {
     // ------------------------------------------------------------------ release (idempotent)
 
     public static void release(MinecraftServer server, UUID captiveUuid, CustodyReleaseReason reason) {
+        release(server, captiveUuid, reason, null);
+    }
+
+    /**
+     * Ends this captivity idempotently, optionally sparing one active {@link ActionSessionManager} session
+     * (used by a rescue finishing in the same tick so its session can settle as accepted rather than cancelled).
+     *
+     * @return true if this call removed an active custody record
+     */
+    public static boolean release(MinecraftServer server, UUID captiveUuid, CustodyReleaseReason reason,
+                                  @Nullable UUID keepSessionId) {
         CrimeWorldData data = CrimeWorldData.get(server);
         CustodyRecord record = data.getCustody(captiveUuid);
         if (record == null) {
-            return; // the guard that makes double-release a no-op
+            return false; // the guard that makes double-release a no-op
         }
         ServerPlayer captivePlayer = record.isCaptivePlayer()
                 ? server.getPlayerList().getPlayer(captiveUuid) : null;
@@ -429,7 +443,7 @@ public final class CustodyService {
         dev.otectus.mcacrime.facility.CrimeFacilityService.releaseFor(server, captiveUuid);
         dev.otectus.mcacrime.enforcement.JailEscortNavigation.forget(captiveUuid);
         data.removeRansom(captiveUuid);
-        ActionSessionManager.clearFor(captiveUuid, CancelReason.TARGET_GONE);
+        ActionSessionManager.clearForExcept(captiveUuid, CancelReason.TARGET_GONE, keepSessionId);
         // The gear this captivity put on comes off with it, and only that gear: a subject's own
         // restraints are theirs. System-issued and legacy-converted instances return no item, so a
         // release can never mint a pair of cuffs (§5.4).
@@ -535,8 +549,24 @@ public final class CustodyService {
         if (captivePlayer != null) {
             CrimeSounds.restraintRemoved(captivePlayer);
         }
+        // Release held evidence for an authorised/completed end of custody and immediately attempt return.
+        if (reason != CustodyReleaseReason.ESCAPED && record.isLawful()) {
+            dev.otectus.mcacrime.state.world.PropertyEscrow.releaseCustodyHold(data, captiveUuid,
+                    record.getCustodyId());
+            if (record.getSentenceId() != null
+                    && (captivePlayer == null || !JailService.isJailed(captivePlayer))) {
+                dev.otectus.mcacrime.state.world.PropertyEscrow.releaseCustodyHold(data, captiveUuid,
+                        record.getSentenceId());
+            }
+            if (captivePlayer != null) {
+                dev.otectus.mcacrime.engine.CrimeReconciler.deliverEscrow(captivePlayer, server);
+            } else if (!record.isCaptivePlayer()) {
+                dev.otectus.mcacrime.npccrime.NpcEscrowDelivery.deliverForOwner(server, captiveUuid);
+            }
+        }
         MinecraftForge.EVENT_BUS.post(new EntityReleasedFromCaptivityEvent(captiveUuid, record.isCaptivePlayer(),
                 captivePlayer, formerCaptor, reason));
+        return true;
     }
 
     private static String releaseKey(CustodyReleaseReason reason) {
@@ -670,28 +700,28 @@ public final class CustodyService {
         CrimeWorldData world = CrimeWorldData.get(server);
         Optional<PlayerCrimeData> dataOpt = CrimeCapabilities.get(player);
         CustodyRecord asCaptive = world.getCustody(player.getUUID());
-        if (asCaptive != null && !asCaptive.isLawful()) {
-            UUID captor = asCaptive.getOwner().ownerUuid().orElse(null);
-            if (captor == null) {
-                release(server, player.getUUID(), CustodyReleaseReason.CAPTOR_GONE);
+        if (asCaptive != null) {
+            if (!asCaptive.isLawful()) {
+                UUID captor = asCaptive.getOwner().ownerUuid().orElse(null);
+                if (captor == null) {
+                    release(server, player.getUUID(), CustodyReleaseReason.CAPTOR_GONE);
+                } else {
+                    dataOpt.ifPresent(d -> d.setHeldByRef(captor)); // table is authoritative
+                }
             } else {
-                dataOpt.ifPresent(d -> d.setHeldByRef(captor)); // table is authoritative
+                UUID holderRef = asCaptive.getOwner().ownerUuid().orElse(player.getUUID());
+                dataOpt.ifPresent(d -> d.setHeldByRef(holderRef));
             }
         } else {
             dataOpt.ifPresent(d -> {
                 if (d.getHeldByRef() != null) {
-                    d.setHeldByRef(null); // no longer a kidnapping captive
+                    d.setHeldByRef(null); // no longer held in custody
                 }
             });
         }
         java.util.List<CustodyRecord> owned = CustodyRegistry.byOwner(server, player.getUUID()).stream()
                 .filter(record -> !record.isLawful()).toList();
         dataOpt.ifPresent(d -> d.setHeldCaptiveRef(owned.isEmpty() ? null : owned.get(0).getCaptive()));
-        // Legacy builds could orphan several records behind one scalar cache. Keep the oldest/first
-        // authoritative record and release the ambiguous extras instead of hiding them forever.
-        for (int i = 1; i < owned.size(); i++) {
-            release(server, owned.get(i).getCaptive(), CustodyReleaseReason.ADMIN);
-        }
         // If this player is a returning captor, clear their disconnect stamps.
         for (CustodyRecord held : CustodyRegistry.byOwner(server, player.getUUID())) {
             if (held.getCaptorDisconnectedAt() != 0L) {

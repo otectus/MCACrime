@@ -273,6 +273,9 @@ public final class DecreeService {
         int voided = 0;
         long now = now(server);
         for (Decree decree : data.decreesOf(offender)) {
+            if (decree.isExternal()) {
+                continue; // a Crown matter never ends another authority's warrant
+            }
             if (!decree.open() || community != null && !community.equals(decree.community())) {
                 continue;
             }
@@ -348,6 +351,9 @@ public final class DecreeService {
         if (decree == null || !decree.open() || !decree.offender().equals(player.getUUID())) {
             return refusedPayment(player, DecreeRefusal.NOT_FOUND);
         }
+        if (decree.isExternal()) {
+            return refusedPayment(player, DecreeRefusal.NOT_PAYABLE);
+        }
         DecreeSettings settings = DecreeSettings.fromConfig();
         long now = now(server);
         if (!evaluate(server, decree, now).enforced()) {
@@ -420,6 +426,10 @@ public final class DecreeService {
 
     /** A fresh reading, used where a stale one could decide something: paying, the sweep. */
     static DecreeRules.Standing evaluate(MinecraftServer server, Decree decree, long now) {
+        if (decree.isExternal()) {
+            // An external fiscal warrant stands on its authority, never on MCA Capitals (0.8.2).
+            return ExternalWarrants.enabled() ? ExternalWarrants.standing(decree, now) : DecreeRules.Standing.SUSPENDED;
+        }
         DecreeSettings settings = DecreeSettings.fromConfig();
         ServerLevel level = levelOf(server, decree.community());
         if (level == null) {
@@ -461,7 +471,10 @@ public final class DecreeService {
         if (!data.hasOpenDecree(offender)) {
             return Optional.empty();
         }
-        return data.openDecree(offender, community).filter(decree -> standing(server, decree).enforced());
+        for (Decree decree : data.openDecrees(offender, community)) {
+            if (standing(server, decree).enforced()) return Optional.of(decree);
+        }
+        return Optional.empty();
     }
 
     /** Whether any decree stands against {@code offender} anywhere, independent of their location. */
@@ -505,6 +518,12 @@ public final class DecreeService {
             return Component.translatableWithFallback("mcacrime.challenge.reason.decree",
                     "You are wanted here by royal decree. Surrender to answer it.");
         }
+        if (decree.isExternal()) {
+            return Component.translatableWithFallback("mcacrime.challenge.external",
+                    "%s has asked us to bring you in, in %s, for %s. Surrender to answer it.",
+                    DecreeText.name(decree.external().authorityName()), DecreeText.village(server, decree.community()),
+                    ExternalWarrants.basisText(decree.external().basis()));
+        }
         DecreeSettings settings = DecreeSettings.fromConfig();
         return Component.translatable(settings.payable() ? "mcacrime.challenge.decree" : "mcacrime.challenge.decree_unpayable",
                 DecreeText.name(decree.issuedByName()), DecreeText.village(server, decree.community()),
@@ -524,6 +543,9 @@ public final class DecreeService {
         if (decree != null && decree.open() && decree.offender().equals(offender)
                 && !sentenceId.equals(decree.sentenceId()) && data.putDecree(decree.bound(sentenceId))) {
             forget(decree);
+            if (decree.isExternal()) {
+                ExternalWarrants.custodyStarted(server, decree, sentenceId);
+            }
         }
     }
 
@@ -550,6 +572,9 @@ public final class DecreeService {
             if (effect == SentenceDisposition.Effect.UNBIND) {
                 if (data.putDecree(decree.unbound())) {
                     forget(decree);
+                    if (decree.isExternal()) {
+                        ExternalWarrants.custodyInterrupted(server, decree, reason);
+                    }
                 }
                 continue;
             }
@@ -634,9 +659,14 @@ public final class DecreeService {
             if (current != null) {
                 present.add(current.id());
                 if (!told.contains(current.id())) {
+                    Component issuer = current.isExternal()
+                            ? DecreeText.name(current.external().authorityName())
+                            : DecreeText.name(current.issuedByName());
+                    Component cause = current.isExternal()
+                            ? ExternalWarrants.basisText(current.external().basis())
+                            : DecreeText.reason(current.reason());
                     player.sendSystemMessage(Component.translatable("mcacrime.decree.notice.entered",
-                            DecreeText.village(server, here), DecreeText.name(current.issuedByName()),
-                            DecreeText.reason(current.reason())));
+                            DecreeText.village(server, here), issuer, cause));
                 }
             }
             told.retainAll(present);
@@ -658,6 +688,13 @@ public final class DecreeService {
         long now = now(server);
         for (Decree decree : inForceAnywhere(server, player.getUUID())) {
             Component village = DecreeText.village(server, decree.community());
+            if (decree.isExternal()) {
+                lines.add(Component.translatable("mcacrime.command.status.decree_unpayable", village,
+                        DecreeText.name(decree.external().authorityName()),
+                        ExternalWarrants.basisText(decree.external().basis()),
+                        DecreeText.time(decree.remaining(now))));
+                continue;
+            }
             lines.add(settings.payable()
                     ? Component.translatable("mcacrime.command.status.decree", village,
                             DecreeText.name(decree.issuedByName()), DecreeText.reason(decree.reason()),
@@ -707,6 +744,40 @@ public final class DecreeService {
             McaCrime.LOGGER.error("A listener failed on royal decree {} ({}); the decree itself is stored",
                     decree.id(), change, failure);
         }
+        if (decree.isExternal()) {
+            ExternalWarrants.changed(net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer(), decree, change);
+        }
+    }
+
+    /** For {@link ExternalWarrants}: the same notification every decree change makes. */
+    static void posted(Decree decree, DecreeChangedEvent.Change change) {
+        post(decree, change);
+    }
+
+    /** For {@link ExternalWarrants}: forgets a decree's cached standing. */
+    static void forgotten(Decree decree) {
+        forget(decree);
+    }
+
+    /**
+     * The fine a guard may settle this decree with: none for an external fiscal warrant (its debt is owed to its
+     * authority, never to the guard), the configured guard fine otherwise.
+     */
+    public static long guardFine(@Nullable MinecraftServer server, @Nullable UUID decreeId) {
+        Decree decree = server == null || decreeId == null ? null : CrimeWorldData.get(server).decree(decreeId);
+        if (decree != null && decree.isExternal()) {
+            return 0L;
+        }
+        return DecreeSettings.fromConfig().guardFine();
+    }
+
+    /** The custody term an arrest on this decree carries: the authority's for an external warrant, the Crown's otherwise. */
+    public static long sentenceTicks(@Nullable MinecraftServer server, @Nullable UUID decreeId) {
+        Decree decree = server == null || decreeId == null ? null : CrimeWorldData.get(server).decree(decreeId);
+        if (decree != null && decree.isExternal()) {
+            return decree.external().custodyTicks();
+        }
+        return DecreeSettings.fromConfig().sentenceTicks();
     }
 
     private static void tell(MinecraftServer server, UUID player, Component message) {
@@ -733,6 +804,7 @@ public final class DecreeService {
 
     /** Drops every memory-only cache; at server stop and in tests. */
     public static void clearRuntime() {
+        ExternalWarrants.clearRuntime();
         STANDINGS.clear();
         NOTICED.clear();
         DecreeMenuService.clearAll();
@@ -741,5 +813,6 @@ public final class DecreeService {
     @SubscribeEvent
     public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         NOTICED.remove(event.getEntity().getUUID());
+        DecreeMenuService.forget(event.getEntity().getUUID());
     }
 }

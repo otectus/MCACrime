@@ -109,7 +109,7 @@ public final class DispenserRestraintBehavior extends OptionalDispenseItemBehavi
         BlockPos far = near.relative(facing);
         AABB area = new AABB(near).minmax(new AABB(far));
         List<LivingEntity> candidates = level.getEntitiesOfClass(LivingEntity.class, area,
-                RestraintService::restrainable);
+                entity -> RestraintService.restrainable(entity) && RestraintService.hostileTargetPermitted(entity));
         return candidates.stream()
                 .min(Comparator.comparingDouble(entity -> entity.distanceToSqr(
                         near.getX() + 0.5D, near.getY() + 0.5D, near.getZ() + 0.5D)))

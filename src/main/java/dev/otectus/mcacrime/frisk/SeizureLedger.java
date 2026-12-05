@@ -64,6 +64,15 @@ public final class SeizureLedger {
     }
 
     /**
+     * A globally unique id for one transfer inside a live frisk episode. Naming the session's random
+     * {@link UUID} avoids transient counter collisions across server restarts (BUG-017).
+     */
+    public static UUID transferId(UUID episodeId, String providerId, int slotIndex, int revision, int count) {
+        return UUID.nameUUIDFromBytes(("frisk:" + episodeId + ":" + providerId + ":" + slotIndex + ":"
+                + revision + ":" + count).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /**
      * Records a lawful seizure of a stack the caller has already removed.
      *
      * <p>Takes the stack rather than a supplier, because the escrow can refuse: the caller holds the
@@ -79,13 +88,24 @@ public final class SeizureLedger {
         if (taken == null || taken.isEmpty()) {
             return Outcome.refused(FriskRefusal.SLOT_CHANGED);
         }
-        PropertyLot lot = PropertyLot.ofStack(transferId, subject, taken, transferId, now);
+        UUID lotId = UUID.randomUUID();
+        while (data.propertyLot(lotId) != null) {
+            lotId = UUID.randomUUID();
+        }
+        PropertyLot lot = PropertyLot.ofStack(lotId, subject, taken, transferId, now);
+        var custody = data.getCustody(subject);
+        if (custody != null && custody.isLawful()) {
+            UUID episodeId = custody.getSentenceId() != null ? custody.getSentenceId() : custody.getCustodyId();
+            if (episodeId != null) {
+                lot = lot.withCustodyHold(episodeId);
+            }
+        }
         if (!data.putPropertyLot(lot).stored()) {
             // The escrow is full. Nothing is recorded, so the caller puts the stack straight back:
             // taking something the ledger cannot remember is how property quietly disappears.
             return new Outcome(false, null, FriskRefusal.LEDGER_FULL);
         }
-        return Outcome.done(transferId);
+        return Outcome.done(lotId);
     }
 
     /**
@@ -100,9 +120,10 @@ public final class SeizureLedger {
         if (data == null || !ServerMutationGate.allows(data) || thief == null || owner == null) {
             return Outcome.refused(FriskRefusal.LEDGER_FULL);
         }
+        UUID recordId = UUID.randomUUID();
         try {
             Optional<TheftExecutor.TheftResult> result = StolenGoodsLedger.commitTheft(
-                    data, transferId, thief, owner, "", now,
+                    data, recordId, thief, owner, "", now,
                     dev.otectus.mcacrime.state.world.StolenGoodsRecord.Custody.INVENTORY,
                     () -> {
                         ItemStack taken = remove.get();
@@ -113,7 +134,7 @@ public final class SeizureLedger {
             if (result.isEmpty()) {
                 return Outcome.refused(FriskRefusal.LEDGER_FULL);
             }
-            return result.get().tookSomething() ? Outcome.done(transferId)
+            return result.get().tookSomething() ? Outcome.done(recordId)
                     : Outcome.refused(FriskRefusal.SLOT_CHANGED);
         } catch (RuntimeException failed) {
             McaCrime.LOGGER.error("MCA: Crime could not file a frisk theft {}; nothing was taken",

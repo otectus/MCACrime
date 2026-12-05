@@ -99,4 +99,13 @@ public final class DeliveryPolicy {
         }
         return IntegrationTargets.ACTION_CREATE.equals(action);
     }
+
+    /** Whether giving up on a positive civic deed triggers the local rescue-standing fallback. */
+    public static boolean appliesPositiveFallback(net.minecraft.resources.ResourceLocation target,
+                                                  net.minecraft.resources.ResourceLocation action,
+                                                  CrimeIntegrationOperation.Status status) {
+        return status == CrimeIntegrationOperation.Status.DEAD_LETTER
+                && IntegrationTargets.isReputation(target)
+                && IntegrationTargets.ACTION_POSITIVE_DEED.equals(action);
+    }
 }

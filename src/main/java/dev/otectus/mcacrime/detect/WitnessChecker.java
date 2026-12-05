@@ -74,7 +74,8 @@ public final class WitnessChecker {
 
         List<WitnessSelection.Candidate> candidates = new ArrayList<>(nearby.size());
         for (LivingEntity witness : nearby) {
-            if (witness.hasLineOfSight(victim)) {
+            if (!witness.hasEffect(net.minecraft.world.effect.MobEffects.BLINDNESS)
+                    && dev.otectus.mcacrime.ai.NpcAwareness.canSeeNow(witness, victim)) {
                 candidates.add(new WitnessSelection.Candidate(
                         witness.getUUID(), witness.distanceToSqr(victim)));
             }
@@ -266,10 +267,12 @@ public final class WitnessChecker {
         var toward = center.getEyePosition().subtract(observer.getEyePosition()).normalize();
         boolean seesActor = observer.hasLineOfSight(actor);
         boolean seesAct = seesActor || observer.hasLineOfSight(center);
+        boolean blinded = observer.hasEffect(net.minecraft.world.effect.MobEffects.BLINDNESS)
+                || dev.otectus.mcacrime.ai.NpcAwareness.isVisionObscured(observer);
         return PerceptionRules.evaluate(new PerceptionRules.Input(Math.sqrt(observer.distanceToSqr(center)),
                 awareness.visualRadius() * McaCrimeConfig.COMMON.visualWitnessRadiusMultiplier.get(),
                 awareness.soundRadius() * McaCrimeConfig.COMMON.auditoryWitnessRadiusMultiplier.get(),
-                seesAct, seesActor, observer.hasEffect(net.minecraft.world.effect.MobEffects.BLINDNESS),
+                seesAct, seesActor, blinded,
                 McaCompat.isVillagerSleeping(observer), actor.isInvisible(), actor.isCrouching(), !seesAct,
                 observer.getLookAngle().dot(toward), actor.level().getMaxLocalRawBrightness(actor.blockPosition()) / 15.0,
                 actor.level().isRainingAt(actor.blockPosition()),

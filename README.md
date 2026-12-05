@@ -7,11 +7,11 @@ that gives a village law. Hurt someone where a guard can see it and you are purs
 jailed. Do it where nobody is looking and the world still records what happened — the law simply
 never hears about it.
 
-- **Minecraft** 1.20.1 · **Forge** 47.4.10+ · **Java** 17
+- **Minecraft** 1.20.1 · **Forge** 47.4.10+ · **Java** 17 (`0.9.0`)
 - **Requires** MCA Reborn `[7.6,8)` — one jar covers every build in that range, including the
   7.7.1 package rename
 - **Requires** GeckoLib (compatible version declared in `gradle.properties`) for the shaped mask models
-- **Optional companion** MCA: Reputation 0.2.0+ · Townstead · Locks Reforged · MCA Capitals 1.3.5+
+- **Optional companion** MCA: Reputation 0.2.0+ · Townstead 0.8.0/0.8.1 · MCA: Quests · MCA: Conversations · MCA: Kingdoms · MCA Capitals 1.3.5+ · Locks Reforged 1.7.3–1.8.3 · Numismatic Overhaul 2.0+ · Iron's Spells 'n Spellbooks · Curios · Cosmetic Armor Reworked · PlayerRevive · Exposure · Epic Fight
 - **Not required** the Cuffed mod, whose feature set 0.7.5 absorbs natively, and Locks Reforged
 - **Licence** GPL-3.0-only
 
@@ -31,7 +31,7 @@ Children, guards, restrained prisoners and unresolved roles remain protected. Ev
 normal-law alternatives are available. Under every policy the victim of a mugging may fight the mugger
 off, from the moment the hold-up starts until `thiefDefenseGraceTicks` after it ends; under normal law,
 killing the mugger is still charged (0.7.7). Native MCA and optional Reputation support have explicit
-capability checks; see [compatibility and verification](docs/compatibility/VILLAGE_JUSTICE.md).
+capability checks; see [compatibility and integrations](docs/COMPATIBILITY.md).
 
 Relevant public outcomes and personal report/property updates arrive as nonempty digests through
 **`/mca mail`**, normally once per Minecraft day. `/crime news off`, `on`, and `status` manage your
@@ -45,7 +45,7 @@ The latest development pass confirms death before awarding kill bounties or reco
 property. Recovered goods go to their owner's escrow, with delivery attempted immediately for
 online owners and on login for everyone else. A living thief's stolen property also appears in the
 search screen (0.7.7): its owner takes it back, and a lawful search seals it for the owner. See the
-[death and recovery phase notes](docs/MCA_CRIME_PHASE2_DEATH_RECOVERY.md) for validation and limits.
+[upgrading and recovery guide](docs/MIGRATION.md) for validation and limits.
 
 MCA already models how one villager feels about you — that is what hearts are. This mod models
 what the **law** does about you, on two separate axes that never read each other.
@@ -153,7 +153,7 @@ and claims past their retention window are dropped on a timer.
 
 In 0.6.0, bounty payments retain unpaid inventory overflow and uncertain currency outcomes. Use
 `/crime collectbounty` to collect queued rewards. Operators can inspect/export/reconcile retained
-receipts with `/crime recovery`; see [recovery operations](docs/RECOVERY_OPERATIONS.md).
+receipts with `/crime recovery`; see [recovery operations](docs/MIGRATION.md).
 
 Drop the jar in `mods/` alongside MCA Reborn and GeckoLib. The mod works
 standalone.
@@ -195,20 +195,20 @@ surface behind it is missing is reported as *degraded* by `/crime validate` and
 **property law**, where marked settlement containers and buildings have an owner and taking from one
 can be a crime, and **civic work**, where an eligible case can be settled by doing something useful
 for the settlement instead of paying its fine. See
-[the support matrix](docs/0.7.4/TOWNSTEAD.md) for what is available, degraded and unavailable.
+[the compatibility matrix](docs/COMPATIBILITY.md#townstead-integration-matrix-townstead) for what is available, degraded and unavailable.
 
 **MCA Capitals is optional and reached only by reflection** under `compat/capitals`, the same way.
 Royal decrees are switched by `[capitals]` and `[capitals.decrees]`; without Capitals nothing is asked
 and a decree command is refused because nobody can be shown to rule. The ruler opens the Crime menu on
 a guard or a court officer of their capital and chooses **Royal decree**, or uses `/crime decree`.
 Neither needs an operator level, because the throne is read from Capitals on the server for every
-action. See [docs/0.7.8/CAPITALS.md](docs/0.7.8/CAPITALS.md).
+action. See [Compatibility & Integrations](docs/COMPATIBILITY.md).
 
 **Blueprint prisons.** MCA's Blueprint counts Crime's reinforced bars, the gapped bars and the cell door
 toward its prison exactly like iron bars and an iron door, with or without any companion: eight bars,
 a door and a vanilla bed (a bunk is not a bed). On MCA 7.7.1 the Blueprint asks whether such a room is a
 prison or a house, as it does for a vanilla cell. See
-[docs/0.7.8/BLUEPRINT_PRISON.md](docs/0.7.8/BLUEPRINT_PRISON.md).
+[Restraints, Jail & Custody](docs/CUSTODY_JAIL_AND_DEVICES.md#permanent-jails--blueprint-prisons).
 
 ## Seeing where you stand
 
@@ -406,7 +406,7 @@ item — so switching `currencyItem` afterwards does not change what a pending p
 Epic Fight's battle mode can swallow the right-click that would open MCA's own menu, and the
 third-party EpicFight-MCA Patch (efmca) makes MCA villagers immune to all player damage;
 MCA: Crime forwards the former and can only report the latter. See
-[docs/COMPATIBILITY_EPIC_FIGHT.md](docs/COMPATIBILITY_EPIC_FIGHT.md).
+[Compatibility & Integrations](docs/COMPATIBILITY.md#epic-fight-efmca-mcea--mcaefcompat).
 
 Dramatic Doors adds a `waterlogged` property to every door. From 0.7.7 the cell door and reinforced
 bars carry it like any vanilla door; earlier versions of MCA: Crime fail during block registration with
@@ -442,34 +442,47 @@ inventories. See **[API.md](API.md)**.
 ## Upgrading an existing world
 
 Older saves are migrated on load, up to schema 18 (from 0.7.9, which was never published on its own and
-first ships in 0.8.0; 0.8.0 adds no step of its own), without a server or a config being consulted. 0.8.0
-bumps the network protocol to 21, so client and server must be updated together; 0.7.5 also retired
+first ships in 0.8.0; 0.8.0–0.9.0 add only additive NBT fields), without a server or a config being consulted. `0.9.0`
+uses **network protocol 24**, so client and server must be updated together; `0.7.5` also retired
 twenty-one config keys whose replacements are named one for one in [CONFIG.md](CONFIG.md). The migration
 is **not reversible** — take a copy of your world first. The policy, what changes about village identity,
 and what an old jar does with a new save are in **[docs/MIGRATION.md](docs/MIGRATION.md)**.
 
 ## Documentation
 
+Start with the **[Documentation Hub](docs/README.md)** or jump straight into **[Getting Started](docs/GETTING_STARTED.md)**.
+
+### Player & Admin Guides (`docs/`)
+
+| Guide | What is in it |
+|---|---|
+| [docs/README.md](docs/README.md) | Documentation hub organized for players, server owners, and pack makers |
+| [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) | Supported MC 1.20.1 Forge (`0.9.0`) & 1.21.1 NeoForge versions, controls, Field Guide, and first 10 minutes |
+| [docs/LAW_AND_ENFORCEMENT.md](docs/LAW_AND_ENFORCEMENT.md) | Karma bands, Heat, all 16 crimes, witnesses, victim memory, apologies, combat rules, news & bounties |
+| [docs/CUSTODY_JAIL_AND_DEVICES.md](docs/CUSTODY_JAIL_AND_DEVICES.md) | Restraints, keys, chains, pillories, gallows, guillotines, kidnapping, ransoms, permanent jails & recipes |
+| [docs/LOCKS_AND_MASKS.md](docs/LOCKS_AND_MASKS.md) | Padlocks, safes, key molds, lockpicks, Mask Station, 16 dyeable masks, sand bottles, thieves, fences & guard duty |
+| [docs/COMMANDS.md](docs/COMMANDS.md) | Complete `/crime` command & subcommand reference with target rules and permission tiers |
+| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Config files, live reload behavior, restraint presets, 17 world game rules & all 551 config keys |
+| [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) | Companion integrations (MCA: Reputation, Townstead, Quests, Capitals, Kingdoms, Locks Reforged, Exposure, Epic Fight, Cuffed) |
+| [docs/PACK_AUTHORS.md](docs/PACK_AUTHORS.md) | Datapack & resource pack JSON schemas with inline examples, tags, Java API overview & 1.21.1 port notes |
+| [docs/MIGRATION.md](docs/MIGRATION.md) | Schema 19 upgrades, safe mod removal checklist, `/crime repair` & `/crime recovery` workflows |
+| [docs/FAQ.md](docs/FAQ.md) | Frequently asked troubleshooting questions and bug-report diagnostic checklist |
+
+### Repository Technical Reference
+
 | File | What is in it |
 |---|---|
-| [CONFIG.md](CONFIG.md) | every config option, default, range, and disabled behaviour |
-| [DATAPACK.md](DATAPACK.md) | crime and incident schemas with examples |
-| [API.md](API.md) | the public Java API, its Forge events, and the failure contracts |
-| [docs/MIGRATION.md](docs/MIGRATION.md) | schema migration, removal, and rollback |
-| [docs/0.7.8/CAPITALS.md](docs/0.7.8/CAPITALS.md) | MCA Capitals support matrix and royal decrees |
-| [docs/0.7.8/BLUEPRINT_PRISON.md](docs/0.7.8/BLUEPRINT_PRISON.md) | building an MCA prison from Crime's cell blocks |
-| [docs/0.8.0/VALIDATION.md](docs/0.8.0/VALIDATION.md) | how 0.8.0 was verified: the builds, tests, production-server and client runs, and what stayed blocked |
-| [CHANGELOG.md](CHANGELOG.md) | release notes |
-| [CURSEFORGE.md](CURSEFORGE.md) | the store listing copy |
-| [mca-crime-spec-document.md](mca-crime-spec-document.md) | the original design specification |
-| [MCA_CRIME_SUITE_INTEGRATION_IMPLEMENTATION_PLAN.md](MCA_CRIME_SUITE_INTEGRATION_IMPLEMENTATION_PLAN.md) | the suite integration design |
-| [PHASE_2](PHASE_2_VERIFICATION.md) · [PHASE_3](PHASE_3_VERIFICATION.md) · [PHASE_4](PHASE_4_VERIFICATION.md) · [PHASE_5](PHASE_5_VERIFICATION.md) | the in-world checklists that must pass before a release is tagged |
+| [CONFIG.md](CONFIG.md) | Automated key-coverage configuration reference |
+| [DATAPACK.md](DATAPACK.md) | Repository datapack schemas and notes |
+| [API.md](API.md) | Public Java API (`dev.otectus.mcacrime.api`), events, and failure contracts |
+| [CHANGELOG.md](CHANGELOG.md) | Release notes |
+| [CURSEFORGE.md](CURSEFORGE.md) | Store listing summary |
 
 ## Credits
 
 Restraint item artwork (open cuffs, locked cuffs, rope) by TheWiggleDuck.
 
-The 0.7.5 restraint, lock and prison feature set is adapted from **Cuffed** by Lazr Productions under GPL-3.0; see [CREDITS.md](CREDITS.md) and [docs/0.7.5/PROVENANCE.md](docs/0.7.5/PROVENANCE.md). Unattributed upstream art was replaced by original MCA: Crime work.
+The 0.7.5 restraint, lock and prison feature set is adapted from **Cuffed** by Lazr Productions under GPL-3.0; see [CREDITS.md](CREDITS.md) and [Compatibility & Integrations](docs/COMPATIBILITY.md#cuffed-provenance--coexistence). Unattributed upstream art was replaced by original MCA: Crime work.
 
 ## Building
 
@@ -482,32 +495,23 @@ Needs a JDK 17 on `JAVA_HOME` (ForgeGradle 6 does not tolerate a newer JVM as th
 `build/libs/mcacrime-<version>.jar` is the reobfuscated artifact. The build also runs
 `checkJarContents`, which fails if a companion mod's classes ever end up shaded into it.
 
-To build a jar that includes the MCA: Reputation adapter, build that repository first and then ask
-for the adapter explicitly:
+MCA: Reputation, MCA: Quests, and Locks Reforged bridges are always compiled against hash-pinned,
+vendored compile-only jars in `libs/api/` (verified by `verifySiblingApis`) or Maven dependencies, so
+a standard build produces the full jar without requiring sibling checkouts on disk. Running
+`-PlocksProbeJars=<path>` and `townsteadProbeTest -Ptownstead081Jar=<path> -PrequireTownsteadProbe=true`
+replays reflective & bytecode compatibility probes against real companion jars without introducing static
+linkage (`checkJarContents` fails if any companion or MCA class is ever shaded into the jar).
 
-```bash
-cd ../MCAReputation && ./gradlew build
-```
-
-```bash
-./gradlew build -PrequireReputation=true
-```
-
-Without `-PrequireReputation=true` the adapter package is excluded when the sibling checkout is
-absent, and the jar behaves exactly as it does with MCA: Reputation uninstalled. With the flag, a
-missing sibling fails the build instead of silently shipping without the bridge.
-
-The test suite includes a probe that replays the entire MCA binding manifest against real MCA jars
-— 7.6.20, 7.7.0-beta.2, and 7.7.1-alpha.2 — each in its own class loader, and fails if anything the
-mod needs has been renamed or removed. Because no class names an MCA type, the compiler can no
-longer catch that; this is what replaces it. Add a version to `mca_probe_versions` in
+The test suite includes probes that replay the entire MCA binding manifest against real MCA jars
+(`mca_probe_versions` in `gradle.properties`: 7.6.20 through 7.7.2), each in its own class loader, and
+fails if anything the mod needs has been renamed or removed. Because no class names an MCA type, the
+compiler can no longer catch that; this is what replaces it. Add a version to `mca_probe_versions` in
 `gradle.properties` whenever MCA moves again.
 
 **MCA Reborn 7.6.x does not load under a ForgeGradle dev runtime** — its bundled mixins only
 resolve against SRG names and it ships no refmap. The dev runs therefore launch a 7.7 build
 (`mca_version` in `gradle.properties`), which ships a refmap and loads. Behaviour specific to the 7.6
-package root still has to be verified in a production-style instance; the `PHASE_N_VERIFICATION.md`
-files are those checklists.
+package root still has to be verified in a production-style instance.
 
 ## Licence
 

@@ -1,7 +1,7 @@
 package dev.otectus.mcacrime.mixin;
 
+import dev.otectus.mcacrime.enforcement.RestraintHandlers;
 import dev.otectus.mcacrime.restraint.RestraintAction;
-import dev.otectus.mcacrime.restraint.RestraintService;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
@@ -35,7 +35,7 @@ public abstract class RestraintPlayerActionMixin {
             return;
         }
         if (this.player != null
-                && !RestraintService.policy(this.player).permits(RestraintAction.SWAP_OFFHAND)) {
+                && !RestraintHandlers.permits(this.player, RestraintAction.SWAP_OFFHAND)) {
             ci.cancel();
         }
     }

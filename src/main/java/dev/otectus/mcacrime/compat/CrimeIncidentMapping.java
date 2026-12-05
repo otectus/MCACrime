@@ -49,7 +49,15 @@ public final class CrimeIncidentMapping {
     public static final ResourceLocation THEFT = new ResourceLocation(CRIME, "theft");
     public static final ResourceLocation MUGGING_MURDER = new ResourceLocation(CRIME, "mugging_murder");
 
-    /** Positive civic deeds. These add context; they never erase the incident they follow. */
+    /**
+     * Positive civic deeds.
+     *
+     * <p>{@link #CAPTIVE_RESCUED} is produced by {@code RescueActionHandler} via
+     * {@code CrimeIntegrationHooks#onCaptiveRescued}. Core legal settlement (fines paid and sentences
+     * served) transitions the original linked crime incident via {@code REPUTATION_RESOLVE_INCIDENT}
+     * ({@code atoned}/{@code forgiven}) rather than stacking a second incident on top; {@link #FINE_PAID}
+     * and {@link #SENTENCE_SERVED} ship in datapacks for companion addons or custom producers (NV-007).
+     */
     public static final ResourceLocation FINE_PAID = new ResourceLocation(CRIME, "fine_paid");
     public static final ResourceLocation SENTENCE_SERVED = new ResourceLocation(CRIME, "sentence_served");
     public static final ResourceLocation CAPTIVE_RESCUED = new ResourceLocation(CRIME, "captive_rescued");

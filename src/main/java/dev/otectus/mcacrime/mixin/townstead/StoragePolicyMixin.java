@@ -55,6 +55,12 @@ public abstract class StoragePolicyMixin {
     @Nullable
     private ServerLevel mcacrime$storageLevel;
 
+    @Inject(method = "<init>(Lnet/minecraft/server/level/ServerLevel;)V",
+            at = @At("RETURN"), remap = false, require = 0, expect = 0)
+    private void mcacrime$captureSimpleLevel(ServerLevel level, CallbackInfo ci) {
+        mcacrime$storageLevel = level;
+    }
+
     @Inject(method = "<init>(Lnet/minecraft/server/level/ServerLevel;II)V",
             at = @At("RETURN"), remap = false, require = 0, expect = 1)
     private void mcacrime$captureLevel(ServerLevel level, int expectedObservedBlocks,
@@ -76,6 +82,10 @@ public abstract class StoragePolicyMixin {
     private void mcacrime$protectReservedStorage(BlockPos pos, BlockState state,
                                                  CallbackInfoReturnable<Boolean> cir) {
         try {
+            ServerLevel level = mcacrime$storageLevel;
+            if (level == null) {
+                return;
+            }
             TownsteadMixinStatus.injected(TownsteadMixinStatus.HOOK_STORAGE_POLICY);
             if (Boolean.TRUE.equals(cir.getReturnValue()) || pos == null) {
                 return; // already protected; there is nothing to add
@@ -83,10 +93,6 @@ public abstract class StoragePolicyMixin {
             if (!PropertyRegistry.enabled() || !TownsteadBridge.integrationEnabled()) {
                 // The two kill switches, read before any lookup, so a server with property law off pays
                 // one boolean read per block and Townstead behaves exactly as it ships.
-                return;
-            }
-            ServerLevel level = mcacrime$storageLevel;
-            if (level == null) {
                 return;
             }
             if (PropertyRegistry.protectedFromAutoSourcing(level, pos)) {

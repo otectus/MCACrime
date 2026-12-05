@@ -333,6 +333,30 @@ public final class CustodyTransitionService {
     // --- devices ---------------------------------------------------------------------------------------------
 
     /**
+     * Whether {@code actor} is authorised to modify lawful custody gear or detention devices
+     * (operators, creative admins, law responders, or on-duty player officers).
+     */
+    public static boolean isLawfulCustodySteward(@Nullable MinecraftServer server,
+                                                 @Nullable UUID subjectId,
+                                                 @Nullable Entity actor) {
+        if (server == null || subjectId == null || actor == null || actor.getUUID().equals(subjectId)) {
+            return false;
+        }
+        if (actor instanceof ServerPlayer sp && RemovalService.operatorAuthorised(sp)) {
+            return true;
+        }
+        CustodyRecord custody = CrimeWorldData.get(server).getCustody(subjectId);
+        if (custody == null || !custody.isLawful()) {
+            return false;
+        }
+        if (dev.otectus.mcacrime.detect.EntitySelectors.isResponder(actor)) {
+            return true;
+        }
+        return actor instanceof ServerPlayer officer
+                && dev.otectus.mcacrime.guard.GuardService.onDuty(officer) != null;
+    }
+
+    /**
      * A device closed on somebody.
      *
      * <p>Deliberately <b>not</b> a custody transition on its own. Being locked in a pillory by a
@@ -356,6 +380,11 @@ public final class CustodyTransitionService {
                 && dev.otectus.mcacrime.guard.GuardAuthority.mayDetain(officer, subject);
         Application row = classifyApplication(selfApplied, lawful, alreadyHeld,
                 RestraintService.restrainable(subject));
+        if (row == Application.LAWFUL_AUTHORITY && !alreadyHeld
+                && actor instanceof ServerPlayer officer && lawful) {
+            dev.otectus.mcacrime.guard.GuardService.lawfulCapture(officer, subject);
+            return row;
+        }
         if (row != Application.BEGIN_UNLAWFUL_CUSTODY || !(actor instanceof ServerPlayer captor)) {
             return row;
         }
@@ -415,10 +444,13 @@ public final class CustodyTransitionService {
         if (!(subject instanceof LivingEntity living)) {
             return Removal.PHYSICAL_ONLY;
         }
-        // An operator or a guard opening the device is an authorised equipment change; the occupant
-        // forcing it open is not.
-        boolean authorised = reason != DetentionService.ReleaseReason.BROKE_OUT
-                && (actor == null || !actor.getUUID().equals(record.subject()));
+        boolean authorised = switch (reason) {
+            case OCCUPANT_DIED, ADMINISTRATIVE -> true;
+            case BROKE_OUT, DEVICE_GONE -> false;
+            case OPENED -> actor != null && !actor.getUUID().equals(record.subject())
+                    && ((actor instanceof ServerPlayer sp && RemovalService.operatorAuthorised(sp))
+                    || isLawfulCustodySteward(server, record.subject(), actor));
+        };
         return settle(server, living, authorised, CustodyReleaseReason.ESCAPED);
     }
 

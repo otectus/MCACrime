@@ -130,10 +130,10 @@ public final class FriskingService {
         boolean custodian = exists && custody.getOwner().ownerUuid()
                 .map(owner -> owner.equals(searcher.getUUID())).orElse(false);
         boolean authority = exists && (custody.getOwner().type() == CustodyOwnerType.JAIL
-                || custody.getOwner().type() == CustodyOwnerType.AUTHORITY);
-        // A player acting for the village authority still has to be the one holding them: an
-        // authority-owned custody with no guard present is a cell, not a warrant to rummage.
-        boolean onDuty = authority && McaCompat.isGuard(searcher);
+                || custody.getOwner().type() == CustodyOwnerType.AUTHORITY
+                || custody.getOwner().type() == CustodyOwnerType.GUARD);
+        // Player officers are identified by active GuardService commission, never MCA's villager profession.
+        boolean onDuty = authority && dev.otectus.mcacrime.guard.GuardService.onDuty(searcher) != null;
         return classify(exists, lawful, custodian, onDuty);
     }
 
@@ -151,6 +151,13 @@ public final class FriskingService {
             return false;
         }
         if (subject.level() != searcher.level() || !ActionValidation.inReach(searcher, subject, maxRange())) {
+            searcher.displayClientMessage(
+                    Component.translatable(FriskRefusal.OUT_OF_REACH.messageKey()), true);
+            return false;
+        }
+        if (!ActionValidation.hasLineOfSight(searcher, subject)) {
+            searcher.displayClientMessage(
+                    Component.translatable(FriskRefusal.NOT_VISIBLE.messageKey()), true);
             return false;
         }
         PhysicalRestraintState state = RestraintService.state(subject);
@@ -248,14 +255,15 @@ public final class FriskingService {
                                               boolean checkTransfer) {
         if (session == null) {
             return new FriskValidation.Facts(false, false, false, false, false, false, false, false,
-                    false, false, false);
+                    false, false, false, false);
         }
         long now = searcher.level().getGameTime();
         LivingEntity subject = subjectOf(searcher, session);
-        boolean alive = subject != null;
+        boolean alive = ActionValidation.actionable(searcher) && subject != null;
         boolean sameDimension = alive && ActionValidation.sameDimension(session.dimension(),
                 searcher.level().dimension().location());
         boolean reach = alive && ActionValidation.inReach(searcher, subject, maxRange());
+        boolean visible = alive && ActionValidation.hasLineOfSight(searcher, subject);
         boolean restrained = alive
                 && restraintSatisfied(RestraintService.state(subject), requiresArmRestraint());
         boolean custodyMatches = custodyMatches(searcher, session, subject);
@@ -276,9 +284,12 @@ public final class FriskingService {
                     ? StolenGoodsTransfer.destinationWouldTake(session, searcher, subject, ref, count)
                     : FriskTransaction.destinationWouldTake(session, searcher, present.copyWithCount(count)));
             delay = session.delayElapsed(now, transferIntervalTicks());
-            transferId = SeizureLedger.transferId(session.id(), viewIndex, expectedRevision, count);
+            if (ref != null) {
+                transferId = SeizureLedger.transferId(session.episodeId(), ref.providerId(), ref.index(),
+                        expectedRevision, count);
+            }
         }
-        return new FriskValidation.Facts(session.live(now), ownsMenu, alive, sameDimension, reach,
+        return new FriskValidation.Facts(session.live(now), ownsMenu, alive, sameDimension, reach, visible,
                 restrained, custodyMatches, slotMatches, destination, delay,
                 transferId != null && session.alreadyApplied(transferId));
     }
@@ -334,6 +345,14 @@ public final class FriskingService {
         }
         searcher.displayClientMessage(Component.translatable(result.feedbackKey() != null ? result.feedbackKey()
                 : session.seizureKind().messageKey(), result.moved().getCount(), result.moved().getHoverName()), true);
+        if (session.seizureKind() == SeizureKind.CRIMINAL_SEIZURE
+                && !"mcacrime.msg.frisk.recovered".equals(result.feedbackKey())
+                && !"mcacrime.msg.frisk.recovered_held".equals(result.feedbackKey())
+                && session.markCriminalTheftRecorded()) {
+            dev.otectus.mcacrime.detect.CrimeDetector.commitDirect(searcher,
+                    dev.otectus.mcacrime.crime.type.CrimeIds.THEFT, subject, level,
+                    dev.otectus.mcacrime.detect.WitnessChecker.resolve(level, searcher, subject), "frisk");
+        }
         if (subject instanceof ServerPlayer searched) {
             searched.displayClientMessage(Component.translatable("mcacrime.msg.frisk.taken_from_you",
                     result.moved().getCount(), result.moved().getHoverName()), true);

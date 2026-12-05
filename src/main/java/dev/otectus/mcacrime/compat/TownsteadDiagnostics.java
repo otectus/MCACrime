@@ -91,7 +91,7 @@ public final class TownsteadDiagnostics {
                     "a village's character shapes fence prices, fine and bounty scales; without it "
                             + "every settlement is priced as an ordinary town"),
             new SwitchRequirement("automaticShiftAssignment",
-                    List.of(TownsteadCapability.ACTIVITY_COORDINATION, TownsteadCapability.READ_SCHEDULE),
+                    List.of(TownsteadCapability.SHIFT_ASSIGNMENT, TownsteadCapability.READ_SCHEDULE),
                     "guard shifts are assigned through Townstead's own scheduler"),
             new SwitchRequirement("chronicleConsequences",
                     List.of(TownsteadCapability.CHRONICLE_EMIT),

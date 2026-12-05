@@ -37,6 +37,8 @@ public final class RequestBudget {
         DOSSIER(0.1D, 1),
         /** Answering a guard: 8/s. */
         CHALLENGE(0.4D, 8),
+        /** Challenge UI visibility acknowledgment: independent bucket so acks cannot starve choices. */
+        CHALLENGE_ACK(0.2D, 4),
         /** Reading or submitting a report: burst four, refill two per second. */
         REPORT(0.1D, 4);
 

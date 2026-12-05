@@ -29,9 +29,19 @@ public final class FriskValidation {
      * @param alreadyApplied     this transfer id has already been committed
      */
     public record Facts(boolean sessionLive, boolean ownsMenu, boolean subjectAlive,
-                        boolean sameDimension, boolean withinReach, boolean restraintSatisfied,
-                        boolean custodyMatches, boolean slotMatches,
+                        boolean sameDimension, boolean withinReach, boolean visible,
+                        boolean restraintSatisfied, boolean custodyMatches, boolean slotMatches,
                         boolean destinationTakesIt, boolean delayElapsed, boolean alreadyApplied) {
+
+        /** Backwards-compatible constructor where {@code visible} mirrors {@code withinReach}. */
+        public Facts(boolean sessionLive, boolean ownsMenu, boolean subjectAlive,
+                     boolean sameDimension, boolean withinReach, boolean restraintSatisfied,
+                     boolean custodyMatches, boolean slotMatches,
+                     boolean destinationTakesIt, boolean delayElapsed, boolean alreadyApplied) {
+            this(sessionLive, ownsMenu, subjectAlive, sameDimension, withinReach, true,
+                    restraintSatisfied, custodyMatches, slotMatches, destinationTakesIt,
+                    delayElapsed, alreadyApplied);
+        }
     }
 
     private FriskValidation() {
@@ -56,6 +66,9 @@ public final class FriskValidation {
         }
         if (!facts.withinReach()) {
             return FriskRefusal.OUT_OF_REACH;
+        }
+        if (!facts.visible()) {
+            return FriskRefusal.NOT_VISIBLE;
         }
         if (!facts.restraintSatisfied()) {
             return FriskRefusal.NOT_RESTRAINED;
@@ -85,6 +98,6 @@ public final class FriskValidation {
      */
     public static boolean sessionStillValid(Facts facts) {
         return facts != null && facts.sessionLive() && facts.subjectAlive() && facts.sameDimension()
-                && facts.withinReach() && facts.restraintSatisfied() && facts.custodyMatches();
+                && facts.withinReach() && facts.visible() && facts.restraintSatisfied() && facts.custodyMatches();
     }
 }

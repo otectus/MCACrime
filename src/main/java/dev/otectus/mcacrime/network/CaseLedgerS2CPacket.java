@@ -24,7 +24,11 @@ import java.util.function.Supplier;
  * <p>Rows carry a crime <em>type id</em> rather than rendered text, so the dossier localises like
  * everything else and a resource pack can rename a crime without the server knowing.
  */
-public record CaseLedgerS2CPacket(List<Row> rows, int totalOpen, long totalDue) {
+public record CaseLedgerS2CPacket(List<Row> rows, int totalOpen, long totalDue, Component totalDueText) {
+
+    public CaseLedgerS2CPacket(List<Row> rows, int totalOpen, long totalDue) {
+        this(rows, totalOpen, totalDue, Component.literal(Long.toString(Math.max(0L, totalDue))));
+    }
 
     /** Row cap. A dossier is a summary; a player with more open cases than this has a bigger problem. */
     public static final int MAX_ROWS = PacketBounds.MAX_DOSSIER_ROWS;
@@ -60,6 +64,7 @@ public record CaseLedgerS2CPacket(List<Row> rows, int totalOpen, long totalDue) 
         rows = rows == null ? List.of() : List.copyOf(rows);
         totalOpen = Math.max(0, totalOpen);
         totalDue = Math.max(0L, totalDue);
+        totalDueText = totalDueText == null ? Component.literal(Long.toString(totalDue)) : totalDueText;
     }
 
     public static void encode(CaseLedgerS2CPacket msg, FriendlyByteBuf buf) {
@@ -77,6 +82,7 @@ public record CaseLedgerS2CPacket(List<Row> rows, int totalOpen, long totalDue) 
         }
         buf.writeVarInt(msg.totalOpen);
         buf.writeVarLong(msg.totalDue);
+        buf.writeComponent(msg.totalDueText);
     }
 
     public static CaseLedgerS2CPacket decode(FriendlyByteBuf buf) {
@@ -91,7 +97,7 @@ public record CaseLedgerS2CPacket(List<Row> rows, int totalOpen, long totalDue) 
             rows.add(new Row(caseId, type, resolution, buf.readVarLong(), buf.readVarLong(),
                     buf.readBoolean(), PacketBounds.readId(buf), buf.readComponent()));
         }
-        return new CaseLedgerS2CPacket(rows, buf.readVarInt(), buf.readVarLong());
+        return new CaseLedgerS2CPacket(rows, buf.readVarInt(), buf.readVarLong(), buf.readComponent());
     }
 
     public static void handle(CaseLedgerS2CPacket msg, Supplier<NetworkEvent.Context> ctx) {
