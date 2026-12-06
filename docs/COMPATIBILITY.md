@@ -30,7 +30,7 @@ Run `/crime debug integrations`, `/crime debug compat`, and `/crime debug mca` (
 
 ## Cuffed Provenance & Coexistence
 
-MCA: Crime `0.7.5+` natively integrates its own adapted **Cuffed** restraint, key, lock, chain-tether, pillory, guillotine, gallows, cord-snare, dunk/bunk, lockpick, and reinforced prison mechanics (derived from *Cuffed* by Lazr Productions under **GPL-3.0**; see `CREDITS.md` in the mod root).
+MCA: Crime `0.7.5+` natively integrates its own adapted **Cuffed** restraint, key, lock, chain-tether, pillory, guillotine, gallows, cord-snare, dunk/bunk, lockpick, and reinforced prison mechanics (derived from *Cuffed* by Lazr Productions under **GPL-3.0**; see `CREDITS.md` in the mod root). As of **`0.9.1+`**, all textures in MCA: Crime are 100% original MCA: Crime artwork (zero Cuffed textures remain anywhere in the mod).
 
 - **Do not assume you need Cuffed installed:** Installing both side by side is not required, and `[compatibility].cuffedCoexistence` defaults to `"WARN"` to log a clear startup warning if `cuffed` is also present.
 - All mechanics live natively under the `mcacrime:` namespace, avoiding duplicate recipes, conflicting keybinds, or competing block/entity tags unless explicitly configured.

@@ -1,8 +1,8 @@
 """Draws the art the 0.8.0 review adds: the field guide, the guard badge, the cord snare and the gallows.
 
 Every pixel here is original MCA: Crime work (bucket (c) in docs/0.7.5/PROVENANCE.md): each colour is
-either stated outright below or sampled from MCA: Crime's own pillory texture, so the gallows reads as the
-same carpentry as the pillory it stands beside.
+either stated outright below or shared with MCA: Crime's aged-oak carpentry palette, so the gallows,
+cord snare, pillory, and guillotine read as matching village craftsmanship.
 
 Run by hand, like the other author tools. The build must work on a machine with no Python, so the PNGs
 are committed art:
@@ -30,13 +30,13 @@ TEX = REPO / "src/main/resources/assets/mcacrime/textures"
 
 CLEAR = (0, 0, 0, 0)
 
-# The pillory's wood, sampled from textures/block/pillory.png.
-WOOD_DARK = (85, 58, 31, 255)
-WOOD_SHADE = (90, 68, 36, 255)
-WOOD = (130, 97, 58, 255)
-WOOD_MID = (136, 101, 57, 255)
-WOOD_LIGHT = (174, 142, 82, 255)
-WOOD_LIT = (185, 149, 88, 255)
+# Aged medieval oak carpentry palette, shared across gallows, cord snare, pillory, guillotine, and bunk.
+WOOD_DARK = (54, 36, 22, 255)
+WOOD_SHADE = (74, 50, 30, 255)
+WOOD = (98, 68, 41, 255)
+WOOD_MID = (120, 85, 52, 255)
+WOOD_LIGHT = (142, 103, 64, 255)
+WOOD_LIT = (164, 122, 78, 255)
 
 # Rope: hemp, stated.
 ROPE_DARK = (112, 86, 52, 255)
