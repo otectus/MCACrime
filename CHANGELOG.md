@@ -14,6 +14,24 @@ Townstead, reached only by reflection and a plugin-gated mixin config, and silen
 install that does not have it. MCA Capitals is optional the same way: bound by name, verified against
 1.3.5, 1.3.6 and 1.3.7, and silently absent without it.
 
+## [0.9.2]
+
+Minecraft 1.20.1 · Forge
+
+### Fixed
+
+- The guillotine’s wooden uprights now meet the pillory in every blade and board position. The fix applies to existing devices.
+
+## [0.9.1]
+
+**World schema 19** (unchanged) · **Network protocol 24** (unchanged) · **Minecraft 1.20.1 / Forge**.
+
+### Textures & Models
+- **Zero-Cuffed Texture Overhaul (`tools/art/generate_prison_and_lock_art.py`):** Replaced all 35 remaining textures originally derived from Cuffed with deterministic original MCA: Crime artwork — 12 reinforced masonry, bar, and cell-door block textures; 5 multi-UV equipment sheets (`safe_closed`, `safe_open`, `bunk`, `pillory`, `guillotine`); 2 worn restraint sheets (`entity/restraint/bundle`, `entity/restraint/duck_tape`); the native `18x18` `mob_effect/restrained` HUD icon; and 15 item sprites (`cell_door`, `key`, `handcuffs_key`, `shackles_key`, `key_ring` / `key_ring_0..4`, `key_mold`, `baked_key_mold`, `lockpick`, `creative_key`, `creative_bind_breaker`, `creative_restraint_cutter`).
+- **Aged-Oak Wood Harmony (`tools/art/generate_review_art.py`):** Replaced the Cuffed-sampled wood palette constants with an original aged-oak palette across `field_guide`, `guard_badge`, `cord_snare`, and `gallows`.
+- **Guillotine Model Cutout & Blade UV Alignment:** Added `"render_type": "minecraft:cutout"` and mirrored `south`/`west`/`down` oblique blade UVs across `models/block/guillotine_{open,closed,open_bloody,closed_bloody}.json` and `models/item/guillotine.json`.
+- **Provenance & Regression Verification:** Added `CuffedTextureAbsenceTest` verifying that all 152 resource PNGs decode cleanly and match zero of 523 raw, RGBA, and canonical-RGBA SHA-256 digests from Cuffed 1.20.1 and 1.21.1, while `ProtectedTextureHashTest` preserves `restraint_cuffs.png` and `restraint_locked_cuffs.png` byte-for-byte. Updated `CREDITS.md`, `docs/COMPATIBILITY.md`, and `RestraintModels` comments accordingly.
+
 ## [0.9.0]
 
 **World schema 19** (unchanged) · **Network protocol 24** (`CaseLedgerS2CPacket`, `BailQuoteS2CPacket`, `RequestSelfMenuC2SPacket`) · **Minecraft 1.20.1 / Forge**.

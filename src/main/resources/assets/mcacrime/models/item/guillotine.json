@@ -1,4 +1,5 @@
 {
+	"render_type": "minecraft:cutout",
 	"texture_size": [32, 32],
 	"textures": {
 		"0": "mcacrime:block/pillory",
@@ -64,11 +65,11 @@
 			"rotation": {"angle": 0, "axis": "y", "origin": [11, 19, 4]},
 			"faces": {
 				"north": {"uv": [0.5, 10.5, 6.5, 15.5], "texture": "#1"},
-				"east": {"uv": [0, 11, 0.5, 16], "texture": "#1"},
-				"south": {"uv": [0.5, 10.5, 6.5, 15.5], "texture": "#1"},
-				"west": {"uv": [0, 11, 0.5, 16], "texture": "#1"},
+				"east": {"uv": [0.5, 10.5, 1, 15.5], "texture": "#1"},
+				"south": {"uv": [6.5, 10.5, 0.5, 15.5], "texture": "#1"},
+				"west": {"uv": [6, 10.5, 6.5, 15.5], "texture": "#1"},
 				"up": {"uv": [0.5, 10.5, 6.5, 11], "texture": "#1"},
-				"down": {"uv": [0.5, 15.5, 6.5, 16], "texture": "#1"}
+				"down": {"uv": [6.5, 15.5, 0.5, 16], "texture": "#1"}
 			}
 		},
 		{

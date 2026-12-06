@@ -10,21 +10,22 @@ from **Cuffed** by **LazrProductions**.
 - Licence: GNU General Public License v3.0, per the repository's `LICENSE` file and the GPL-3.0 badge
   in its `README.md`
 
-Adapted from Cuffed: the restraint designs (handcuffs, shackles, tape, bundle hood and their worn
-models), the lock, key, key-ring and key-mold designs, chains, fence and hook anchors and escort
-transport, frisking, and the prison equipment — cell doors, safes, reinforced construction,
-pillories, guillotines and bunks — together with the code and art itemised in
-`docs/0.7.5/PROVENANCE.md`. Several further Cuffed items that were transferred during development
-(bandage, knife, fork, spoon, prisoner tag, possessions box, fuzzy handcuffs, tray, poster, weighted
-anchor, warden's guide, toilet) were removed again before release; section 5 of the provenance
-manifest lists what was deleted.
+Adapted from Cuffed: the restraint mechanics and worn tape/bundle hood box geometry (handcuffs,
+shackles, tape, bundle hood), the lock, key, key-ring and key-mold systems, chains, fence and
+hook anchors and escort transport, frisking, and the prison equipment mechanics and block shapes —
+cell doors, safes, reinforced construction, pillories, guillotines and bunks — together with the
+code itemised in `docs/0.7.5/PROVENANCE.md`. Several further Cuffed items that were transferred
+during development (bandage, knife, fork, spoon, prisoner tag, possessions box, fuzzy handcuffs,
+tray, poster, weighted anchor, warden's guide, toilet) were removed again before release; section 5
+of `docs/0.7.5/PROVENANCE.md` lists what was deleted.
 
-The only attribution Cuffed's repository carries is `mod_authors=Lazr Productions` in its
-`gradle.properties`; its git history has a single author, `lazrproductions`. There is no credits file
-upstream, so no individual artist is named here. Cuffed's repository declares GPL-3.0 while its
-`gradle.properties` declares `All Rights Reserved`; that discrepancy, and MCA: Crime's response to it
-— every unattributed asset replaced by original MCA: Crime artwork or vanilla sounds — are recorded
-in `docs/0.7.5/PROVENANCE.md`.
+As of MCA: Crime **0.9.1**, every texture in the mod — including all 35 formerly Cuffed-origin
+block, item, worn-restraint, and effect textures — has been replaced with original MCA: Crime
+artwork generated deterministically by `tools/art/generate_restraint_art.py`,
+`tools/art/generate_review_art.py`, and `tools/art/generate_prison_and_lock_art.py` (guarded by
+`CuffedTextureAbsenceTest` so zero Cuffed textures remain). The remaining Cuffed-derived
+attribution covers code and UV-compatible model geometry under GPL-3.0 (`gradle.properties`
+upstream declares `All Rights Reserved` vs repo GPL-3.0, recorded in `docs/0.7.5/PROVENANCE.md`).
 
 ## MCA: Crime
 
