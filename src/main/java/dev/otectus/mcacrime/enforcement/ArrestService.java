@@ -129,17 +129,29 @@ public final class ArrestService {
         if (arrestingResponder != null && (ResponderAssignments.isEscorting(server,
                 arrestingResponder.getUUID(), player.getUUID()) || NpcCriminalPursuit.isAssignedElsewhere(
                 arrestingResponder.getUUID(), player.getUUID()))) return Outcome.REFUSED;
+        ArrestPhase currentPhase = ArrestStates.phaseOf(player);
+        if (currentPhase == ArrestPhase.RESTRAINED || currentPhase == ArrestPhase.ESCORTING) {
+            return Outcome.REFUSED;
+        }
+        UUID existingOwner = ArrestStates.owningGuard(player);
+        if (currentPhase == ArrestPhase.SURRENDERED && existingOwner != null
+                && (arrestingResponder == null || !existingOwner.equals(arrestingResponder.getUUID()))) {
+            return Outcome.REFUSED;
+        }
         CustodyRecord held = CrimeWorldData.get(server).getCustody(player.getUUID());
         if (held != null && !held.isLawful()) {
             // Being kidnapped is not a state you can be arrested out of. Somebody else is holding them
             // against the law, and the answer to that is a rescue, not a second set of chains.
             return Outcome.REFUSED;
         }
-        // A bounty hunter's or a player officer's lawful hold is handed to the guard; any other lawful custody
-        // already belongs to the law (0.8.0 review G2 adds the officer).
+        // A bounty hunter's or a player officer's lawful hold is handed to the guard; a guard escorting
+        // this player cannot be preempted by a second guard. Only a JAIL custody row (or paused escaped
+        // sentence) may transition into a recapture booking.
         if (held != null && held.getOwner().type() != CustodyOwnerType.BOUNTY_HUNTER
                 && held.getOwner().type() != CustodyOwnerType.OFFICER
-                && !JailService.isJailed(player)) return Outcome.REFUSED;
+                && (!JailService.isJailed(player) || held.getOwner().type() == CustodyOwnerType.GUARD)) {
+            return Outcome.REFUSED;
+        }
 
         List<CrimeRecord> assessed = CrimeWorldData.get(server).actionableFor(player.getUUID());
         // The royal decree this arrest answers (0.7.8): the arresting guard's own village's, or with no
@@ -188,16 +200,23 @@ public final class ArrestService {
         // itself adds nothing to the clock. The jailbreak it filed is a case, and joins the term.
         JailState resuming = null;
         if (JailService.isJailed(player)) {
-            if (JailService.recapture(player)) {
+            JailState running = CrimeCapabilities.get(player).map(PlayerCrimeData::getJail).orElse(null);
+            if (running == null || !running.isEscaped()) {
+                return JailService.recapture(player)
+                        ? Outcome.ALREADY_SERVING
+                        : abort(player, Outcome.NO_CELL, "mcacrime.arrest.no_cell");
+            }
+            double ceiling = c.jailAssignedMaxDistance.get();
+            boolean nearbySameDim = running.hasValidAnchor()
+                    && level.dimension().location().equals(running.getJailDim())
+                    && running.getJailAnchor().distSqr(player.blockPosition()) <= ceiling * ceiling;
+            if (cause == Cause.VOLUNTARY_SURRENDER && nearbySameDim && JailService.recapture(player)) {
                 return Outcome.ALREADY_SERVING;
             }
-            JailState running = CrimeCapabilities.get(player).map(PlayerCrimeData::getJail).orElse(null);
-            if (running == null || !running.isEscaped() || !running.isTemporaryCell()) {
-                return abort(player, Outcome.NO_CELL, "mcacrime.arrest.no_cell");
-            }
+            dev.otectus.mcacrime.facility.PermanentJails.vacateOnEscape(server, player.getUUID());
             resuming = running;
             sentence = Math.max(1L, running.getRemainingOnlineTicks());
-            // JAILED leads nowhere but out. The arrest record starts over for the walk to the new cell.
+            // JAILED leads nowhere but out. The arrest record starts over for the walk to the selected cell.
             ArrestStates.clear(player);
         }
         if (resuming == null && charges <= 0 && heat <= 0L && decree == null) {
@@ -206,8 +225,12 @@ public final class ArrestService {
 
         // Record the arrest before anything can fail, so no failure path can leave the player marked as
         // surrendering with nothing behind it -- the hole the confrontation screen used to pour into.
-        ArrestStates.surrendered(player, arrestingResponder == null ? null : arrestingResponder.getUUID(),
-                null);
+        // GuardChallengeService may already have entered SURRENDERED just before invoking SurrenderService.
+        if (ArrestStates.phaseOf(player) != ArrestPhase.SURRENDERED
+                && !ArrestStates.surrendered(player, arrestingResponder == null ? null : arrestingResponder.getUUID(),
+                        null)) {
+            return abort(player, Outcome.REFUSED, null);
+        }
         ArrestState state = ArrestStates.of(player);
         if (state != null) {
             state.setSurrenderCredited(voluntary);
@@ -230,6 +253,13 @@ public final class ArrestService {
             // exactly as it does at the end of an escort.
             inCustody = CustodyService.transferLawfulCustody(server, player.getUUID(),
                     CustodyOwner.guard(custodian));
+            if (inCustody) {
+                CustodyRecord updated = CrimeWorldData.get(server).getCustody(player.getUUID());
+                if (updated != null) {
+                    updated.setHoldAnchor(player.blockPosition(), level.dimension().location());
+                    CrimeWorldData.get(server).putCustody(updated);
+                }
+            }
         } else {
             inCustody = CustodyService.captureLawful(server, player, CustodyOwner.guard(custodian),
                     player.blockPosition(), level.dimension().location()).ok();
@@ -299,8 +329,12 @@ public final class ArrestService {
         // reservation nobody is coming to spend would hold a village's cell until its lease ran out.
         CrimeFacilityService.releaseFor(player == null ? null : player.getServer(),
                 player == null ? null : player.getUUID());
-        dev.otectus.mcacrime.facility.PermanentJails.releaseFor(player == null ? null : player.getServer(),
-                player == null ? null : player.getUUID());
+        if (player != null && JailService.isJailed(player) && JailService.sentencePaused(player)) {
+            dev.otectus.mcacrime.facility.PermanentJails.vacateOnEscape(player.getServer(), player.getUUID());
+        } else {
+            dev.otectus.mcacrime.facility.PermanentJails.releaseFor(player == null ? null : player.getServer(),
+                    player == null ? null : player.getUUID());
+        }
         if (ArrestStates.isRestrained(player)) {
             GuardChallengeService.standDownAndRecover(player, reasonKey);
         } else if (reasonKey != null) {
@@ -324,6 +358,10 @@ public final class ArrestService {
                                                  UUID sentenceId) {
         double ceiling = McaCrimeConfig.COMMON.jailAssignedMaxDistance.get();
         JailRegistry.Destination automatic = JailRegistry.automatic(player, ceiling).orElse(null);
+        if (automatic != null && (automatic.anchor() == null
+                || !level.dimension().location().equals(automatic.anchor().dim()))) {
+            automatic = null;
+        }
         if (automatic != null && !automatic.reservable()) {
             return automatic.anchor();
         }
@@ -353,7 +391,14 @@ public final class ArrestService {
         }
         HoldingCell existing = HoldingCellService.existingFor(server, player.getUUID());
         if (existing != null) {
-            return existing.toAnchor();
+            boolean usableHere = level.dimension().location().equals(existing.dim())
+                    && existing.anchor().distSqr(player.blockPosition()) <= ceiling * ceiling
+                    && dev.otectus.mcacrime.jail.SafeCustodyDestination
+                            .resolveHoldingCellInterior(level, existing, player).isPresent();
+            if (usableHere) {
+                return existing.toAnchor();
+            }
+            HoldingCellService.dismantle(server, player.getUUID());
         }
         // The sentence id is threaded through rather than minted here, so the cell and the sentence it
         // was built for finally carry the same one and an orphan is detectable across a restart.
@@ -403,20 +448,21 @@ public final class ArrestService {
         }
         ArrestState state = ArrestStates.of(player);
         ArrestPhase stored = state == null ? ArrestPhase.NONE : state.getPhase();
-        boolean jailed = JailService.isJailed(player);
+        boolean pausedEscape = JailService.sentencePaused(player);
+        boolean serving = JailService.isJailed(player) && !pausedEscape;
         CustodyRecord record = CrimeWorldData.get(server).getCustody(player.getUUID());
         boolean lawful = record != null && record.isLawful();
 
         boolean escortOrJail = record != null
                 && (record.getOwner().type() == dev.otectus.mcacrime.captivity.CustodyOwnerType.GUARD
                 || record.getOwner().type() == dev.otectus.mcacrime.captivity.CustodyOwnerType.JAIL);
-        if (stored == ArrestPhase.NONE && (!lawful || (!jailed && !escortOrJail))) {
+        if (stored == ArrestPhase.NONE && (!lawful || (!serving && !escortOrJail))) {
             return;
         }
         // Prefer the destination the arrest recorded; only fall back to re-resolving when a pre-0.4.0
         // save, or a crash before arming, left none.
         JailAnchor anchor = state == null ? null : state.anchor();
-        if (anchor == null) {
+        if (anchor == null && !pausedEscape) {
             HoldingCell cell = HoldingCellService.existingFor(server, player.getUUID());
             anchor = cell != null ? cell.toAnchor()
                     : JailRegistry.nearestTo(player, McaCrimeConfig.COMMON.jailAssignedMaxDistance.get())
@@ -430,15 +476,19 @@ public final class ArrestService {
                 && player.level() instanceof ServerLevel level
                 && level.getEntity(state.getGuard()) != null;
 
-        switch (ArrestReconcile.decide(stored, jailed, lawful, anchorResolves, guardPresent, expired)) {
+        switch (ArrestReconcile.decide(stored, serving, lawful, anchorResolves, guardPresent, expired)) {
             case CLEAR -> {
-                if (jailed) {
+                if (serving) {
                     ArrestStates.transition(player, ArrestPhase.JAILED);
                 } else {
                     ArrestStates.clear(player);
                     if (lawful) {
-                        CustodyService.release(server, player.getUUID(),
-                                dev.otectus.mcacrime.captivity.CustodyReleaseReason.ADMIN);
+                        if (pausedEscape) {
+                            CustodyService.releaseLawfulEscape(server, player.getUUID());
+                        } else {
+                            CustodyService.release(server, player.getUUID(),
+                                    dev.otectus.mcacrime.captivity.CustodyReleaseReason.ADMIN);
+                        }
                     }
                 }
             }
@@ -448,13 +498,17 @@ public final class ArrestService {
                 // present to watch, while the sentence is the part that matters.
                 long sentence = state != null && state.getSentenceTicks() > 0L
                         ? state.getSentenceTicks()
-                        : assessedSentence(server, player);
+                        : Math.max(assessedSentence(server, player), JailService.remainingTicks(player));
                 EscortService.complete(player, anchor, sentence, null);
             }
             case RECOVER -> {
                 if (lawful) {
-                    CustodyService.release(server, player.getUUID(),
-                            dev.otectus.mcacrime.captivity.CustodyReleaseReason.ADMIN);
+                    if (pausedEscape) {
+                        CustodyService.releaseLawfulEscape(server, player.getUUID());
+                    } else {
+                        CustodyService.release(server, player.getUUID(),
+                                dev.otectus.mcacrime.captivity.CustodyReleaseReason.ADMIN);
+                    }
                 }
                 GuardChallengeService.standDownAndRecover(player, "mcacrime.arrest.recovery");
             }

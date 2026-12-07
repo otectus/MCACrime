@@ -210,10 +210,23 @@ public final class PermanentJails {
     }
 
     /**
+     * Frees whatever cell {@code prisoner} holds after an escape, a death or an abandoned booking, exactly like
+     * {@link #releaseFor} but without moving anybody (0.9.4): the escapee is wherever they ran to, and walking them
+     * to the entrance would be a free ride out of the building.
+     */
+    public static boolean vacateOnEscape(@Nullable MinecraftServer server, @Nullable UUID prisoner) {
+        return release(server, prisoner, false);
+    }
+
+    /**
      * Releases whatever cell {@code prisoner} holds, exactly once: the door is unlocked and opened, and a prisoner
      * still inside is walked out to the entrance. Safe for somebody who holds nothing. The building stays.
      */
     public static boolean releaseFor(@Nullable MinecraftServer server, @Nullable UUID prisoner) {
+        return release(server, prisoner, true);
+    }
+
+    private static boolean release(@Nullable MinecraftServer server, @Nullable UUID prisoner, boolean moveOccupant) {
         PermanentJailStore store = store(server);
         if (store == null || prisoner == null) {
             return false;
@@ -229,7 +242,7 @@ public final class PermanentJails {
         }
         setDoor(server, jail, slot, true, false);
         ServerLevel level = JailService.resolveLevel(server, jail.dimension());
-        if (level == null || !row.occupied()) {
+        if (!moveOccupant || level == null || !row.occupied()) {
             return true;
         }
         Entity inside = server.getPlayerList().getPlayer(prisoner);
@@ -237,7 +250,7 @@ public final class PermanentJails {
             inside = level.getEntity(prisoner);
         }
         if (inside != null && inside.level() == level && jail.contains(jail.dimension(), inside.blockPosition())) {
-            BlockPos exit = SafeCustodyDestination.validate(level, jail.entrance(), 4).orElse(null);
+            BlockPos exit = boundedExit(level, jail.entrance(), jail.min().getY() - 1, jail.max().getY(), inside);
             if (exit != null) {
                 if (inside instanceof ServerPlayer player) {
                     player.teleportTo(level, exit.getX() + 0.5D, exit.getY(), exit.getZ() + 0.5D, player.getYRot(),
@@ -261,21 +274,50 @@ public final class PermanentJails {
         }
         ServerLevel level = JailService.resolveLevel(server, jail.getJailDim());
         ServerLevel searchIn = level == null ? here : level;
-        BlockPos from = jail.getJailAnchor() == null ? player.blockPosition() : jail.getJailAnchor();
+        BlockPos from = searchIn == level && jail.getJailAnchor() != null
+                ? jail.getJailAnchor() : player.blockPosition();
         Reserved reserved = reserve(searchIn, player.getUUID(), jail.getSentenceId(), from).orElse(null);
+        if (reserved == null && searchIn != here) {
+            reserved = reserve(here, player.getUUID(), jail.getSentenceId(), player.blockPosition()).orElse(null);
+        }
         if (reserved == null) {
             return false;
         }
         JailAnchor anchor = reserved.anchor();
-        jail.reanchor(anchor.pos(), anchor.dim(), anchor.radius(), false);
-        if (!JailService.teleportToAnchor(player, jail)) {
-            releaseFor(server, player.getUUID());
+        JailState copy = jail.copy();
+        copy.reanchor(anchor.pos(), anchor.dim(), anchor.radius(), false);
+        if (!JailService.teleportToAnchor(player, copy)) {
+            vacateOnEscape(server, player.getUUID());
             return false;
         }
+        jail.reanchor(anchor.pos(), anchor.dim(), anchor.radius(), false);
         onArrived(server, player.getUUID(), jail.getSentenceId());
+        dev.otectus.mcacrime.captivity.CustodyService.transferLawfulCustody(server, player.getUUID(),
+                dev.otectus.mcacrime.captivity.CustodyOwner.jail(-1, jail.getJailAnchor(), jail.getJailDim()));
         CrimeNetwork.sendSelfStatus(player);
         player.sendSystemMessage(Component.translatable("mcacrime.jail.rehomed"));
         return true;
+    }
+
+    /** Returns the active permanent jail owning {@code anchor} in {@code dim}, if any. */
+    public static Optional<PermanentJail> jailContainingSlot(@Nullable MinecraftServer server,
+                                                             @Nullable ResourceLocation dim,
+                                                             @Nullable BlockPos anchor) {
+        PermanentJailStore store = store(server);
+        if (store == null || dim == null || anchor == null) {
+            return Optional.empty();
+        }
+        for (PermanentJail pj : store.jails()) {
+            if (!pj.active() || !dim.equals(pj.dimension())) {
+                continue;
+            }
+            for (PermanentJail.Slot slot : pj.slots()) {
+                if (slot.valid() && slot.stand().equals(anchor)) {
+                    return Optional.of(pj);
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     /** Whether {@code pos} is the standing place of a permanent cell in {@code dimension}. */
@@ -298,27 +340,89 @@ public final class PermanentJails {
     }
 
     /**
+     * Frees every permanent cell held for a villager that is no longer in custody (0.9.3), and returns how many.
+     *
+     * <p>Before 0.9.3 only the sentence clock freed a villager's cell, so a prisoner who died inside it, was bailed out
+     * by family, rescued, or released by an operator left the cell occupied and its door locked for the rest of the
+     * save. Release now frees it; this repairs worlds that were saved with such a cell. A player's row is never
+     * touched: a jailed player keeps a cell with no custody record, and only a villager's sentence lives in custody.
+     */
+    public static int releaseOrphaned(@Nullable MinecraftServer server) {
+        PermanentJailStore store = store(server);
+        if (store == null || !ServerMutationGate.allows(server)) {
+            return 0;
+        }
+        CrimeWorldData data = CrimeWorldData.get(server);
+        int freed = 0;
+        for (CellOccupancy row : store.occupancy()) {
+            if (data.getCustody(row.prisoner()) != null
+                    || dev.otectus.mcacrime.util.PlayerIdentity.isKnownPlayer(server, row.prisoner())) {
+                continue;
+            }
+            if (releaseFor(server, row.prisoner())) {
+                freed++;
+            }
+        }
+        if (freed > 0) {
+            McaCrime.LOGGER.info("MCA: Crime freed {} permanent jail cell(s) still held for villagers no longer in "
+                    + "custody", freed);
+        }
+        return freed;
+    }
+
+    /**
+     * The cell door of the permanent cell whose standing place is {@code stand}, or empty when {@code stand} is not
+     * a permanent cell or its cell has no door (0.9.3). An escort uses it to deliver a prisoner from outside the
+     * door rather than walking a guard into a cell it cannot open.
+     */
+    public static Optional<BlockPos> doorOf(@Nullable MinecraftServer server, @Nullable ResourceLocation dimension,
+                                            @Nullable BlockPos stand) {
+        PermanentJailStore store = store(server);
+        if (store == null || dimension == null || stand == null) {
+            return Optional.empty();
+        }
+        for (PermanentJail jail : store.jails()) {
+            if (!jail.dimension().equals(dimension)) {
+                continue;
+            }
+            for (PermanentJail.Slot slot : jail.slots()) {
+                if (slot.stand().equals(stand)) {
+                    return Optional.ofNullable(slot.door());
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
      * Recapture into a permanent jail: the slot given up with the escape, or another free one, is taken again and
      * the term resumes there. False when none is free, so the arrest looks for another destination.
      */
     public static boolean recapture(ServerPlayer player, JailState jail) {
         MinecraftServer server = player.getServer();
-        ServerLevel level = server == null ? null : JailService.resolveLevel(server, jail.getJailDim());
-        if (level == null) {
+        ServerLevel here = player.level() instanceof ServerLevel s ? s : null;
+        if (server == null || here == null) {
             return false;
         }
-        Reserved reserved = reserve(level, player.getUUID(), jail.getSentenceId(), jail.getJailAnchor()).orElse(null);
+        ServerLevel recordedLevel = JailService.resolveLevel(server, jail.getJailDim());
+        BlockPos searchFrom = recordedLevel == here && jail.getJailAnchor() != null
+                ? jail.getJailAnchor() : player.blockPosition();
+        Reserved reserved = reserve(here, player.getUUID(), jail.getSentenceId(), searchFrom).orElse(null);
         if (reserved == null) {
             return false;
         }
         JailAnchor anchor = reserved.anchor();
-        jail.reanchor(anchor.pos(), anchor.dim(), anchor.radius(), false);
-        if (!JailService.teleportToAnchor(player, jail)) {
-            releaseFor(server, player.getUUID());
+        JailState moved = jail.copy();
+        moved.reanchor(anchor.pos(), anchor.dim(), anchor.radius(), false);
+        if (!JailService.teleportToAnchor(player, moved)) {
+            vacateOnEscape(server, player.getUUID());
             return false;
         }
+        jail.reanchor(anchor.pos(), anchor.dim(), anchor.radius(), false);
         jail.setEscaped(false);
         onArrived(server, player.getUUID(), jail.getSentenceId());
+        dev.otectus.mcacrime.captivity.CustodyService.transferLawfulCustody(server, player.getUUID(),
+                dev.otectus.mcacrime.captivity.CustodyOwner.jail(-1, jail.getJailAnchor(), jail.getJailDim()));
         CrimeNetwork.sendSelfStatus(player);
         return true;
     }
@@ -471,7 +575,7 @@ public final class PermanentJails {
             if (door == null) {
                 continue;
             }
-            BlockPos stand = standBeside(level, bed, door);
+            BlockPos stand = standBeside(level, min, max, bed, door);
             if (stand != null) {
                 slots.add(new PermanentJail.Slot(slots.size(), stand, door, true));
             }
@@ -482,10 +586,23 @@ public final class PermanentJails {
     /** A two-high space beside the bed, on the door's side, where a prisoner can stand. */
     @Nullable
     static BlockPos standBeside(ServerLevel level, BlockPos bed, BlockPos door) {
+        return standBeside(level, null, null, bed, door);
+    }
+
+    @Nullable
+    static BlockPos standBeside(ServerLevel level, @Nullable BlockPos min, @Nullable BlockPos max,
+                                BlockPos bed, BlockPos door) {
         BlockPos best = null;
         int bestDistance = Integer.MAX_VALUE;
         for (BlockPos near : List.of(bed.north(), bed.south(), bed.east(), bed.west())) {
-            if (SafeCustodyDestination.validate(level, near, 0).isPresent()) {
+            // Inside the registered bounds (inclusive: a player may select just the interior), so a bed against
+            // the wall never yields a standing place on the far side of it.
+            if (min != null && max != null && (near.getX() < min.getX() || near.getX() > max.getX()
+                    || near.getZ() < min.getZ() || near.getZ() > max.getZ())) {
+                continue;
+            }
+            if (SafeCustodyDestination.validate(level, near, 0).isPresent()
+                    && level.noCollision(null, SafeCustodyDestination.standingBox(near))) {
                 int distance = near.distManhattan(door);
                 if (distance < bestDistance) {
                     bestDistance = distance;
@@ -494,6 +611,30 @@ public final class PermanentJails {
             }
         }
         return best;
+    }
+
+    @Nullable
+    private static BlockPos boundedExit(ServerLevel level, BlockPos entrance, int minY, int maxY, Entity inside) {
+        for (int dy : new int[] { 0, -1, 1 }) {
+            for (int ring = 0; ring <= 4; ring++) {
+                for (int dx = -ring; dx <= ring; dx++) {
+                    for (int dz = -ring; dz <= ring; dz++) {
+                        if (ring > 0 && Math.max(Math.abs(dx), Math.abs(dz)) != ring) {
+                            continue;
+                        }
+                        BlockPos cand = entrance.offset(dx, dy, dz);
+                        if (cand.getY() < minY || cand.getY() > maxY) {
+                            continue;
+                        }
+                        if (SafeCustodyDestination.isSafeStand(level, cand)
+                                && level.noCollision(inside, SafeCustodyDestination.standingBox(cand))) {
+                            return cand.immutable();
+                        }
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     /** The nearest safe standing place just outside the bounds, for released prisoners. */

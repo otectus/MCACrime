@@ -21,6 +21,8 @@ p.add_argument('--geckolib', type=Path)
 p.add_argument('--extra-mod', type=Path, action='append', default=[])
 p.add_argument('--display', default=':93')
 p.add_argument('--law', action='store_true')
+p.add_argument('--jail-offset', type=int, default=0)
+p.add_argument('--permanent-jail', action='store_true')
 # 0.7.7: two concurrent clients, an operator offender and a plain bystander, then a restart and the
 # offender alone reconnecting. Reaction timers are shortened and debug logging is on, so the run is
 # minutes rather than tens of minutes and the server log can show a line it refused to deliver.
@@ -107,7 +109,7 @@ for phase in range(2):
             else:
                 command = client(f'client-{phase}', a.display, [])
                 if phase: command += ['--role', a.resume_role] if a.resume_role else ['--resume']
-                elif a.law: command += ['--law']
+                elif a.law: command += ['--law', '--jail-offset', str(a.jail_offset)] + (['--permanent-jail'] if a.permanent_jail else [])
                 elif a.role: command += ['--role', a.role]
                 subprocess.run(command, check=True)
             process.stdin.write('stop\n'); process.stdin.flush()

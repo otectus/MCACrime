@@ -268,6 +268,17 @@ public final class HoldingCellService {
                 return;
             }
             if (exit != null) {
+                for (net.minecraft.world.entity.LivingEntity bystander : level.getEntitiesOfClass(
+                        net.minecraft.world.entity.LivingEntity.class, cell.outerBounds(),
+                        e -> e != inside && e.isAlive() && !e.isSpectator()
+                                && cell.outerBounds().intersects(e.getBoundingBox()))) {
+                    if (bystander instanceof ServerPlayer bystanderPlayer) {
+                        bystanderPlayer.teleportTo(exit.level(), exit.pos().getX() + 0.5, exit.pos().getY(),
+                                exit.pos().getZ() + 0.5, bystanderPlayer.getYRot(), bystanderPlayer.getXRot());
+                    } else if (exit.level() == level) {
+                        bystander.teleportTo(exit.pos().getX() + 0.5, exit.pos().getY(), exit.pos().getZ() + 0.5);
+                    }
+                }
                 if (player != null) {
                     player.teleportTo(exit.level(), exit.pos().getX() + 0.5, exit.pos().getY(), exit.pos().getZ() + 0.5,
                             player.getYRot(), player.getXRot());
@@ -397,6 +408,11 @@ public final class HoldingCellService {
             ServerPlayer prisoner = server.getPlayerList().getPlayer(cell.prisoner());
             if (prisoner != null) {
                 releaseAndDismantle(server, prisoner);
+                budget--;
+            } else if (!dev.otectus.mcacrime.util.PlayerIdentity.isKnownPlayer(server, cell.prisoner())) {
+                // A villager serving nothing (0.9.3): moved out if it is still standing in there, then the cage comes
+                // down. Before, an NPC prisoner who died or was let out left its cage up for the 72-day lifetime.
+                releaseAndDismantle(server, cell.prisoner());
                 budget--;
             }
         }
@@ -539,16 +555,23 @@ public final class HoldingCellService {
     private static boolean stillNeeded(MinecraftServer server, CrimeWorldData data, HoldingCell cell) {
         ServerPlayer prisoner = server.getPlayerList().getPlayer(cell.prisoner());
         if (prisoner == null) {
-            return true;
+            // A villager's sentence lives in its custody record; an offline player's cannot be read from here.
+            CustodyRecord custody = data.getCustody(cell.prisoner());
+            return custody != null && custody.isLawful()
+                    || dev.otectus.mcacrime.util.PlayerIdentity.isKnownPlayer(server, cell.prisoner());
         }
         if (JailService.isJailed(prisoner)) {
-            // The id check is what the field was documented for and could never do: the cell used to be
-            // stamped with a fresh random id at the start of an arrest while the sentence minted its
-            // own on arrival, so the two never matched and no caller compared them. With one id threaded
-            // through the arrest, a cell left over from a previous sentence is finally distinguishable
-            // from the one this sentence is being served in. A null id is a pre-0.4.0 cell and is given
-            // the benefit of the doubt.
-            return matchesSentence(cell, prisoner);
+            JailState jail = dev.otectus.mcacrime.state.CrimeCapabilities.get(prisoner)
+                    .map(dev.otectus.mcacrime.state.PlayerCrimeData::getJail)
+                    .orElse(null);
+            if (jail != null && !jail.isEscaped()) {
+                return matchesSentence(cell, prisoner)
+                        && cell.matchesAnchor(jail.getJailAnchor(), jail.getJailDim());
+            }
+            var arrest = dev.otectus.mcacrime.enforcement.ArrestStates.of(prisoner);
+            return arrest != null
+                    && dev.otectus.mcacrime.enforcement.ArrestPhases.isRestrained(arrest.getPhase())
+                    && cell.toAnchor().equals(arrest.anchor());
         }
         CustodyRecord custody = data.getCustody(cell.prisoner());
         return custody != null && custody.isLawful();

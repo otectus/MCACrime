@@ -280,6 +280,15 @@ public final class CustodyRecord {
         return holdDim;
     }
 
+    public void setHoldDim(@Nullable ResourceLocation holdDim) {
+        this.holdDim = holdDim;
+    }
+
+    public void setHoldAnchor(@Nullable BlockPos pos, @Nullable ResourceLocation dim) {
+        this.holdPos = pos;
+        this.holdDim = dim;
+    }
+
     public boolean isVirtual() {
         return virtual;
     }

@@ -83,6 +83,9 @@ public final class JailConfine {
         if (jail == null || !jail.hasValidAnchor()) {
             return;
         }
+        if (dev.otectus.mcacrime.enforcement.ArrestPhases.isRestrained(data.arrestPhase())) {
+            return;
+        }
         MinecraftServer server = player.getServer();
         if (jail.isCuffEscape()) {
             // Recapture or surrender resumes a cuff escape, never simply walking near the jail -- unless the
@@ -100,8 +103,8 @@ public final class JailConfine {
             return; // dimension gone — cap/reconcile handles release
         }
         HoldingCell cell = HoldingCellService.existingFor(server, player.getUUID());
-        if (jail.isTemporaryCell() && cell == null) {
-            // The cell this sentence was being served in has come down -- the prisoner escaped it.
+        if (jail.isTemporaryCell() && (cell == null || !cell.matchesAnchor(jail.getJailAnchor(), jail.getJailDim()))) {
+            // The cell this sentence was being served in has come down or does not match this anchor.
             // What stands there now is ground, and standing on it is not serving; only a recapture
             // raises a new cell and resumes the term (JailService.recapture, ArrestService).
             return;
@@ -111,7 +114,19 @@ public final class JailConfine {
                 player.blockPosition(), posDim);
         if (inRegion) {
             if (jail.isEscaped()) {
+                boolean permanentAnchor = dev.otectus.mcacrime.facility.PermanentJails.isPermanentAnchor(
+                        server, jail.getJailDim(), jail.getJailAnchor());
+                if (permanentAnchor && !dev.otectus.mcacrime.facility.PermanentJails.holds(server, player.getUUID())) {
+                    return;
+                }
                 jail.setEscaped(false);
+                if (server != null) {
+                    dev.otectus.mcacrime.captivity.CustodyService.transferLawfulCustody(server, player.getUUID(),
+                            dev.otectus.mcacrime.captivity.CustodyOwner.jail(-1,
+                                    jail.getJailAnchor(), jail.getJailDim()));
+                }
+                dev.otectus.mcacrime.enforcement.ArrestStates.transition(
+                        player, dev.otectus.mcacrime.enforcement.ArrestPhase.JAILED);
                 CrimeNetwork.sendSelfStatus(player);
             }
             return;
@@ -121,8 +136,9 @@ public final class JailConfine {
         Outside found = outside(mode(jail), breached, jail.isEscaped());
         if (found == Outside.ESCAPE) {
             jail.setEscaped(true); // becomes a Legal Target (escaped prisoner)
-            // The permanent cell they walked out of is free for the next prisoner (0.8.0 review E4).
-            dev.otectus.mcacrime.facility.PermanentJails.releaseFor(server, player.getUUID());
+            // The permanent cell they walked out of is free for the next prisoner (0.8.0 review E4) without teleporting them.
+            dev.otectus.mcacrime.facility.PermanentJails.vacateOnEscape(server, player.getUUID());
+            dev.otectus.mcacrime.captivity.CustodyService.releaseLawfulEscape(server, player.getUUID());
             if (player.level() instanceof ServerLevel here) {
                 // Mark the cases this sentence was being served for as ESCAPED. That is a status,
                 // not a resolution: an escaped case stays fully actionable and can still be fined
@@ -190,8 +206,11 @@ public final class JailConfine {
                 || JailService.resolveLevel(server, jail.getJailDim()) == null) {
             return false;
         }
-        if (jail.isTemporaryCell() && HoldingCellService.existingFor(server, player.getUUID()) == null) {
-            return false;
+        if (jail.isTemporaryCell()) {
+            HoldingCell cell = HoldingCellService.existingFor(server, player.getUUID());
+            if (cell == null || !cell.matchesAnchor(jail.getJailAnchor(), jail.getJailDim())) {
+                return false;
+            }
         }
         boolean inRegion = JailRegion.contains(jail.getJailAnchor(), jail.getJailRadius(), jail.getJailDim(),
                 player.blockPosition(), player.level().dimension().location());

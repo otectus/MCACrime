@@ -292,18 +292,18 @@ public final class CustodyTransitionService {
             }
             case DEFEATED_LAWFUL_CONFINEMENT -> {
                 boolean stillHeld = data.getCustody(subjectId) != null;
-                CustodyService.release(server, subjectId, CustodyReleaseReason.ESCAPED);
                 boolean filed = false;
-                if (stillHeld && data.getCustody(subjectId) == null) {
-                    filed = fileJailbreak(server, subject);
-                }
-                // The sentence survives the escape. Physical freedom is not a pardon: the term is kept,
-                // marked escaped, and it is recapture or surrender -- never walking back into the cell's
-                // radius -- that resumes serving it. This is the seam the deleted CuffEscapeService used
-                // to own; without it an escaped prisoner's own confinement tick would file a second
-                // jailbreak for the escape this branch has already filed.
                 if (subject instanceof ServerPlayer escapee) {
-                    dev.otectus.mcacrime.jail.JailService.escapeCuffs(escapee);
+                    // escapeCuffs runs before custody is released, so an escort's sentence is written to JailState
+                    // first and its bound cases survive the release; pre-built cells come down with it. It files
+                    // the escape's one jailbreak itself -- filing here as well charged every cuff escape twice.
+                    filed = dev.otectus.mcacrime.jail.JailService.escapeCuffs(escapee);
+                    dev.otectus.mcacrime.captivity.CustodyService.releaseLawfulEscape(server, subjectId);
+                } else {
+                    CustodyService.release(server, subjectId, CustodyReleaseReason.ESCAPED);
+                    if (stillHeld && data.getCustody(subjectId) == null) {
+                        filed = fileJailbreak(server, subject);
+                    }
                 }
                 PhysicalApiEvents.escaped(subject, true, filed);
                 return row;

@@ -275,6 +275,18 @@ public final class HoldingCell {
         return new JailAnchor(anchor.above(), dim, radius);
     }
 
+    /** Full placed structure volume including floor, walls, and roof. */
+    public net.minecraft.world.phys.AABB outerBounds() {
+        return CellBlueprint.bounds(anchor);
+    }
+
+    /** Whether a JailState/Custody anchor + dim refer to this exact built holding cell. */
+    public boolean matchesAnchor(@Nullable BlockPos jailAnchor, @Nullable ResourceLocation jailDim) {
+        return jailAnchor != null && jailDim != null
+                && dim.equals(jailDim)
+                && toAnchor().pos().equals(jailAnchor);
+    }
+
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         tag.putUUID("prisoner", prisoner);

@@ -34,6 +34,11 @@ public final class GameplayClientChecks {
     private final Path output = Path.of(System.getProperty("crime.gameplay.output"));
     private final String server = System.getProperty("crime.gameplay.server", "");
     private final boolean law = Boolean.getBoolean("crime.gameplay.law");
+    /** 0.9.3: blocks east of the player for the law flow's jail, so the guard has to walk the prisoner there. */
+    private final int jailOffset = Integer.getInteger("crime.gameplay.jailOffset", 0);
+    private final StringBuilder escortTrail = new StringBuilder();
+    /** 0.9.3: build and register a one-cell permanent jail at the offset instead of assigning a jail anchor. */
+    private final boolean permanentJail = Boolean.getBoolean("crime.gameplay.permanentJail");
     private final boolean resume = Boolean.getBoolean("crime.gameplay.resume");
     /** 0.7.7: a scripted part of the two-client scenarios, or empty for the original single-client run. */
     private final String role = System.getProperty("crime.gameplay.role", "");
@@ -44,6 +49,7 @@ public final class GameplayClientChecks {
     private int ticks, entered, stage, before, after, deaths, sub;
     private boolean opening, finished;
     private float targetHealth;
+    private net.minecraft.core.BlockPos recapCellABlock, recapCellBBlock;
 
     public GameplayClientChecks() { MinecraftForge.EVENT_BUS.register(this); }
 
@@ -89,6 +95,8 @@ public final class GameplayClientChecks {
                 return;
             }
             if (law) { lawChecks(); return; }
+            if (role.equals("recapture")) { recaptureChecks(); return; }
+            if (role.equals("recapture-resume")) { recaptureResumeChecks(); return; }
             if (!role.isEmpty()) {
                 if (scenario == null) scenario = new ScenarioChecks(mc, role, output, this::pass, this::note, this::finishQuietly);
                 scenario.tick(ticks);
@@ -276,11 +284,167 @@ public final class GameplayClientChecks {
         }
     }
 
+    private String blockId(net.minecraft.core.BlockPos pos) {
+        return net.minecraft.core.registries.BuiltInRegistries.BLOCK
+                .getKey(mc.level.getBlockState(pos).getBlock()).toString();
+    }
+
+    private boolean isCellRoof(net.minecraft.core.BlockPos pos) {
+        String id = blockId(pos);
+        return "mcacrime:reinforced_stone".equals(id) || "mcacrime:reinforced_lamp".equals(id);
+    }
+
+    private void recaptureChecks() throws Exception {
+        switch (stage) {
+            case 0 -> {
+                if (ticks - entered < 20) return;
+                command("gamerule doImmediateRespawn true");
+                command("time set day");
+                command("crime facility policy LEGACY_TEMPORARY");
+                command("crime set karma @s -1200");
+                command("crime set heat @s 120");
+                command("summon mca:male_villager ~4 ~ ~ {PersistenceRequired:1b,VillagerData:{profession:\"mca:guard\",level:1,type:\"minecraft:plains\"}}");
+                next();
+            }
+            case 1 -> {
+                if (!dev.otectus.mcacrime.client.ClientChallengeData.active()) {
+                    require(ticks - entered < 400, "guard did not challenge wanted player for initial cell");
+                    return;
+                }
+                dev.otectus.mcacrime.client.ClientChallengeData.menuDisplayed();
+                answer(dev.otectus.mcacrime.enforcement.ChallengeResponse.SURRENDER, false);
+                next();
+            }
+            case 2 -> {
+                if (ClientSelfData.jailRemainingTicks() == 0 || ClientSelfData.jailPaused()) {
+                    sub = 0;
+                    require(ticks - entered < 600, "initial surrender did not place player into Cell A");
+                    return;
+                }
+                if (recapCellABlock == null) recapCellABlock = mc.player.blockPosition();
+                require("mcacrime:reinforced_stone".equals(blockId(mc.player.blockPosition().below())),
+                        "player not on Cell A reinforced floor: " + blockId(mc.player.blockPosition().below()));
+                require(isCellRoof(mc.player.blockPosition().above(3)),
+                        "Cell A missing reinforced roof above player: " + blockId(mc.player.blockPosition().above(3)));
+                require(mc.level.noCollision(mc.player, mc.player.getBoundingBox()),
+                        "player collision box clipped in Cell A");
+                if (++sub < 20) return;
+                pass("client initial temporary Cell A settled at " + recapCellABlock.toShortString());
+                command("kill @e[type=mca:male_villager]");
+                command("setblock ~ ~ ~2 minecraft:air");
+                command("setblock ~ ~1 ~2 minecraft:air");
+                command("tp @s ~ ~ ~6");
+                sub = 0;
+                next();
+            }
+            case 3 -> {
+                if (!ClientSelfData.jailPaused() || isCellRoof(recapCellABlock.above(3))) {
+                    require(ticks - entered < 240, "physical breakout did not pause sentence and dismantle Cell A");
+                    return;
+                }
+                pass("client physical breakout dismantled Cell A and paused sentence");
+                command("kill @e[type=mca:male_villager]");
+                command("tp @s ~80 ~ ~");
+                command("summon mca:male_villager ~2 ~ ~ {PersistenceRequired:1b,VillagerData:{profession:\"mca:guard\",level:1,type:\"minecraft:plains\"}}");
+                sub = 0;
+                next();
+            }
+            case 4 -> {
+                if (sub == 0 && dev.otectus.mcacrime.client.ClientChallengeData.active()) {
+                    dev.otectus.mcacrime.client.ClientChallengeData.menuDisplayed();
+                    answer(dev.otectus.mcacrime.enforcement.ChallengeResponse.REFUSE, false);
+                    sub = 1;
+                }
+                if (ClientSelfData.jailPaused() || ClientSelfData.jailRemainingTicks() == 0) {
+                    require(ticks - entered < 800, "second guard did not recapture and jail player in Cell B");
+                    return;
+                }
+                recapCellBBlock = mc.player.blockPosition();
+                sub = 0;
+                next();
+            }
+            case 5 -> {
+                require(!ClientSelfData.jailPaused() && ClientSelfData.jailRemainingTicks() > 0,
+                        "recaptured player lost sentence or became escaped during custody settle");
+                double distFromA = Math.sqrt(mc.player.blockPosition().distSqr(recapCellABlock));
+                require(distFromA > 50.0, "recapture landed near old Cell A instead of Cell B: distFromA=" + distFromA);
+                require("mcacrime:reinforced_stone".equals(blockId(mc.player.blockPosition().below())),
+                        "recaptured player missing Cell B floor: " + mc.player.blockPosition());
+                require(isCellRoof(mc.player.blockPosition().above(3)),
+                        "recaptured player missing Cell B roof: " + blockId(mc.player.blockPosition().above(3)));
+                require(mc.level.noCollision(mc.player, mc.player.getBoundingBox()),
+                        "recaptured player collision box clipped inside Cell B");
+                if (++sub < 45) return;
+                Screenshot.grab(output.toFile(), "recapture.png", mc.getMainRenderTarget(), message -> {});
+                pass(String.format(java.util.Locale.ROOT,
+                        "client far recapture settled inside Cell B at %s (distFromA=%.1f)",
+                        mc.player.blockPosition().toShortString(), distFromA));
+                if (!server.isEmpty()) {
+                    finish();
+                    return;
+                }
+                command("crime release @s");
+                next();
+            }
+            case 6 -> {
+                if (ClientSelfData.jailRemainingTicks() > 0
+                        || isCellRoof(recapCellBBlock.above(3))) {
+                    require(ticks - entered < 200, "lawful release did not free player and demolish Cell B");
+                    return;
+                }
+                pass("client lawful release demolished Cell B cleanly");
+                finish();
+            }
+            default -> throw new AssertionError("Unknown recapture stage " + stage);
+        }
+    }
+
+    private void recaptureResumeChecks() throws Exception {
+        switch (stage) {
+            case 0 -> {
+                if (ticks - entered < 20) return;
+                recapCellBBlock = mc.player.blockPosition();
+                require(ClientSelfData.jailRemainingTicks() > 0 && !ClientSelfData.jailPaused(),
+                        "reconnect did not preserve Cell B sentence: rem=" + ClientSelfData.jailRemainingTicks()
+                                + " paused=" + ClientSelfData.jailPaused());
+                require("mcacrime:reinforced_stone".equals(blockId(recapCellBBlock.below()))
+                                && isCellRoof(recapCellBBlock.above(3)),
+                        "reconnect player not enclosed in Cell B at " + recapCellBBlock.toShortString());
+                require(mc.level.noCollision(mc.player, mc.player.getBoundingBox()),
+                        "reconnect player collision box clipped");
+                pass("multiplayer restart preserved Cell B containment at " + recapCellBBlock.toShortString());
+                command("crime release @s");
+                next();
+            }
+            case 1 -> {
+                if (ClientSelfData.jailRemainingTicks() > 0
+                        || isCellRoof(recapCellBBlock.above(3))) {
+                    require(ticks - entered < 200, "post-restart release did not free player and demolish Cell B");
+                    return;
+                }
+                pass("multiplayer post-restart release demolished Cell B cleanly");
+                finish();
+            }
+            default -> throw new AssertionError("Unknown recapture-resume stage " + stage);
+        }
+    }
+
     private void lawChecks() throws Exception {
         switch (stage) {
             case 0 -> {
+                escortTrail.append(String.format(java.util.Locale.ROOT, "start %.1f", mc.player.getX()));
                 command("time set day");
-                command("crime assignjail ~ ~ ~ 6");
+                if (permanentJail) {
+                    int x = jailOffset, x4 = jailOffset + 4, x2 = jailOffset + 2;
+                    command("fill ~" + x + " ~-1 ~-2 ~" + x4 + " ~3 ~2 mcacrime:reinforced_stone hollow");
+                    command("setblock ~" + x2 + " ~ ~ mcacrime:bunk[facing=south,part=foot]");
+                    command("setblock ~" + x2 + " ~ ~1 mcacrime:bunk[facing=south,part=head]");
+                    command("setblock ~" + x + " ~ ~ mcacrime:cell_door[facing=east,half=lower,hinge=left,open=true]");
+                    command("setblock ~" + x + " ~1 ~ mcacrime:cell_door[facing=east,half=upper,hinge=left,open=true]");
+                    command("crime facility register ~" + x + " ~ ~-2 ~" + x4 + " ~3 ~2 qajail");
+                } else {
+                    command("crime assignjail ~" + jailOffset + " ~ ~ 6");
+                }
                 command("crime set karma @s -1234");
                 command("crime set heat @s 100");
                 command("summon mca:male_villager ~12 ~ ~ {PersistenceRequired:1b,VillagerData:{profession:\"mca:guard\",level:1,type:\"minecraft:plains\"}}");
@@ -310,11 +474,17 @@ public final class GameplayClientChecks {
                 next();
             }
             case 4 -> {
+                if ((ticks - entered) % 20 == 0) {
+                    escortTrail.append(String.format(java.util.Locale.ROOT, " | t%d %.1f", ticks - entered, mc.player.getX()));
+                }
                 if (ClientSelfData.jailRemainingTicks() == 0) {
-                    require(ticks - entered < 400, "valid surrender did not lead to imprisonment");
+                    require(ticks - entered < 400 + 40 * jailOffset, "valid surrender did not lead to imprisonment");
                     return;
                 }
-                pass("valid client surrender produced guard custody and a synchronized sentence");
+                pass("valid client surrender produced guard custody and a synchronized sentence"
+                        + (jailOffset > 0 ? " after a " + jailOffset + "-block escort (" + (ticks - entered) + " client ticks, "
+                        + String.format(java.util.Locale.ROOT, "%.1f", mc.player.getX()) + " x; " + escortTrail + ")" : "")
+                        + (permanentJail ? " into a registered permanent cell" : ""));
                 Screenshot.grab(output.toFile(), "guard-custody.png", mc.getMainRenderTarget(), message -> {});
                 command("crime release @s");
                 command("kill @e[type=mca:male_villager]");
