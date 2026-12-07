@@ -180,22 +180,42 @@ public final class NpcCrimeDirector {
         if (levels.isEmpty()) {
             return;
         }
-        ServerLevel level = levels.get(Math.floorMod(levelCursor++, levels.size()));
-        List<Object> villages = new ArrayList<>();
-        for (Object village : McaHandles.villagesIn(level)) {
-            if (McaHandles.isRealVillage(village)) {
-                villages.add(village);
+        // 0.9.3: a level without a real village no longer costs the pass. The cursor used to land on one level per
+        // pass, so a pack with twenty dimensions (most of them dungeons and pocket worlds) looked at its overworld
+        // villages once every twenty passes -- a hidden twentyfold slowdown of every configured rate. Each pass still
+        // considers exactly one village; it just finds a level that has one first. Bounded by the level count.
+        ServerLevel level = null;
+        List<Object> villages = List.of();
+        for (int i = 0; i < levels.size() && level == null; i++) {
+            ServerLevel candidate = levels.get(Math.floorMod(levelCursor++, levels.size()));
+            List<Object> real = new ArrayList<>();
+            for (Object village : McaHandles.villagesIn(candidate)) {
+                if (McaHandles.isRealVillage(village)) {
+                    real.add(village);
+                }
+            }
+            if (!real.isEmpty()) {
+                level = candidate;
+                villages = real;
             }
         }
-        if (villages.isEmpty()) {
+        if (level == null) {
+            diagnose("-", "no level has a real MCA village");
             return;
         }
         Object village = villages.get(Math.floorMod(villageCursor++, villages.size()));
         int villageId = McaHandles.villageIdOf(village);
-        String key = level.dimension().location() + "/" + villageId;
+        ResourceLocation dimension = level.dimension().location();
+        String key = dimension + "/" + villageId;
         long active = store.live().stream().filter(e -> e.villageId() == villageId
-                && e.dimension().equals(level.dimension().location())).count();
-        if (active >= maxActive() || now - store.lastStart(key) < minBetween()) {
+                && e.dimension().equals(dimension)).count();
+        if (active >= maxActive()) {
+            diagnose(key, "at its limit of " + maxActive() + " live episode(s)");
+            return;
+        }
+        long lastStart = store.lastStart(key);
+        if (!villageCooledDown(now, lastStart, minBetween())) {
+            diagnose(key, "cooling down for " + (minBetween() - (now - lastStart)) + " more tick(s)");
             return;
         }
         List<LivingEntity> residents = new ArrayList<>();
@@ -205,6 +225,7 @@ public final class NpcCrimeDirector {
             }
         }
         if (residents.isEmpty()) {
+            diagnose(key, "no loaded resident");
             return;
         }
         RandomSource random = level.getRandom();
@@ -220,22 +241,67 @@ public final class NpcCrimeDirector {
             kinds.add(NpcCrimeEpisode.Kind.KIDNAP);
         }
         if (kinds.isEmpty()) {
+            diagnose(key, "every episode kind is switched off");
             return;
         }
-        NpcCrimeEpisode.Kind kind = kinds.get(random.nextInt(kinds.size()));
-        LivingEntity actor = chooseActor(server, store, residents, kind, now, random);
-        if (actor == null) {
+        // The kind is still drawn uniformly. 0.9.3: when the drawn kind has nobody to act or nobody to act on, the
+        // other enabled kinds are tried before the pass is given up, so a village whose only profiled offender is a
+        // violent one is not skipped two passes in three. Among the kinds that can run, the odds are unchanged.
+        List<String> refusals = new ArrayList<>();
+        for (NpcCrimeEpisode.Kind kind : attemptOrder(kinds, random.nextInt(kinds.size()))) {
+            LivingEntity actor = chooseActor(server, store, residents, kind, now, random);
+            if (actor == null) {
+                refusals.add(kind + ": no eligible offender");
+                continue;
+            }
+            LivingEntity victim = chooseVictim(server, store, level, actor, kind, now);
+            if (victim == null) {
+                refusals.add(kind + ": no reachable eligible victim");
+                continue;
+            }
+            start(server, store, level, villageId, key, kind, actor, victim, now);
             return;
         }
-        LivingEntity victim = chooseVictim(server, store, level, actor, kind, now);
-        if (victim == null) {
-            return;
+        diagnose(key, String.join("; ", refusals));
+    }
+
+    /**
+     * Whether a village may start another episode. Pure.
+     *
+     * <p>0.9.3: {@link NpcCrimeStore#lastStart} answers {@link Long#MIN_VALUE} for a village that never had one, and
+     * {@code now - Long.MIN_VALUE} overflows to a negative number, which is always "too soon". Every village that had
+     * never had an episode was therefore cooling down for ever, and with the master switch on no serious NPC crime
+     * ever started anywhere. A clock that went backwards (an operator's {@code /time}) no longer locks a village
+     * out either.
+     */
+    static boolean villageCooledDown(long now, long lastStart, long minBetween) {
+        if (lastStart == Long.MIN_VALUE || lastStart > now || minBetween <= 0L) {
+            return true;
         }
+        return now - lastStart >= minBetween;
+    }
+
+    /** The drawn kind first, then the others in their configured order. Pure. */
+    static List<NpcCrimeEpisode.Kind> attemptOrder(List<NpcCrimeEpisode.Kind> enabled, int first) {
+        List<NpcCrimeEpisode.Kind> order = new ArrayList<>(enabled.size());
+        if (enabled.isEmpty()) {
+            return order;
+        }
+        int start = Math.floorMod(first, enabled.size());
+        for (int i = 0; i < enabled.size(); i++) {
+            order.add(enabled.get((start + i) % enabled.size()));
+        }
+        return order;
+    }
+
+    private static void start(MinecraftServer server, NpcCrimeStore store, ServerLevel level, int villageId, String key,
+                              NpcCrimeEpisode.Kind kind, LivingEntity actor, LivingEntity victim, long now) {
         boolean lethal = kind == NpcCrimeEpisode.Kind.ASSAULT && lethalOn()
                 && store.casualties(key, now / 24_000L) < maxCasualties();
         long claim = CrimeActivityRegistry.claim(actor.getUUID(), level.dimension().location(),
                 CrimeActivityView.Kind.NPC_CRIME, OWNER, now, 200);
         if (claim == CrimeActivityRegistry.REFUSED) {
+            diagnose(key, kind + ": the offender's activity claim was refused");
             return;
         }
         NpcCrimeEpisode episode = new NpcCrimeEpisode(UUID.randomUUID(), kind, actor.getUUID(), victim.getUUID(),
@@ -243,6 +309,7 @@ public final class NpcCrimeDirector {
                 NpcCrimeEpisode.Stage.RESERVED, now, now, null, lethal, 0, "");
         if (!store.put(episode)) {
             CrimeActivityRegistry.releaseOwned(actor.getUUID(), CrimeActivityView.Kind.NPC_CRIME, OWNER);
+            diagnose(key, kind + ": the episode store refused the write");
             return;
         }
         store.noteStart(key, now);
@@ -250,6 +317,11 @@ public final class NpcCrimeDirector {
         store.cooldown(victim.getUUID(), now + victimCooldown());
         dev.otectus.mcacrime.util.CrimeDebug.crime("npc crime episode {} ({}) {} -> {}", episode.id(), kind,
                 actor.getUUID(), victim.getUUID());
+    }
+
+    /** One opt-in diagnostic line per skipped pass, with the reason (debug.debugLogging). */
+    private static void diagnose(String village, String reason) {
+        dev.otectus.mcacrime.util.CrimeDebug.crime("npc crime director: village {} skipped: {}", village, reason);
     }
 
     /** At most one opportunist thief, one violent offender, and one kidnapper per village, chosen among eligible adults, and kept. */
@@ -781,6 +853,8 @@ public final class NpcCrimeDirector {
         CrimeActivityRegistry.releaseOwned(episode.actor(), CrimeActivityView.Kind.NPC_CRIME, OWNER);
         NpcCrimeEpisode ended = reason.isEmpty() ? episode : episode.withOutcome(reason);
         store.put(ended.to(stage, now));
+        dev.otectus.mcacrime.util.CrimeDebug.crime("npc crime episode {} ({}) ended {} ({})", episode.id(),
+                episode.kind(), stage, ended.outcome());
     }
 
     /** Switching serious crime off: every live episode ends, cleanly, and anybody held is let go. */

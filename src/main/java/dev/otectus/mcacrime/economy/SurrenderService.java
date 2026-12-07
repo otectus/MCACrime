@@ -146,7 +146,7 @@ public final class SurrenderService {
             // Return to the original sentence, without another heat reduction or sentence waiver.
             ArrestService.Outcome resumed = arrester.arrest(player, authority.responder(),
                     ArrestService.Cause.VOLUNTARY_SURRENDER, OptionalLong.empty());
-            if (resumed == ArrestService.Outcome.ALREADY_SERVING) {
+            if (resumed == ArrestService.Outcome.ALREADY_SERVING || resumed == ArrestService.Outcome.ARRESTED) {
                 GuardChallengeService.standDown(player);
                 player.sendSystemMessage(Component.translatable("mcacrime.surrender.done"));
                 return 1;

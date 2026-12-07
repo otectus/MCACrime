@@ -11,10 +11,12 @@ import dev.otectus.mcacrime.facility.CrimeFacilityService;
 import dev.otectus.mcacrime.jail.JailAnchor;
 import dev.otectus.mcacrime.jail.JailRegion;
 import dev.otectus.mcacrime.jail.JailService;
+import dev.otectus.mcacrime.jail.JailState;
 import dev.otectus.mcacrime.network.CrimeNetwork;
 import dev.otectus.mcacrime.state.CrimeAttachments;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -24,6 +26,7 @@ import net.minecraft.world.entity.LivingEntity;
 import org.jetbrains.annotations.Nullable;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -61,7 +64,18 @@ public final class EscortService {
         COMPLETE_BY_TELEPORT
     }
 
-    private static final Map<UUID, Long> ACTIVE = new ConcurrentHashMap<>();
+    private record ActiveEscort(long startedAt, @Nullable UUID sentenceId,
+                                @Nullable BlockPos targetPos, @Nullable ResourceLocation targetDim) {
+        boolean matches(@Nullable ArrestState state) {
+            return state != null
+                    && Objects.equals(sentenceId, state.getSentenceId())
+                    && state.anchor() != null
+                    && Objects.equals(targetPos, state.anchor().pos())
+                    && Objects.equals(targetDim, state.anchor().dim());
+        }
+    }
+
+    private static final Map<UUID, ActiveEscort> ACTIVE = new ConcurrentHashMap<>();
 
     private EscortService() {
     }
@@ -150,7 +164,10 @@ public final class EscortService {
             return completeChecked(player, anchor, sentenceTicks, guard);
         }
         ArrestStates.transition(player, ArrestPhase.ESCORTING);
-        ACTIVE.put(player.getUUID(), player.level().getGameTime());
+        ArrestState state = ArrestStates.of(player);
+        ACTIVE.put(player.getUUID(), new ActiveEscort(player.level().getGameTime(),
+                state == null ? null : state.getSentenceId(),
+                anchor.pos(), anchor.dim()));
         // The physical hold (0.7.5 M4.3). The destination, the reassignment and the deadline stay
         // here, where the law is; the walking itself belongs to one transport engine that holds
         // players and villagers the same way.
@@ -177,7 +194,8 @@ public final class EscortService {
                 continue;
             }
             ArrestState state = ArrestStates.of(prisoner);
-            if (state == null || state.getPhase() != ArrestPhase.ESCORTING) {
+            ActiveEscort token = ACTIVE.get(prisonerId);
+            if (state == null || state.getPhase() != ArrestPhase.ESCORTING || token == null || !token.matches(state)) {
                 forget(prisonerId);
                 continue;
             }
@@ -304,12 +322,16 @@ public final class EscortService {
 
     private static boolean completeChecked(ServerPlayer prisoner, JailAnchor anchor, long sentenceTicks,
                                             @Nullable LivingEntity guard) {
+        ArrestState state = ArrestStates.of(prisoner);
+        if (!ArrestPhases.inProgress(ArrestStates.phaseOf(prisoner))) {
+            forget(prisoner.getUUID());
+            return false;
+        }
         forget(prisoner.getUUID());
         MinecraftServer server = prisoner.getServer();
         if (server == null) {
             return false;
         }
-        ArrestState state = ArrestStates.of(prisoner);
         UUID sentenceId = state == null ? null : state.getSentenceId();
         // Arrival is the last cheap moment to notice that the destination changed under the escort: a
         // demolished building, a restructured village, or a lease that ran out during a long walk. The
@@ -321,15 +343,29 @@ public final class EscortService {
                         + "validates; the sentence still starts at the recorded anchor.");
             }
         }
-        if (!JailService.jail(prisoner, sentenceTicks, anchor, sentenceId, false)) {
-            // The anchor stopped resolving between the arrest and here. Do not leave the player in
-            // custody with no sentence: let them go and let the guard start over.
-            releaseCustodyQuietly(server, prisoner);
-            GuardChallengeService.standDownAndRecover(prisoner, "mcacrime.arrest.recovery");
-            return false;
+        JailAnchor committedAnchor = anchor;
+        if (!JailService.jail(prisoner, sentenceTicks, committedAnchor, sentenceId, false)) {
+            releaseUnusableAssignment(server, prisoner.getUUID(), committedAnchor);
+            JailAnchor fallback = resolveLoadedFallback(server, prisoner, guard, sentenceId);
+            if (fallback == null || !JailService.jail(prisoner, sentenceTicks, fallback, sentenceId, false)) {
+                // The anchor and fallback both failed. Do not discard an already-paused sentence; clean
+                // custody cleanly and enter RECOVERY so guards can re-arrest once a valid cell exists.
+                if (JailService.isJailed(prisoner) && JailService.sentencePaused(prisoner)) {
+                    CustodyService.releaseLawfulEscape(server, prisoner.getUUID());
+                } else {
+                    releaseCustodyQuietly(server, prisoner);
+                }
+                GuardChallengeService.standDownAndRecover(prisoner, "mcacrime.arrest.recovery");
+                return false;
+            }
+            committedAnchor = fallback;
         }
+        JailAnchor recorded = java.util.Optional.ofNullable(CrimeAttachments.get(prisoner).getJail())
+                .filter(JailState::hasValidAnchor)
+                .map(j -> new JailAnchor(j.getJailAnchor(), j.getJailDim(), j.getJailRadius()))
+                .orElse(committedAnchor);
         CustodyService.transferLawfulCustody(server, prisoner.getUUID(),
-                CustodyOwner.jail(-1, anchor.pos(), anchor.dim()));
+                CustodyOwner.jail(-1, recorded.pos(), recorded.dim()));
         if (guard != null) {
             LawHold.clear(guard.getUUID());
             McaCompat.stopModNavigation(guard);
@@ -398,9 +434,45 @@ public final class EscortService {
         }
     }
 
+    private static void releaseUnusableAssignment(MinecraftServer server, UUID prisonerId,
+                                                    @Nullable JailAnchor failedAnchor) {
+        CrimeFacilityService.releaseFor(server, prisonerId);
+        dev.otectus.mcacrime.facility.PermanentJails.vacateOnEscape(server, prisonerId);
+        dev.otectus.mcacrime.jail.HoldingCell existing =
+                dev.otectus.mcacrime.jail.HoldingCellService.existingFor(server, prisonerId);
+        if (existing != null && failedAnchor != null && existing.toAnchor().equals(failedAnchor)) {
+            dev.otectus.mcacrime.jail.HoldingCellService.dismantle(server, prisonerId);
+        }
+    }
+
+    @Nullable
+    private static JailAnchor resolveLoadedFallback(MinecraftServer server, ServerPlayer prisoner,
+                                                    @Nullable LivingEntity guard, @Nullable UUID sentenceId) {
+        if (!(prisoner.level() instanceof ServerLevel level)) {
+            return null;
+        }
+        BlockPos near = guard != null && guard.level() == level ? guard.blockPosition() : prisoner.blockPosition();
+        var perm = dev.otectus.mcacrime.facility.PermanentJails.reserve(level, prisoner.getUUID(), sentenceId, near);
+        if (perm.isPresent()) {
+            return perm.get().anchor();
+        }
+        if (dev.otectus.mcacrime.facility.PermanentJails.temporaryCellsAllowed(server)) {
+            dev.otectus.mcacrime.jail.HoldingCell built =
+                    dev.otectus.mcacrime.jail.HoldingCellService.provision(level, near, prisoner.getUUID(), sentenceId);
+            if (built != null) {
+                return built.toAnchor();
+            }
+        }
+        return JailService.configFallbackAnchor().orElse(null);
+    }
+
     /** Puts a reconciled escort back in the running index after a relog. */
     public static void resume(ServerPlayer prisoner) {
-        ACTIVE.put(prisoner.getUUID(), prisoner.level().getGameTime());
+        ArrestState state = ArrestStates.of(prisoner);
+        ACTIVE.put(prisoner.getUUID(), new ActiveEscort(prisoner.level().getGameTime(),
+                state == null ? null : state.getSentenceId(),
+                state != null && state.anchor() != null ? state.anchor().pos() : null,
+                state != null && state.anchor() != null ? state.anchor().dim() : null));
     }
 
     /**

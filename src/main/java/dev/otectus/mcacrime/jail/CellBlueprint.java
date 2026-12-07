@@ -83,6 +83,26 @@ public final class CellBlueprint {
                 anchor.getY() + INTERIOR_HEIGHT + 1, anchor.getZ() + RADIUS + 1);
     }
 
+    /** Usable 3x3x3 interior air volume strictly inside walls, floor, and ceiling. */
+    public static net.minecraft.world.phys.AABB interiorBounds(net.minecraft.core.BlockPos anchor) {
+        return new net.minecraft.world.phys.AABB(
+                anchor.getX() - INTERIOR_RADIUS, anchor.getY(), anchor.getZ() - INTERIOR_RADIUS,
+                anchor.getX() + INTERIOR_RADIUS + 1, anchor.getY() + INTERIOR_HEIGHT,
+                anchor.getZ() + INTERIOR_RADIUS + 1);
+    }
+
+    /** True when the given entity bounding box fits inside the cell's usable interior. */
+    public static boolean enclosesBody(net.minecraft.core.BlockPos anchor, net.minecraft.world.phys.AABB body) {
+        if (anchor == null || body == null) {
+            return false;
+        }
+        double eps = 1.0E-4D;
+        net.minecraft.world.phys.AABB interior = interiorBounds(anchor);
+        return body.minX >= interior.minX - eps && body.maxX <= interior.maxX + eps
+                && body.minY >= interior.minY - eps && body.maxY <= interior.maxY + eps
+                && body.minZ >= interior.minZ - eps && body.maxZ <= interior.maxZ + eps;
+    }
+
     /** The blueprint with the door on its default side. The footprint is the same for every facing. */
     public static List<Placement> placements() {
         return placements(DEFAULT_FACING);

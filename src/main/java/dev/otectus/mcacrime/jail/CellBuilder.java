@@ -148,10 +148,9 @@ public final class CellBuilder {
         if (anchor == null) {
             return new Outcome(null, site.refusal());
         }
-        // The door faces whoever brought the prisoner here, so the cell reads as having been built
-        // around the arrest rather than dropped beside it, and a released prisoner walks out toward
-        // where the guard stood.
-        Direction facing = CellBlueprint.facingToward(anchor, near);
+        // The door faces whoever brought the prisoner here when that side is clear, or rotates
+        // toward open ground when walls or terrain block that face.
+        Direction facing = site.facing() != null ? site.facing() : CellBlueprint.facingToward(anchor, near);
         BlockPos doorLower = anchor.offset(CellBlueprint.doorX(facing), 0, CellBlueprint.doorZ(facing));
         Map<BlockPos, BlockState> replaced = new LinkedHashMap<>();
         try {
@@ -181,6 +180,10 @@ public final class CellBuilder {
             HoldingCell cell = new HoldingCell(prisoner, sentenceId, anchor, level.dimension().location(),
                     CellBlueprint.RADIUS, level.getGameTime(), replaced, placed)
                     .withDoor(doorLower, facing, padlock.lockId(), padlock.entityId());
+            if (SafeCustodyDestination.resolveHoldingCellInterior(level, cell, null).isEmpty()) {
+                demolish(level, cell);
+                return new Outcome(null, Refusal.NO_CLEAR_SITE);
+            }
             return new Outcome(cell, Refusal.NONE);
         } catch (Throwable t) {
             // Half a cell is worse than none: undo what went down and report failure.
@@ -394,8 +397,11 @@ public final class CellBuilder {
                 .setValue(CellDoorBlock.IN_BARS, Boolean.TRUE);
     }
 
-    /** A chosen site, or the reason there is not one. */
-    public record Site(@Nullable BlockPos anchor, Refusal refusal) {
+    /** A chosen site and doorway facing, or the reason there is not one. */
+    public record Site(@Nullable BlockPos anchor, @Nullable Direction facing, Refusal refusal) {
+        public Site(@Nullable BlockPos anchor, Refusal refusal) {
+            this(anchor, null, refusal);
+        }
     }
 
     /**
@@ -411,6 +417,9 @@ public final class CellBuilder {
         // should say so rather than blaming the terrain, and one that could not ask at all outranks
         // both -- that is the case an operator has to act on.
         Refusal worst = Refusal.NO_CLEAR_SITE;
+        List<HoldingCell> standing = level.getServer() == null
+                ? List.of()
+                : CrimeWorldData.get(level.getServer()).holdingCells();
         for (int ring = 2; ring <= searchRadius; ring++) {
             for (int dx = -ring; dx <= ring; dx++) {
                 for (int dz = -ring; dz <= ring; dz++) {
@@ -418,12 +427,13 @@ public final class CellBuilder {
                         continue; // covered by a previous, tighter ring
                     }
                     BlockPos candidate = surfaceAnchor(level, near.getX() + dx, near.getZ() + dz, near.getY());
-                    if (candidate == null || !siteIsClear(level, candidate)) {
+                    if (candidate == null || overlapsStandingCell(standing, level.dimension().location(), candidate)
+                            || !siteIsClear(level, candidate)) {
                         continue;
                     }
                     Refusal settlement = settlementRefusal(level, candidate);
                     if (settlement == Refusal.NONE) {
-                        return new Site(candidate, Refusal.NONE);
+                        return new Site(candidate, chooseFacing(level, candidate, near), Refusal.NONE);
                     }
                     if (settlement == Refusal.UNANSWERABLE) {
                         // No point continuing: the same question would be unanswerable at every other
@@ -538,12 +548,52 @@ public final class CellBuilder {
             if (level.isOutsideBuildHeight(ground) || level.isOutsideBuildHeight(ground.above())) {
                 continue;
             }
+            BlockState above = level.getBlockState(ground.above());
             if (level.getBlockState(ground).isSolidRender(level, ground)
-                    && level.getBlockState(ground.above()).isAir()) {
+                    && (above.isAir() || (above.canBeReplaced() && above.getFluidState().isEmpty()))) {
                 return ground.above();
             }
         }
         return null;
+    }
+
+    private static boolean overlapsStandingCell(List<HoldingCell> standing,
+                                                net.minecraft.resources.ResourceLocation dim,
+                                                BlockPos candidate) {
+        if (standing.isEmpty()) {
+            return false;
+        }
+        net.minecraft.world.phys.AABB buffered = CellBlueprint.bounds(candidate).inflate(1.0D, 0.0D, 1.0D);
+        for (HoldingCell existing : standing) {
+            if (dim.equals(existing.dim()) && buffered.intersects(existing.outerBounds())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Direction chooseFacing(ServerLevel level, BlockPos anchor, BlockPos near) {
+        Direction preferred = CellBlueprint.facingToward(anchor, near);
+        if (isDoorwayClear(level, anchor, preferred)) {
+            return preferred;
+        }
+        for (Direction candidate : List.of(
+                preferred.getClockWise(), preferred.getCounterClockWise(), preferred.getOpposite())) {
+            if (candidate.getAxis().isHorizontal() && isDoorwayClear(level, anchor, candidate)) {
+                return candidate;
+            }
+        }
+        return preferred;
+    }
+
+    private static boolean isDoorwayClear(ServerLevel level, BlockPos anchor, Direction dir) {
+        BlockPos stepOut = anchor.relative(dir, CellBlueprint.RADIUS + 1);
+        for (int dy : new int[] { 0, -1, 1 }) {
+            if (SafeCustodyDestination.isSafeStand(level, stepOut.above(dy))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

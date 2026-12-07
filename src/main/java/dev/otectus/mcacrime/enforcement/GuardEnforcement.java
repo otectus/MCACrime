@@ -124,17 +124,13 @@ public final class GuardEnforcement {
                 }
                 Alert alert = ALERTS.get(player.getUUID());
                 boolean legalTarget = OutlawResolver.resolve(player).lawfulCombatTarget();
-                if (ArrestPhases.inProgress(ArrestStates.phaseOf(player))
-                        && !LegalTarget.isEscapedPrisoner(player)) {
-                    // An arrest already owns this player, and both branches below would fight it.
-                    //
-                    // Pursuit would re-challenge and re-aggro: Heat and charges survive an arrest, so a
-                    // prisoner stays a Legal Target for the whole walk. Stand-down is the subtler of the
-                    // two and the reason this is a branch rather than a check inside pursue: surrender
-                    // drops Heat below the Wanted threshold, so a player being escorted is very often
-                    // *not* a Legal Target any more, and the stand-down path would clear the LawHold the
-                    // escort had just taken -- once per scan, every scan, handing the guard back to the
-                    // reaction ticker in the middle of walking somebody to a cell.
+                ArrestPhase currentPhase = ArrestStates.phaseOf(player);
+                if (ArrestPhases.isRestrained(currentPhase)
+                        || (currentPhase == ArrestPhase.JAILED && !LegalTarget.isEscapedPrisoner(player))) {
+                    // An arrest or recapture escort already owns this player, or they are actively
+                    // serving in jail without having escaped. Keep escort ownership intact during
+                    // SURRENDERED/RESTRAINED/ESCORTING even for escaped prisoners, while still letting
+                    // pursue() catch escaped prisoners whose phase is still JAILED.
                     EscortService.noteOwned(player);
                 } else if (legalTarget || alert != null || hasKnownCases(server, player, level.getGameTime())
                         || dev.otectus.mcacrime.decree.DecreeService.inForceHere(player).isPresent()) {
@@ -182,7 +178,10 @@ public final class GuardEnforcement {
         }
         reassertWalkOrders(guards, player, now);
 
-        if (LegalTarget.isEscapedPrisoner(player)) {
+        // A recapture that just failed (no cell, nowhere to stand) sits out its RECOVERY window instead of
+        // being retried, and re-messaged, every scan. The window suppresses the arrest, not the law: the
+        // challenge and force gates below still apply, exactly as for any other failed arrest.
+        if (LegalTarget.isEscapedPrisoner(player) && ArrestStates.phaseOf(player) != ArrestPhase.RECOVERY) {
             LivingEntity recapturing = nearestWithin(guards, player,
                     Math.min(2.0D, McaCrimeConfig.COMMON.guardChallengeRadius.get()));
             if (recapturing != null) {

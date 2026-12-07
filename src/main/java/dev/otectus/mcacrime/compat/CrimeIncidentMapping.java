@@ -49,7 +49,15 @@ public final class CrimeIncidentMapping {
     public static final ResourceLocation THEFT = ResourceLocation.fromNamespaceAndPath(CRIME, "theft");
     public static final ResourceLocation MUGGING_MURDER = ResourceLocation.fromNamespaceAndPath(CRIME, "mugging_murder");
 
-    /** Positive civic deeds. These add context; they never erase the incident they follow. */
+    /**
+     * Positive civic deeds.
+     *
+     * <p>{@link #CAPTIVE_RESCUED} is produced by {@code RescueActionHandler} via
+     * {@code CrimeIntegrationHooks#onCaptiveRescued}. Core legal settlement (fines paid and sentences
+     * served) transitions the original linked crime incident via {@code REPUTATION_RESOLVE_INCIDENT}
+     * ({@code atoned}/{@code forgiven}) rather than stacking a second incident on top; {@link #FINE_PAID}
+     * and {@link #SENTENCE_SERVED} ship in datapacks for companion addons or custom producers (NV-007).
+     */
     public static final ResourceLocation FINE_PAID = ResourceLocation.fromNamespaceAndPath(CRIME, "fine_paid");
     public static final ResourceLocation SENTENCE_SERVED = ResourceLocation.fromNamespaceAndPath(CRIME, "sentence_served");
     public static final ResourceLocation CAPTIVE_RESCUED = ResourceLocation.fromNamespaceAndPath(CRIME, "captive_rescued");

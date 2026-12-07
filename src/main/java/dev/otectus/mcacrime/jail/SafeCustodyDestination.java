@@ -113,10 +113,176 @@ public final class SafeCustodyDestination {
         return level == null ? Optional.empty() : validate(probe(level), anchor, searchRadius);
     }
 
+    public static final double PLAYER_HALF_WIDTH = 0.3D;
+    public static final double PLAYER_HEIGHT = 1.8D;
+    private static final double BOUNDS_EPSILON = 1.0E-4D;
+
     /** The arriving prisoner may already occupy the anchor; other players still block it. */
     public static Optional<BlockPos> validate(ServerLevel level, BlockPos anchor, int searchRadius,
                                               Player arriving) {
         return level == null ? Optional.empty() : validate(probe(level, arriving), anchor, searchRadius);
+    }
+
+    /** Full standing collision box of an adult player centered on {@code feet}. */
+    public static AABB standingBox(BlockPos feet) {
+        return new AABB(
+                feet.getX() + 0.5D - PLAYER_HALF_WIDTH,
+                feet.getY(),
+                feet.getZ() + 0.5D - PLAYER_HALF_WIDTH,
+                feet.getX() + 0.5D + PLAYER_HALF_WIDTH,
+                feet.getY() + PLAYER_HEIGHT,
+                feet.getZ() + 0.5D + PLAYER_HALF_WIDTH);
+    }
+
+    /** True when {@code inner} fits completely inside {@code outer} within floating-point epsilon. */
+    public static boolean enclosedIn(@javax.annotation.Nullable AABB outer,
+                                     @javax.annotation.Nullable AABB inner) {
+        if (outer == null || inner == null) {
+            return false;
+        }
+        return inner.minX >= outer.minX - BOUNDS_EPSILON
+                && inner.maxX <= outer.maxX + BOUNDS_EPSILON
+                && inner.minY >= outer.minY - BOUNDS_EPSILON
+                && inner.maxY <= outer.maxY + BOUNDS_EPSILON
+                && inner.minZ >= outer.minZ - BOUNDS_EPSILON
+                && inner.maxZ <= outer.maxZ + BOUNDS_EPSILON;
+    }
+
+    /** Resolves a safe standing position strictly inside a box interior (pure probe). */
+    public static Optional<BlockPos> resolveInterior(BlockProbe probe, BlockPos floorCenter,
+                                                     int interiorRadius, int interiorHeight) {
+        return resolveInterior(probe, floorCenter, interiorRadius, interiorHeight, feet -> true);
+    }
+
+    /**
+     * The interior search itself: the centre column first, then outward ring by ring, each column from the floor
+     * up, accepting only a stand whose whole standing box is inside the interior and that {@code bodyClear} also
+     * accepts. The live resolver supplies the collision and occupancy check; tests supply none.
+     */
+    static Optional<BlockPos> resolveInterior(BlockProbe probe, BlockPos floorCenter, int interiorRadius,
+                                              int interiorHeight, java.util.function.Predicate<BlockPos> bodyClear) {
+        if (floorCenter == null || interiorRadius < 0 || interiorHeight < 2) {
+            return Optional.empty();
+        }
+        AABB interior = new AABB(
+                floorCenter.getX() - interiorRadius,
+                floorCenter.getY(),
+                floorCenter.getZ() - interiorRadius,
+                floorCenter.getX() + interiorRadius + 1,
+                floorCenter.getY() + interiorHeight,
+                floorCenter.getZ() + interiorRadius + 1);
+        int maxDy = Math.max(0, interiorHeight - 2);
+        for (int ring = 0; ring <= interiorRadius; ring++) {
+            for (int dx = -ring; dx <= ring; dx++) {
+                for (int dz = -ring; dz <= ring; dz++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) {
+                        continue;
+                    }
+                    for (int dy = 0; dy <= maxDy; dy++) {
+                        BlockPos cand = floorCenter.offset(dx, dy, dz);
+                        if (enclosedIn(interior, standingBox(cand)) && isSafeStand(probe, cand)
+                                && bodyClear.test(cand)) {
+                            return Optional.of(cand);
+                        }
+                    }
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Resolves a safe standing position bounded inside {@code regionAnchor ± regionRadius} (pure probe). */
+    public static Optional<BlockPos> resolveWithinRegion(BlockProbe probe, BlockPos regionAnchor,
+                                                         int regionRadius, BlockPos preferred) {
+        return resolveWithinRegion(probe, regionAnchor, regionRadius, preferred, feet -> true);
+    }
+
+    /**
+     * The region search itself: the preferred column (level, one down, one up) first, then the region ring by ring
+     * from its anchor, accepting only a stand whose whole standing box is inside the region and that
+     * {@code bodyClear} also accepts. Never wider than the region, so a cell's roof or the ground outside its walls
+     * is never a destination.
+     */
+    static Optional<BlockPos> resolveWithinRegion(BlockProbe probe, BlockPos regionAnchor, int regionRadius,
+                                                  BlockPos preferred,
+                                                  java.util.function.Predicate<BlockPos> bodyClear) {
+        if (regionAnchor == null) {
+            return Optional.empty();
+        }
+        BlockPos base = preferred == null ? regionAnchor : preferred;
+        int radius = Math.max(0, regionRadius);
+        BlockPos ra = regionAnchor;
+        AABB regionBox = new AABB(
+                ra.getX() - radius, ra.getY() - radius, ra.getZ() - radius,
+                ra.getX() + radius + 1, ra.getY() + radius + 1, ra.getZ() + radius + 1);
+        int[] dyOrder = new int[] { 0, -1, 1 };
+        for (int dy : dyOrder) {
+            BlockPos cand = base.offset(0, dy, 0);
+            if (inHorizontalAndVerticalRegion(ra, radius, cand)
+                    && enclosedIn(regionBox, standingBox(cand))
+                    && isSafeStand(probe, cand) && bodyClear.test(cand)) {
+                return Optional.of(cand);
+            }
+        }
+        for (int dy : dyOrder) {
+            for (int ring = 0; ring <= radius; ring++) {
+                for (int dx = -ring; dx <= ring; dx++) {
+                    for (int dz = -ring; dz <= ring; dz++) {
+                        if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) {
+                            continue;
+                        }
+                        BlockPos cand = ra.offset(dx, dy, dz);
+                        if (inHorizontalAndVerticalRegion(ra, radius, cand)
+                                && enclosedIn(regionBox, standingBox(cand))
+                                && isSafeStand(probe, cand) && bodyClear.test(cand)) {
+                            return Optional.of(cand);
+                        }
+                    }
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static boolean inHorizontalAndVerticalRegion(BlockPos anchor, int radius, BlockPos cand) {
+        return Math.abs(cand.getX() - anchor.getX()) <= radius
+                && Math.abs(cand.getZ() - anchor.getZ()) <= radius
+                && cand.getY() >= anchor.getY() - radius
+                && cand.getY() + 1 <= anchor.getY() + radius;
+    }
+
+    /** Live interior stand inside a generated temporary holding cell, checking the full collision box. */
+    public static Optional<BlockPos> resolveHoldingCellInterior(
+            ServerLevel level, HoldingCell cell, @javax.annotation.Nullable net.minecraft.world.entity.Entity arriving) {
+        if (level == null || cell == null) {
+            return Optional.empty();
+        }
+        BlockProbe p = arriving instanceof Player pl ? probe(level, pl) : probe(level);
+        return resolveInterior(p, cell.anchor(), CellBlueprint.INTERIOR_RADIUS, CellBlueprint.INTERIOR_HEIGHT,
+                feet -> bodyClear(level, feet, arriving));
+    }
+
+    /** Live bounded stand inside a permanent or manual jail region, checking the full collision box. */
+    public static Optional<BlockPos> resolveRegionDestination(
+            ServerLevel level, BlockPos regionAnchor, int regionRadius, BlockPos preferred,
+            @javax.annotation.Nullable net.minecraft.world.entity.Entity arriving) {
+        if (level == null || regionAnchor == null) {
+            return Optional.empty();
+        }
+        BlockProbe p = arriving instanceof Player pl ? probe(level, pl) : probe(level);
+        return resolveWithinRegion(p, regionAnchor, regionRadius, preferred,
+                feet -> bodyClear(level, feet, arriving));
+    }
+
+    /** No block collision and no other living body in the standing box at {@code feet}. */
+    private static boolean bodyClear(ServerLevel level, BlockPos feet,
+                                     @javax.annotation.Nullable net.minecraft.world.entity.Entity arriving) {
+        AABB body = standingBox(feet);
+        if (!level.noCollision(arriving, body)) {
+            return false;
+        }
+        return level.getEntitiesOfClass(net.minecraft.world.entity.LivingEntity.class, body,
+                e -> e != arriving && e.isAlive() && !e.isSpectator()).isEmpty();
     }
 
     /** Whether one position in a live level is safe to stand in. */

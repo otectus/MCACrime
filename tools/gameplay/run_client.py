@@ -32,6 +32,8 @@ def main():
     parser.add_argument('--server', default='')
     parser.add_argument('--resume', action='store_true')
     parser.add_argument('--law', action='store_true')
+    parser.add_argument('--jail-offset', type=int, default=0)
+    parser.add_argument('--permanent-jail', action='store_true')
     parser.add_argument('--extra-mod', action='append', type=Path, default=[])
     parser.add_argument('--display', default=':97')
     parser.add_argument('--java', default='/usr/lib/jvm/java-17-openjdk/bin/java')
@@ -113,7 +115,7 @@ def main():
         return result
 
     command = [args.java, '-Xmx' + args.heap, '-Dcrime.gameplay.output=' + str(work),
-               '-Dcrime.gameplay.law=' + str(args.law).lower(), '-Dcrime.gameplay.server=' + args.server, '-Dcrime.gameplay.resume=' + str(args.resume).lower(),
+               '-Dcrime.gameplay.law=' + str(args.law).lower(), '-Dcrime.gameplay.jailOffset=' + str(args.jail_offset), '-Dcrime.gameplay.permanentJail=' + str(args.permanent_jail).lower(), '-Dcrime.gameplay.server=' + args.server, '-Dcrime.gameplay.resume=' + str(args.resume).lower(),
                '-Dcrime.gameplay.role=' + args.role, '-Dcrime.gameplay.sync=' + (str(args.sync.resolve()) if args.sync else ''),
                '-Dcrime.gameplay.deadline=' + str(max(60, args.timeout - 20)),
                *expand(vanilla['arguments']['jvm'] + forge['arguments']['jvm']), forge['mainClass'],

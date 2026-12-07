@@ -25,6 +25,7 @@ import net.neoforged.neoforge.common.NeoForge;
 
 import org.jetbrains.annotations.Nullable;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -102,11 +103,32 @@ public final class JailService {
 
         if (data.isJailed()) {
             JailState existing = data.getJail();
-            // A recapture into a different jail: the built cell the prisoner escaped from came down
-            // with the escape, so the term resumes somewhere new. The move is attempted first, because
-            // a refused move must not have already lengthened the sentence.
-            if (existing.isEscaped() && explicit != null && !reanchor(player, existing, explicit)) {
-                return false;
+            MinecraftServer server = player.getServer();
+            boolean sameCell = explicit != null
+                    && Objects.equals(existing.getJailAnchor(), explicit.pos())
+                    && Objects.equals(existing.getJailDim(), explicit.dim())
+                    && existing.getJailRadius() == explicit.radius();
+            // An operator's /crime jail on an escapee names no destination: it lengthens the paused term and leaves
+            // the escape, and any recapture walk already under way, exactly as they were (as before 0.9.4).
+            boolean pausedExtension = existing.isEscaped() && explicit == null;
+            if (explicit != null && (existing.isEscaped() || !sameCell)) {
+                // A recapture, or a move to another cell: the prisoner is put there first, because a refused
+                // move must not have already lengthened the sentence.
+                if (!reanchor(player, existing, explicit)) {
+                    return false;
+                }
+            }
+            if (server != null && !pausedExtension) {
+                HoldingCell remaining = HoldingCellService.existingFor(server, player.getUUID());
+                if (remaining != null && (!existing.isTemporaryCell()
+                        || !remaining.matchesAnchor(existing.getJailAnchor(), existing.getJailDim()))) {
+                    HoldingCellService.dismantle(server, player.getUUID());
+                }
+                if (dev.otectus.mcacrime.facility.PermanentJails.isPermanentAnchor(
+                        server, existing.getJailDim(), existing.getJailAnchor())) {
+                    dev.otectus.mcacrime.facility.PermanentJails.onArrived(
+                            server, player.getUUID(), existing.getSentenceId());
+                }
             }
             existing.setRemainingOnlineTicks(
                     mergeSentence(existing.getRemainingOnlineTicks(), clamped, allowReduce));
@@ -115,10 +137,19 @@ public final class JailService {
             existing.setSentenceHeat(dev.otectus.mcacrime.engine.CrimeState.getHeat(player));
             // An extension is time added for charges that were not part of the original term, so those
             // charges join it. Without this they would be served alongside it and settled by nothing.
-            MinecraftServer server = player.getServer();
             if (server != null && existing.getSentenceId() != null) {
                 CrimeWorldData.get(server).bindSentence(player.getUUID(), existing.getSentenceId(),
                         server.overworld().getGameTime());
+            }
+            if (!pausedExtension) {
+                if (server != null) {
+                    dev.otectus.mcacrime.captivity.CustodyService.transferLawfulCustody(server, player.getUUID(),
+                            dev.otectus.mcacrime.captivity.CustodyOwner.jail(-1,
+                                    existing.getJailAnchor(), existing.getJailDim()));
+                }
+                dev.otectus.mcacrime.enforcement.EscortService.forget(player.getUUID());
+                dev.otectus.mcacrime.enforcement.ArrestStates.transition(
+                        player, dev.otectus.mcacrime.enforcement.ArrestPhase.JAILED);
             }
             dev.otectus.mcacrime.engine.CrimeState.flushDeferredHeat(player);
             CrimeNetwork.sendSelfStatus(player);
@@ -433,7 +464,7 @@ public final class JailService {
         if (jail == null) {
             return;
         }
-        if (jail.hasValidAnchor()
+        if (!jail.isEscaped() && jail.hasValidAnchor()
                 && resolveLevel(player.getServer(), jail.getJailDim()) == null
                 && configFallbackAnchor().isEmpty()) {
             release(player, ReleaseReason.INVALID_JAIL);
@@ -485,8 +516,11 @@ public final class JailService {
         if (jail == null) {
             return;
         }
-        if (JailConfine.mode(jail) == JailContainmentMode.PHYSICAL) {
+        if (JailConfine.mode(jail) == JailContainmentMode.PHYSICAL
+                && !dev.otectus.mcacrime.enforcement.ArrestPhases.isRestrained(data.arrestPhase())) {
             // Account for a breakout before decrementing, rather than waiting for the confine scan.
+            // Yield while actively handcuffed/escorted so walking past an old anchor never fires a
+            // false return or breakout against the stale jail coordinate.
             JailConfine.tick(player, data);
         }
         if (data.getOnlineTicksLived() % 20L == 0L) {
@@ -561,14 +595,22 @@ public final class JailService {
         return null;
     }
 
-    /** Preserve the sentence while a successful cuff escape ends physical custody. */
-    public static void escapeCuffs(ServerPlayer player) {
-        if (!ServerMutationGate.allows(player.getServer())) return;
-        var data = Optional.of(CrimeAttachments.get(player)).orElse(null);
-        if (data == null) return;
+    /**
+     * Preserve the sentence while a successful cuff escape ends physical custody, filing the one jailbreak the
+     * escape is worth.
+     *
+     * @return whether the jailbreak was filed, so the caller does not file a second one
+     */
+    public static boolean escapeCuffs(ServerPlayer player) {
+        if (!ServerMutationGate.allows(player.getServer())) return false;
+        var data = CrimeAttachments.get(player);
+        if (data == null) return false;
         var arrest = dev.otectus.mcacrime.enforcement.ArrestStates.of(player);
         JailState jail = data.getJail();
-        if (jail == null && arrest != null && arrest.anchor() != null && arrest.getSentenceTicks() > 0) {
+        // Only an arrest that is actually under way has a sentence to preserve: a RECOVERY record still carries
+        // the anchor and term of the arrest that failed, and must not become a sentence nobody passed.
+        if (jail == null && arrest != null && dev.otectus.mcacrime.enforcement.ArrestPhases.isRestrained(
+                arrest.getPhase()) && arrest.anchor() != null && arrest.getSentenceTicks() > 0) {
             // Preserve an assessed escort sentence without teleporting the escaping player into jail.
             JailAnchor anchor = arrest.anchor();
             jail = new JailState(arrest.getSentenceTicks(), anchor.pos(), anchor.dim(), anchor.radius(),
@@ -585,18 +627,25 @@ public final class JailService {
         }
         UUID guard = dev.otectus.mcacrime.enforcement.ArrestStates.owningGuard(player);
         dev.otectus.mcacrime.enforcement.EscortService.forget(player.getUUID());
+        dev.otectus.mcacrime.jail.HoldingCellService.dismantle(player.getServer(), player.getUUID());
+        dev.otectus.mcacrime.facility.PermanentJails.vacateOnEscape(player.getServer(), player.getUUID());
+        dev.otectus.mcacrime.captivity.CustodyService.releaseLawfulEscape(player.getServer(), player.getUUID());
         if (guard != null) dev.otectus.mcacrime.enforcement.LawHold.clear(guard);
         dev.otectus.mcacrime.enforcement.ArrestStates.clear(player);
         dev.otectus.mcacrime.detect.CrimeDetector.commitDirect(player,
                 dev.otectus.mcacrime.crime.type.CrimeIds.JAILBREAK, null, player.serverLevel(),
                 dev.otectus.mcacrime.detect.WitnessResult.official(), "cuff_escape");
         CrimeNetwork.sendSelfStatus(player);
+        return true;
     }
 
     /** Whether a non-escaped sentence served in a temporary cell has lost that cell (0.8.0 review R07). */
     public static boolean cellMissing(@Nullable MinecraftServer server, ServerPlayer player, @Nullable JailState jail) {
-        return server != null && jail != null && jail.isTemporaryCell() && !jail.isEscaped()
-                && HoldingCellService.existingFor(server, player.getUUID()) == null;
+        if (server == null || jail == null || !jail.isTemporaryCell() || jail.isEscaped()) {
+            return false;
+        }
+        HoldingCell cell = HoldingCellService.existingFor(server, player.getUUID());
+        return cell == null || !cell.matchesAnchor(jail.getJailAnchor(), jail.getJailDim());
     }
 
     /**
@@ -609,27 +658,55 @@ public final class JailService {
         if (server == null || !ServerMutationGate.allows(server)) {
             return false;
         }
+        HoldingCell existing = HoldingCellService.existingFor(server, player.getUUID());
+        if (existing != null) {
+            JailAnchor existingAnchor = existing.toAnchor();
+            JailState existingCopy = jail.copy();
+            existingCopy.reanchor(existingAnchor.pos(), existingAnchor.dim(), existingAnchor.radius(), true);
+            if (teleportToAnchor(player, existingCopy)) {
+                jail.reanchor(existingAnchor.pos(), existingAnchor.dim(), existingAnchor.radius(), true);
+                dev.otectus.mcacrime.captivity.CustodyService.transferLawfulCustody(server, player.getUUID(),
+                        dev.otectus.mcacrime.captivity.CustodyOwner.jail(-1,
+                                jail.getJailAnchor(), jail.getJailDim()));
+                CrimeNetwork.sendSelfStatus(player);
+                player.sendSystemMessage(Component.translatable("mcacrime.jail.rehomed"));
+                return true;
+            }
+            HoldingCellService.dismantle(server, player.getUUID());
+        }
         if (dev.otectus.mcacrime.facility.PermanentJails.rehome(player, jail)) {
             return true;
         }
-        ServerLevel level = resolveLevel(server, jail.getJailDim());
-        BlockPos near = jail.getJailAnchor() == null ? player.blockPosition() : jail.getJailAnchor();
-        if (level == null || !dev.otectus.mcacrime.facility.PermanentJails.temporaryCellsAllowed(server)) {
+        if (!dev.otectus.mcacrime.facility.PermanentJails.temporaryCellsAllowed(server)) {
             return false;
         }
-        CellBuilder.Outcome outcome = HoldingCellService.provisionChecked(level, near, player.getUUID(),
+        ServerLevel here = player.serverLevel();
+        ServerLevel resolved = resolveLevel(server, jail.getJailDim());
+        BlockPos near = resolved == here && jail.getJailAnchor() != null
+                ? jail.getJailAnchor() : player.blockPosition();
+        CellBuilder.Outcome outcome = HoldingCellService.provisionChecked(here, near, player.getUUID(),
                 jail.getSentenceId());
         HoldingCell cell = outcome.cell();
+        if (cell == null && !near.equals(player.blockPosition())) {
+            outcome = HoldingCellService.provisionChecked(here, player.blockPosition(), player.getUUID(),
+                    jail.getSentenceId());
+            cell = outcome.cell();
+        }
         if (cell == null) {
             return false;
         }
         cell.setLegacyBound(true);
         JailAnchor anchor = cell.toAnchor();
-        jail.reanchor(anchor.pos(), anchor.dim(), anchor.radius(), true);
-        if (!teleportToAnchor(player, jail)) {
+        JailState moved = jail.copy();
+        moved.reanchor(anchor.pos(), anchor.dim(), anchor.radius(), true);
+        if (!teleportToAnchor(player, moved)) {
             HoldingCellService.dismantle(server, player.getUUID());
             return false;
         }
+        jail.reanchor(anchor.pos(), anchor.dim(), anchor.radius(), true);
+        dev.otectus.mcacrime.captivity.CustodyService.transferLawfulCustody(server, player.getUUID(),
+                dev.otectus.mcacrime.captivity.CustodyOwner.jail(-1,
+                        jail.getJailAnchor(), jail.getJailDim()));
         CrimeNetwork.sendSelfStatus(player);
         player.sendSystemMessage(Component.translatable("mcacrime.jail.rehomed"));
         return true;
@@ -640,19 +717,42 @@ public final class JailService {
         if (!ServerMutationGate.allows(player.getServer())) return false;
         JailState jail = Optional.of(CrimeAttachments.get(player)).map(PlayerCrimeData::getJail).orElse(null);
         if (jail == null) return false;
-        if (!jail.isEscaped()) return true;
-        if (jail.isTemporaryCell() && HoldingCellService.existingFor(player.getServer(), player.getUUID()) == null) {
-            // The cell came down with the escape. Where it stood is open ground, and "recaptured" into
-            // a field is not recaptured: the arrest has to raise a fresh cell and walk them to it.
-            return false;
+        MinecraftServer server = player.getServer();
+        if (!jail.isEscaped()) {
+            // Preserve returning non-escaped prisoners (e.g. condemned return-to-cell) when outside bounds.
+            if (jail.hasValidAnchor() && !JailRegion.contains(jail.getJailAnchor(), jail.getJailRadius(),
+                    jail.getJailDim(), player.blockPosition(), player.level().dimension().location())) {
+                if (!teleportToAnchor(player, jail)) {
+                    return false;
+                }
+                if (dev.otectus.mcacrime.facility.PermanentJails.isPermanentAnchor(server,
+                        jail.getJailDim(), jail.getJailAnchor())) {
+                    dev.otectus.mcacrime.facility.PermanentJails.onArrived(server, player.getUUID(),
+                            jail.getSentenceId());
+                }
+                dev.otectus.mcacrime.captivity.CustodyService.transferLawfulCustody(server, player.getUUID(),
+                        dev.otectus.mcacrime.captivity.CustodyOwner.jail(-1,
+                                jail.getJailAnchor(), jail.getJailDim()));
+                CrimeNetwork.sendSelfStatus(player);
+            }
+            return true;
         }
-        if (dev.otectus.mcacrime.facility.PermanentJails.isPermanentAnchor(player.getServer(), jail.getJailDim(),
+        if (jail.isTemporaryCell()) {
+            HoldingCell cell = HoldingCellService.existingFor(server, player.getUUID());
+            if (cell == null || !cell.matchesAnchor(jail.getJailAnchor(), jail.getJailDim())) {
+                // Only reuse a temporary cell if it is the exact cell assigned to this jail record.
+                return false;
+            }
+        }
+        if (dev.otectus.mcacrime.facility.PermanentJails.isPermanentAnchor(server, jail.getJailDim(),
                 jail.getJailAnchor())) {
             // The cell was given up with the escape (0.8.0 review E4): take a free one again, the same or another.
             return dev.otectus.mcacrime.facility.PermanentJails.recapture(player, jail);
         }
         if (!teleportToAnchor(player, jail)) return false;
         jail.setEscaped(false);
+        dev.otectus.mcacrime.captivity.CustodyService.transferLawfulCustody(server, player.getUUID(),
+                dev.otectus.mcacrime.captivity.CustodyOwner.jail(-1, jail.getJailAnchor(), jail.getJailDim()));
         CrimeNetwork.sendSelfStatus(player);
         return true;
     }
@@ -681,11 +781,17 @@ public final class JailService {
         if (level == null) {
             return false;
         }
-        // No anchor.above() fallback any more. That branch ran precisely when the chunk was not
-        // loaded -- when the server knew least about what was there -- and put prisoners inside walls,
-        // in lava and in the void. An unknown destination is now a refusal.
-        BlockPos target = SafeCustodyDestination.validate(level, jail.getJailAnchor(),
-                Math.max(2, jail.getJailRadius()), player).orElse(null);
+        BlockPos target;
+        if (jail.isTemporaryCell()) {
+            HoldingCell cell = HoldingCellService.existingFor(player.getServer(), player.getUUID());
+            if (cell == null || !cell.matchesAnchor(jail.getJailAnchor(), jail.getJailDim())) {
+                return false;
+            }
+            target = SafeCustodyDestination.resolveHoldingCellInterior(level, cell, player).orElse(null);
+        } else {
+            target = SafeCustodyDestination.resolveRegionDestination(level, jail.getJailAnchor(),
+                    Math.max(0, jail.getJailRadius()), jail.getJailAnchor(), player).orElse(null);
+        }
         if (target == null) {
             return false;
         }

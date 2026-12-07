@@ -5,6 +5,78 @@ All notable changes to MCA: Crime.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.4]
+
+**World schema 19** (unchanged) · **Network protocol 24** (unchanged) · **Minecraft 1.21.1 / NeoForge**. No setting was added,
+renamed or given a new default; existing worlds and configs load cleanly with automatic custody recovery.
+
+### Fixed
+- **Recapturing an escaped prisoner no longer sends them back to their dismantled cell while raising a new one.**
+  After breaking out of a `PHYSICAL` jail (by lockpick or digging out), guard recapture generated a fresh holding cell at
+  the capture site while the second guard scan saw a mismatched `JailState` anchor and teleported the prisoner back to
+  the old coordinates—or left them standing outside the new cell with an active escort and stale `JAIL` custody row.
+  Recapture now commits a single authoritative destination across active escorts, world structures, saved jail state,
+  custody ownership, and subsequent containment ticks:
+  - Active recapture escorts (`SURRENDERED`, `RESTRAINED`, `ESCORTING`) remain owned until arrival so a follow-up guard
+    scan or second nearby guard cannot interrupt, double-sentence, or generate a duplicate cell.
+  - Confinement ticks yield while restrained/escorted so crossing an old anchor never fires a false return or breakout,
+    and temporary holding cells only match the sentence whose exact anchor and dimension they belong to.
+  - Permanent-cell escapes release the slot without teleporting the escapee back to the entrance, reuse eligible nearby
+    permanent cells when permitted, and close and lock the cell door on re-arrival.
+- **Safe interior footing, full collision-box bounds, terrain shifts, and door orientation.** Holding-cell site
+  selection now accepts replaceable surface cover (such as snow and tall grass), keeps a one-block horizontal exclusion
+  buffer from adjacent standing cells, rotates the door away from blocked cliff or building faces toward clear exterior
+  ground, and pre-validates that the prisoner's full `0.6 × 1.8` bounding box fits inside the finished interior.
+  Teleport resolution for both temporary cells (`HoldingCell`) and permanent/manual cells (`PermanentJail`) clamps
+  strictly inside the usable interior instead of searching onto roofs (`radius = 1` slots) or adjacent exterior tiles,
+  fixing the matching roof/outside fallback for NPC prisoners (`NpcCustodyService`) as well.
+- **Cuff escapes, interrupted handoffs, unavailable chunks, and legacy world recovery.** Defeating handcuffs during an
+  escort preserves the sentence, tears down any pre-built cell or permanent slot reservation, and files one jailbreak
+  charge instead of unbinding cases or double-filing. Escort arrivals bind an active booking token so stale tasks cannot
+  pull prisoners back, and recover cleanly to a loaded fallback if a cell vanished or moved across dimensions mid-walk.
+  Reconnection (`reconcileOnLogin` and `JailRecovery`) distinguishes paused escaped sentences from active confinement and
+  automatically clears split bookings, orphaned holding cells, and stale `JAIL` custody carried over from 0.8.x–0.9.3 saves.
+
+## [0.9.3] — unreleased
+
+**World schema 19** (unchanged) · **Network protocol 24** (unchanged) · **Minecraft 1.21.1 / NeoForge**. No setting was added,
+renamed or given a new default; existing worlds and configs load as they are.
+
+### Fixed
+- **Guards who cuffed a mugger now walk them into the jail instead of standing around with them.** Since 0.9.0 a guard
+  walks an arrested villager to the village's permanent jail, but at the jail the two would stand still for up to 30
+  seconds until the prisoner was teleported inside. The guard was aiming for the cell's own floor, behind an iron cell
+  door it cannot open, and the arrival check wanted the prisoner closer than the lead ever pulls them. The guard now
+  delivers the prisoner from outside the cell door, the prisoner walks after the guard (through doorways and round
+  corners) instead of being dragged in a straight line, and the hand-over happens as soon as both are at the door.
+  The same applies when a guard walks an arrested player to a permanent cell. If the jail really cannot be reached,
+  the prisoner is still placed in it when the escort times out, as before.
+- **Serious NPC crime never started, even with `npccrime.enableNpcCrime` turned on.** A village that had never had
+  an episode was treated as permanently "too soon" for its first one, so thefts, violent offenders and kidnappers
+  never appeared. Villages now get their first episode as configured and later ones after
+  `minTimeBetweenNpcCrimes`.
+- **NPC crime in packs with many dimensions was far rarer than configured.** Each check looked at one dimension in
+  turn, so dungeon and pocket dimensions without villages used up most of the checks. Checks now go straight to a
+  dimension that has a village. When the chosen kind of crime has nobody who could commit it, the other enabled kinds
+  are tried instead of skipping the whole check; the odds between kinds that can happen are unchanged.
+- **A jail cell stayed locked and occupied after its villager prisoner died, was bailed out, rescued or released.** Only
+  a finished sentence freed the cell, so a village could lose its jail cells for the rest of the save, and a temporary
+  cage could stand for 72 in-game days. Every way a villager's custody ends now frees the cell, opens the door, and
+  takes down a temporary cage. Worlds that already have such a cell or cage are repaired on load.
+- **Villagers freed while their area was unloaded kept the "Restrained" effect forever.** The effect is now cleared when
+  the villager loads again if nothing is worn.
+
+### Diagnostics
+- With `debug.debugLogging` on, the NPC crime director logs why each village was skipped (cooling down, no
+  residents, no eligible offender or victim for each kind) and when each episode starts and ends, and every NPC
+  escort logs how it ended (delivered at the cell, stuck, timed out, orphaned, or held where arrested because there
+  is no jail).
+
+### Behaviour that has not changed
+- Serious NPC crime (villager thefts, violent offenders, kidnappers) is still **off by default**; only thieves mugging
+  players run by default. A kidnapper only ever takes a player with `npccrime.kidnapPlayers` on as well. Guards
+  arresting a Wanted player is law enforcement and works as before.
+
 ## [0.9.2]
 
 Minecraft 1.21.1 · NeoForge

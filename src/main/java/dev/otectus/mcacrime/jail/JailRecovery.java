@@ -100,16 +100,35 @@ public final class JailRecovery {
         JailState jail = data.getJail();
         CustodyRecord custody = world.getCustody(player.getUUID());
         if (jail != null) {
-            if (!jail.hasValidAnchor() || JailService.resolveLevel(server, jail.getJailDim()) == null
-                    && JailService.configFallbackAnchor().isEmpty()) {
+            if (!jail.isEscaped() && (!jail.hasValidAnchor()
+                    || JailService.resolveLevel(server, jail.getJailDim()) == null
+                    && JailService.configFallbackAnchor().isEmpty())) {
                 found.add(Finding.JAIL_UNREACHABLE);
             }
+            ArrestPhase phase = ArrestStates.phaseOf(player);
+            HoldingCell tempCell = HoldingCellService.existingFor(server, player.getUUID());
             if (jail.isEscaped()) {
                 if (JailConfine.backInLawfulCustody(server, player, jail)) {
                     found.add(Finding.STALE_ESCAPE);
-                } else if (jail.isTemporaryCell() && HoldingCellService.existingFor(server, player.getUUID()) == null) {
-                    found.add(Finding.AWAITING_RECAPTURE);
+                } else {
+                    if (tempCell != null && (!ArrestPhases.isRestrained(phase)
+                            || !jail.isTemporaryCell()
+                            || !tempCell.matchesAnchor(jail.getJailAnchor(), jail.getJailDim()))) {
+                        found.add(Finding.ORPHAN_HOLDING_CELL);
+                    }
+                    if (jail.isTemporaryCell() && tempCell == null) {
+                        found.add(Finding.AWAITING_RECAPTURE);
+                    }
+                    if (phase == ArrestPhase.JAILED) {
+                        found.add(Finding.STALE_ARREST_PHASE);
+                    }
+                    if (custody != null && custody.isLawful() && orphanedLawfulCustody(custody, phase)) {
+                        found.add(Finding.ORPHAN_CUSTODY);
+                    }
                 }
+            } else if (tempCell != null && (!jail.isTemporaryCell()
+                    || !tempCell.matchesAnchor(jail.getJailAnchor(), jail.getJailDim()))) {
+                found.add(Finding.ORPHAN_HOLDING_CELL);
             }
             if (JailService.resolvedElsewhere(server, player, jail) != null) {
                 found.add(Finding.RESOLVED_ELSEWHERE);
@@ -172,7 +191,13 @@ public final class JailRecovery {
                     }
                 }
                 case ORPHAN_HOLDING_CELL -> HoldingCellService.releaseAndDismantle(server, player);
-                case ORPHAN_CUSTODY -> CustodyService.release(server, player.getUUID(), CustodyReleaseReason.ADMIN);
+                case ORPHAN_CUSTODY -> {
+                    if (jail != null && jail.isEscaped()) {
+                        CustodyService.releaseLawfulEscape(server, player.getUUID());
+                    } else {
+                        CustodyService.release(server, player.getUUID(), CustodyReleaseReason.ADMIN);
+                    }
+                }
                 case STALE_ARREST_PHASE -> ArrestStates.clear(player);
                 case ORPHAN_RESTRAINT -> {
                     CrimeWorldData world = CrimeWorldData.get(server);

@@ -374,6 +374,14 @@ public final class CustodyService {
             return false;
         }
         record.setOwner(owner);
+        if (owner.type() == CustodyOwnerType.JAIL) {
+            if (owner.jailPos() != null) {
+                record.setHoldPos(owner.jailPos());
+            }
+            if (owner.jailDim() != null) {
+                record.setHoldDim(owner.jailDim());
+            }
+        }
         // The same captivity under new management: the id is kept, the generation advances, and every
         // packet and session the previous holder was issued stops being accepted (0.7.5 §6.2).
         record.bumpGeneration();
@@ -412,6 +420,15 @@ public final class CustodyService {
     }
 
     /**
+     * Ends lawful custody for an escapee without the kidnapping "broke free of your captor" line (0.9.4). A player
+     * with a sentence on the books keeps its cases bound, exactly as {@link #release} already does for anyone
+     * jailed; only an escapee with no sentence at all has the would-be sentence's cases handed back.
+     */
+    public static boolean releaseLawfulEscape(MinecraftServer server, UUID captiveUuid) {
+        return release(server, captiveUuid, CustodyReleaseReason.ESCAPED, null, false);
+    }
+
+    /**
      * Ends this captivity idempotently, optionally sparing one active {@link ActionSessionManager} session
      * (used by a rescue finishing in the same tick so its session can settle as accepted rather than cancelled).
      *
@@ -419,6 +436,11 @@ public final class CustodyService {
      */
     public static boolean release(MinecraftServer server, UUID captiveUuid, CustodyReleaseReason reason,
                                   @Nullable UUID keepSessionId) {
+        return release(server, captiveUuid, reason, keepSessionId, true);
+    }
+
+    private static boolean release(MinecraftServer server, UUID captiveUuid, CustodyReleaseReason reason,
+                                   @Nullable UUID keepSessionId, boolean notifyPlayer) {
         CrimeWorldData data = CrimeWorldData.get(server);
         CustodyRecord record = data.getCustody(captiveUuid);
         if (record == null) {
@@ -488,7 +510,24 @@ public final class CustodyService {
             RestraintSyncService.broadcastDelta(captivePlayer, data);
             CrimeNetwork.sendSelfStatus(captivePlayer);
             CrimeNetwork.sendCaptiveStatus(captivePlayer); // record already removed -> clears the client
-            captivePlayer.sendSystemMessage(Component.translatable(releaseKey(reason)));
+            if (notifyPlayer) {
+                captivePlayer.sendSystemMessage(Component.translatable(releaseKey(reason)));
+            }
+        }
+        if (!record.isCaptivePlayer() && record.isLawful()) {
+            // A villager's sentence lives in its custody record, so the cell it holds ends with it, whichever path
+            // ended it (0.9.3). Death in the cell, a family's bail, a rescue, an operator's release and removed cuffs
+            // used to leave a permanent cell occupied and locked for ever, and a temporary cage standing for its
+            // 72-day lifetime: nothing but the sentence clock ever freed them. Both calls are idempotent, so the
+            // sentence paths that already free the cell after this find nothing left to do. An escapee is outside,
+            // so their cage comes down without moving anybody.
+            if (reason == CustodyReleaseReason.ESCAPED || reason == CustodyReleaseReason.CAPTIVE_DIED) {
+                dev.otectus.mcacrime.facility.PermanentJails.vacateOnEscape(server, captiveUuid);
+                dev.otectus.mcacrime.jail.HoldingCellService.dismantle(server, captiveUuid);
+            } else {
+                dev.otectus.mcacrime.facility.PermanentJails.releaseFor(server, captiveUuid);
+                dev.otectus.mcacrime.jail.HoldingCellService.releaseAndDismantle(server, captiveUuid);
+            }
         }
         if (!record.isCaptivePlayer()) {
             // Three things have to come off together, in this order, and none of them is removal. The

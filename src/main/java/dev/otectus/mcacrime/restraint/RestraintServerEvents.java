@@ -109,6 +109,28 @@ public final class RestraintServerEvents {
      * almost always. This is what makes a villager who has been sitting cuffed in a cell for an hour
      * appear correctly to somebody who has only just walked in.
      */
+    /**
+     * Re-derives the display badge of a subject that loads carrying it (0.9.3).
+     *
+     * <p>The badge is entity NBT; the restraint is world state. A villager whose sentence ran out, or whose custody
+     * ended, while its chunk was unloaded could not be refreshed then, and loaded again "Restrained" for the rest of
+     * the save, which a mirrored guard and every effect-showing HUD reported as such. Only entities already carrying
+     * the badge pay for the lookup.
+     */
+    @SubscribeEvent
+    public static void onEntityJoin(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event) {
+        if (event.getLevel().isClientSide() || !(event.getEntity() instanceof LivingEntity living)
+                || living.getServer() == null || !dev.otectus.mcacrime.effect.CrimeEffects.RESTRAINED.isBound()) {
+            return;
+        }
+        net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> badge = dev.otectus.mcacrime.effect.CrimeEffects.RESTRAINED;
+        if (!living.hasEffect(badge)) {
+            return;
+        }
+        dev.otectus.mcacrime.effect.RestrainedBadge.refresh(living,
+                CrimeWorldData.get(living.getServer()).physicalRestraint(living.getUUID()));
+    }
+
     @SubscribeEvent
     public static void onStartTracking(PlayerEvent.StartTracking event) {
         if (!(event.getEntity() instanceof ServerPlayer viewer)) {
