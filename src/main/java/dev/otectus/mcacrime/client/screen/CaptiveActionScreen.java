@@ -6,6 +6,7 @@ import dev.otectus.mcacrime.network.ActionMenuS2CPacket;
 import dev.otectus.mcacrime.util.TickFormat;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 
 /**
  * The panel a held player gets (spec §14.3).
@@ -33,7 +34,7 @@ public final class CaptiveActionScreen extends CrimeInteractionScreen {
 
     @Override
     protected int extraHeaderHeight() {
-        return HEADER_LINES * 12 + 4;
+        return (ClientCaptiveData.hasRansom() ? (HEADER_LINES + 1) : HEADER_LINES) * 12 + 4;
     }
 
     @Override
@@ -41,34 +42,50 @@ public final class CaptiveActionScreen extends CrimeInteractionScreen {
         int y = top + 2;
 
         String captor = ClientCaptiveData.captor();
-        graphics.drawString(font, captor.isEmpty()
+        ScreenText.drawFitted(graphics, font, captor.isEmpty()
                         ? Component.translatable("gui.mcacrime.captive.held_by_unknown")
                         : Component.translatable("gui.mcacrime.captive.held_by", captor),
-                left, y, PanelColours.TEXT, false);
+                left, y, width, PanelColours.TEXT);
         y += 12;
 
-        graphics.drawString(font, Component.translatable(
+        ScreenText.drawFitted(graphics, font, Component.translatable(
                         ClientCaptiveData.lawful() ? "gui.mcacrime.captive.lawful" : "gui.mcacrime.captive.unlawful"),
-                left, y, ClientCaptiveData.lawful()
-                        ? PanelColours.TEXT_MUTED : PanelColours.onPanel(UNLAWFUL), false);
+                left, y, width, ClientCaptiveData.lawful()
+                        ? PanelColours.TEXT_MUTED : PanelColours.onPanel(UNLAWFUL));
         y += 12;
 
         boolean channelling = ClientActionData.channelling();
         Component progress = channelling ? Component.translatable("gui.mcacrime.captive.working") : null;
-        int capMaxW = channelling ? Math.max(40, width - font.width(progress) - 6) : width;
+        FormattedCharSequence fittedProgress = null;
+        int progressW = 0;
+        if (progress != null) {
+            fittedProgress = ScreenText.fit(font, progress, Math.max(20, width / 2));
+            progressW = font.width(fittedProgress);
+        }
+        int capMaxW = fittedProgress != null ? Math.max(20, width - progressW - 6) : width;
 
         long cap = ClientCaptiveData.capRemainingTicks();
         Component capText = cap > 0L
                 ? Component.translatable("gui.mcacrime.captive.cap", TickFormat.clock(cap))
                 : Component.translatable("gui.mcacrime.captive.cap_none");
-        graphics.drawString(font, font.plainSubstrByWidth(capText.getString(), capMaxW),
-                left, y, PanelColours.TEXT_MUTED, false);
+        ScreenText.drawFitted(graphics, font, capText, left, y, capMaxW, PanelColours.TEXT_MUTED);
 
         // The escape bar, when one is running, is drawn by the HUD overlay rather than duplicated here:
         // a captive working at their restraints is usually looking at the world, not at this panel.
-        if (progress != null) {
-            graphics.drawString(font, progress, left + width - font.width(progress), y,
+        if (fittedProgress != null) {
+            graphics.drawString(font, fittedProgress, left + width - progressW, y,
                     PanelColours.TEXT_MUTED, false);
+        }
+        if (ClientCaptiveData.hasRansom()) {
+            y += 12;
+            String who = ClientCaptiveData.ransomContact().isEmpty()
+                    ? "Family" : ClientCaptiveData.ransomContact();
+            String curr = ClientCaptiveData.ransomCurrencyText().isEmpty()
+                    ? String.valueOf(ClientCaptiveData.ransomAmount()) : ClientCaptiveData.ransomCurrencyText();
+            long rem = ClientCaptiveData.ransomExpiresRemainingTicks();
+            ScreenText.drawFitted(graphics, font, Component.translatable("gui.mcacrime.captive.ransom",
+                            curr, who, TickFormat.clock(rem)),
+                    left, y, width, 0xFFFFD070);
         }
     }
 }

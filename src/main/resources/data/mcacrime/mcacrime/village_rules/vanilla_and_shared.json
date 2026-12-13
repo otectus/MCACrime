@@ -1,0 +1,32 @@
+{
+  "entries": [
+    {
+      "priority": 40,
+      "provider": "tonisvillages",
+      "style": "auto",
+      "single_giant_piece_box": true,
+      "search_radius": 84,
+      "structure_types": [
+        "tonisvillages:village"
+      ]
+    },
+    {
+      "priority": 10,
+      "provider": "vanilla",
+      "style": "auto",
+      "search_radius": 72,
+      "structure_tags": [
+        "#minecraft:village"
+      ],
+      "exclude_ids": [
+        "towns_and_towers:exclusives/village_piglin",
+        "towns_and_towers:exclusives/village_wandering_trader_camp",
+        "repurposed_structures:village_crimson",
+        "repurposed_structures:village_warped"
+      ],
+      "exclude_dimensions": [
+        "minecraft:the_nether"
+      ]
+    }
+  ]
+}

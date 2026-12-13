@@ -104,7 +104,8 @@ public final class StolenGoodsReturn {
         // and NpcEscrowDelivery puts them back in the villager's own inventory when it can.
         for (UUID owner : owners) {
             if (server.getPlayerList().getPlayer(owner) == null
-                    && dev.otectus.mcacrime.compat.McaCompat.isMcaVillager(level.getEntity(owner))) {
+                    && (dev.otectus.mcacrime.compat.McaCompat.isMcaVillager(level.getEntity(owner))
+                            || !dev.otectus.mcacrime.util.PlayerIdentity.isKnownPlayer(server, owner))) {
                 int moved = StolenGoodsLedger.escrowForOwner(CrimeWorldData.get(server), thief, owner, level.getGameTime());
                 returned += moved;
                 if (moved > 0) {

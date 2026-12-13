@@ -117,7 +117,12 @@ public final class DecreeMenuService {
      * it only makes the officer someone a decree can be handed to.
      */
     public static Optional<Host> host(@Nullable ServerPlayer ruler, @Nullable LivingEntity villager) {
-        if (ruler == null || villager == null || !(ruler.level() instanceof ServerLevel level)
+        if (!dev.otectus.mcacrime.network.ActionValidation.actionable(ruler)
+                || dev.otectus.mcacrime.jail.JailService.isJailed(ruler)
+                || dev.otectus.mcacrime.captivity.CustodyRegistry.isCaptive(ruler.getServer(), ruler.getUUID())
+                || !dev.otectus.mcacrime.enforcement.RestraintHandlers.permits(ruler,
+                        dev.otectus.mcacrime.restraint.RestraintAction.INTERACT_ENTITY)
+                || villager == null || !(ruler.level() instanceof ServerLevel level)
                 || villager.level() != level || !villager.isAlive() || !CapitalsBridge.decreesReady()
                 || !DecreeSettings.fromConfig().on()) {
             return Optional.empty();
@@ -200,8 +205,10 @@ public final class DecreeMenuService {
             }
         }
 
+        long nowGameTime = level.getGameTime();
+        SESSIONS.values().removeIf(existing -> nowGameTime > existing.expiresAt);
         Session session = new Session(UUID.randomUUID(), ruler.getUUID(), hostEntity.getUUID(),
-                level.dimension().location(), community, level.getGameTime() + SESSION_TTL,
+                level.dimension().location(), community, nowGameTime + SESSION_TTL,
                 offeredTargets, offeredDecrees);
         SESSIONS.put(ruler.getUUID(), session);
         return new Menu(session.id, session.revision, hostEntity.getUUID(), DecreeText.village(server, community),
@@ -235,6 +242,10 @@ public final class DecreeMenuService {
     public static DecreeService.Outcome submit(ServerPlayer ruler, UUID menuId, int revision, UUID nonce, Op op,
                                                UUID subject, String reasonId) {
         if (!dev.otectus.mcacrime.network.ActionValidation.actionable(ruler)
+                || dev.otectus.mcacrime.jail.JailService.isJailed(ruler)
+                || dev.otectus.mcacrime.captivity.CustodyRegistry.isCaptive(ruler.getServer(), ruler.getUUID())
+                || !dev.otectus.mcacrime.enforcement.RestraintHandlers.permits(ruler,
+                        dev.otectus.mcacrime.restraint.RestraintAction.INTERACT_ENTITY)
                 || !(ruler.level() instanceof ServerLevel level) || op == null || subject == null) {
             return DecreeService.Outcome.refused(DecreeRefusal.STALE);
         }

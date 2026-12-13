@@ -97,8 +97,8 @@ public final class CombatExemptions {
         synchronized (REMEMBERED) {
             remembered = REMEMBERED.get(pair);
         }
-        if (remembered != null && act.gameTime() <= remembered.expiresAt()) {
-            return covers(act, remembered);
+        if (remembered != null && act.gameTime() <= remembered.expiresAt() && covers(act, remembered)) {
+            return true;
         }
         for (Map.Entry<ResourceLocation, CombatExemptionProvider> entry : PROVIDERS.entrySet()) {
             Optional<CombatExemptionDecision> decision;

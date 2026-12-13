@@ -20,10 +20,10 @@ Entities tagged in `#mcacrime:restrainable_entities` (plus players and MCA villa
 
 ### Applying & Removing Restraints
 
-Two configuration presets govern how easy it is to bind someone (`restraintPresets.active`):
+Two configuration presets govern how easy it is to bind someone (`[restraints].preset`, paired with `[restraints].appliedPreset` so manual tweaks afterward remain intact):
 
-- **`CUFFED_PARITY`** *(default)*: Instant (`0` tick channel), does not require low HP/stun, permits player kidnapping (`enableKidnappingPlayer = true`), and allows full device mechanics.
-- **`BALANCED_VILLAGE`**: Requires a **`60`-tick (3-second) channel**, requires the target to be vulnerable (`vulnerabilityGates = true` — sneaking behind them, low health, stunned, or sleeping), disables player kidnapping, and disables destructive guillotine/gallows deaths (`destructiveOutcome = false`).
+- **`CUFFED_PARITY`** *(preset switch)*: Instant (`0` tick channel), does not require low HP/stun, permits player kidnapping (`kidnapping.enableKidnappingPlayer = true`), and enables `lockpicking.destructiveOutcome = true` (destroying doors/safes on successful lockpicks; shipped fresh installs keep `lockpicking.destructiveOutcome = false`).
+- **`BALANCED_VILLAGE`**: Requires a **`60`-tick (3-second) channel**, requires the target to meet a vulnerability condition (`restraints.application.vulnerabilityGates = ["low_health", "sleeping", "unconscious", "surrendered", "detained"]`), disables player kidnapping (`kidnapping.enableKidnappingPlayer = false`), and leaves `lockpicking.destructiveOutcome = false` so lockpicking unlocks doors/safes non-destructively (unrelated to guillotine/gallows execution sentencing).
 
 **To unlock or remove a restraint:**
 - **Handcuffs** (`restraint_locked_cuffs`, Dur `40`): Unlock with **Handcuffs Key** (`mcacrime:handcuffs_key`, copper Z-key).
@@ -42,7 +42,7 @@ Five custom enchantments can be applied to restraints (default max level **`1`**
 |---|---|---|
 | **Imbue** | `mcacrime:imbue` | Inflicts escalating custom `mcacrime:imbue` harm damage when the captive tries to struggle or resist. |
 | **Famine** | `mcacrime:famine` | Drains hunger/saturation (`exhaustion`) rapidly while bound. |
-| **Shroud** | `mcacrime:shroud` | Deepens darkness/obscurity while head-bound or restrained (`shroudEnabled`). |
+| **Shroud** | `mcacrime:shroud` | Deepens darkness/obscurity while head-bound or restrained (controlled by `[enchantments].allowed` and `[enchantments].maxLevelShroud`, default `1`, range `1–5`). |
 | **Exhaust** | `mcacrime:exhaust` | Accelerates fatigue and saps stamina during struggle attempts. |
 | **Silence** | `mcacrime:silence` | Mutes shouted pleas, text/voice chat (`headTapeMufflesTextChat`), or verbal escape calls when gagged/bound. |
 
@@ -83,8 +83,11 @@ By default (`sentencing.enabled = true`, `sentencing.guardKillingIsCapital = tru
 ## Kidnapping, Ransom & Rescues
 
 - **Abducting Villagers:** Binding and hauling away an MCA villager triggers `mcacrime:kidnap` (`-40` Karma, `+35` Heat) if seen, plus village panic and **Kidnapping Rescue Hunts** by Town Guards.
-- **Ransom (`/crime ransom` & `/crime payransom`):** Captors holding a villager captive can demand emerald/coin ransom from the victim's family or settlement (`/crime ransom` or through the Crime menu), while allies or family can buy freedom (`/crime payransom`).
-- **Handing Over Criminals (`/crime guard handover` & Rescue Hunts):** Rescuing a kidnapped villager or delivering a captured Outlaw/Thief to an on-duty Town Guard earns Karma rewards, MCA: Reputation commendation (`captive_rescued`), and cash bounties!
+- **NPC Kidnappings (`enableNpcCrime` + `kidnappers` + opt-in `kidnapPlayers`):**
+  - Opted-in NPC kidnappers preserve surprise capture even while trading or browsing inventory (carrying stacks and screen inputs are reconciled safely without duplication or loss). Captors escort captives to a safe in-game rendezvous, visibly hold and watch over them, react to rescuers/guards, and honor a fixed deadline from capture (`playerCaptivityMaxTicks` / `villagerCaptivityMaxTicks` and `maxCaptivityRealMinutes`).
+  - Within opted-in player kidnappings, captors apply system-issued `mcacrime:duck_tape_head` (`npcKidnapApplyHeadTape = true` default) and `mcacrime:duck_tape_arms` (plus optional `npcKidnapApplyLegTape = false`). Captives struggle in **head → arms → legs** order via the Captive Panel, bound struggle inputs, or `/crime escape`. Breaking head tape immediately restores speech and unlocks `/crime callhelp` (rate-limited within `captiveCallForHelpRadius`; `headTapeMufflesTextChat` stays `false` by default). Escaping an unlawful captor clears matching escort/tether holds and never files a jailbreak charge.
+- **Ransom (`/crime ransom`, `/crime payransom`, `/crime declineransom`):** Player captors or holding NPC kidnappers create at most one tracked demand tied to the active episode (`enableNpcKidnapRansom = true`). Priority runs `spouse -> parent -> adult child -> sibling -> extended relative -> village fallback`. In single-player or when no human relative answers, an eligible, funded, loyal MCA NPC relative can pay autonomously from their `VillagerPurse` savings after `npcFamilyRansomResponseTicks` (`enableNpcFamilyAutoPay = true`). Online human relatives must explicitly confirm with `/crime payransom` or `/crime declineransom` to pass to the next payer; rescues or arrests invalidate competing open demands safely.
+- **Handing Over Criminals (`/crime guard handover` & Rescue Hunts):** Rescuing a kidnapped villager or player, or delivering a captured Outlaw/Thief to an on-duty Town Guard, earns Karma rewards, MCA: Reputation commendation (`captive_rescued`), and cash bounties!
 
 ---
 
@@ -97,12 +100,17 @@ When you hit the **Wanted Threshold** (`50` Heat) or get stopped by a guard chal
 
 ### Permanent Jails & Blueprint Prisons
 
-Towns prioritize dedicated permanent jails before falling back to temporary holding cells (`PermanentJailStore` policies: `LEGACY_TEMPORARY`, `PREFER_PERMANENT`, `PERMANENT_ONLY` — newly created worlds default to **`PREFER_PERMANENT`**):
+Towns commission dedicated, native biome- and settlement-styled permanent jails across vanilla and third-party village generators (with compact `1`-cell and standard `2`-cell plans, settlement identity reconciliation across structure starts and MCA village formation, and protected preflight placement):
 
-- Operators or settlement builders can commission an auto-built/adopted jail (`/crime facility commission`), register a custom prison box (`/crime facility register <from> <to> [name]`), or inspect free cells (`/crime facility jails`).
-- **MCA Blueprint Recognition:** MCA's Blueprint recognizes **Reinforced Bars**, **Gapped Reinforced Bars** (`#mca:iron_bars`), and **Cell Doors** (`#mca:iron_doors`) as valid prison parts.
-  - **Minimum room rule:** `8` prison bars, a valid prison door, and **at least 1 vanilla Minecraft bed** (remember: a **Bunk** is not counted as a vanilla bed!).
-  - **1.20.1 vs 1.21.1 MCA difference:** On **1.20.1**, MCA scans bars in the room walls; on **1.21.1 (`MCA 7.7.36+`)**, Blueprint scans `#mca:iron_bars` and `#mca:iron_doors` standing **inside the floor area of the room** rather than embedded in outer walls.
+- **Policy & Automatic Commissioning (`PermanentJailStore`):**
+  - **New worlds** default to **`PREFER_PERMANENT`** with both `[jail].autoCommissionVillageJails = true` and world `/crime facility autocommission on`: a free permanent cell is reserved before falling back to an emergency temporary cage (`emergencyTemporaryFallback` & `buildHoldingCell`).
+  - **Recapture & Cell Commitment (`0.9.4+`):** Recapturing an escaped prisoner commits a single authoritative destination across active escorts, saved jail state, and custody ownership so guards never pull an escapee back to a dismantled cage; temporary cells queue terrain restoration per cell until each cage's blocks are safely restored, and cell teleport footing clamps strictly inside the usable interior (`0.6 × 1.8` bounding box validated).
+  - **Disabling auto-generation:** Turn off world auto-commissioning with `/crime facility autocommission off` (or `[jail].autoCommissionVillageJails = false`), switch to temporary-only behavior with `/crime facility policy legacy_temporary`, or enforce permanent-only custody with `/crime facility policy permanent_only`. Setting `buildHoldingCell = false` preserves its global no-automatic-building meaning.
+  - **Existing saves & backfill:** Upgraded worlds stay on `LEGACY_TEMPORARY` so older villages are never modified unexpectedly; administrators can preview and run opt-in commissioning via `/crime facility backfill preview` and `/crime facility backfill start`.
+- **Facility Management Commands:** Inspect settlement discovery, generator styles, and pending reasons with `/crime facility settlements`, inspect nearest permanent jail slots and Blueprint checks with `/crime facility inspect`, retry a settlement with `/crime facility retry`, commission manually with `/crime facility commission`, or register a custom player build with `/crime facility register <from> <to> [name]`.
+- **MCA Blueprint Recognition:** MCA's Blueprint recognizes **Reinforced Bars**, **Gapped Reinforced Bars** (`#mca:iron_bars`), and **Cell Doors** (`#mca:iron_doors`) as valid prison parts. Civilian residents never claim permanent jail bunks as home beds.
+  - **Minimum room rule:** `8` prison bars, a valid prison door, and **at least 1 vanilla Minecraft bed** (remember: a **Bunk** is not counted as a vanilla bed — `/crime facility register`, `inspect`, and `validate` warn builders when `mcacrime:bunk` is used without a vanilla bed!).
+  - **1.20.1 vs 1.21.1 MCA difference:** On **1.20.1**, MCA scans bars in the room walls; on **1.21.1 (`MCA 7.7.36+`)**, Blueprint scans `#mca:iron_bars` and `#mca:iron_doors` standing **inside the floor area of the room** rather than embedded in outer walls (`/crime facility inspect` / `validate` warns if bars sit only in the outer wall ring).
 
 ---
 

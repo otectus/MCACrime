@@ -2,11 +2,14 @@ package dev.otectus.mcacrime.compat.mca;
 
 import dev.otectus.mcacrime.McaCrime;
 import dev.otectus.mcacrime.McaCrimeConfig;
+import dev.otectus.mcacrime.api.model.CombatActKind;
 import dev.otectus.mcacrime.compat.McaCompat;
 import dev.otectus.mcacrime.crime.type.CrimeAwareness;
 import dev.otectus.mcacrime.crime.type.CrimeIds;
 import dev.otectus.mcacrime.crime.type.CrimeTypeRegistry;
+import dev.otectus.mcacrime.detect.CombatExemptions;
 import dev.otectus.mcacrime.detect.CrimeClassifier;
+import dev.otectus.mcacrime.detect.CrimeGate;
 import dev.otectus.mcacrime.detect.DamageIncidentService;
 import dev.otectus.mcacrime.detect.WitnessChecker;
 import dev.otectus.mcacrime.justice.ThiefCombatDecision;
@@ -14,6 +17,7 @@ import dev.otectus.mcacrime.justice.ThiefCombatService;
 import dev.otectus.mcacrime.mask.MaskReactionPolicy;
 import dev.otectus.mcacrime.mask.Masks;
 import dev.otectus.mcacrime.relationship.NativeHeartPolicy;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Entity;
@@ -81,9 +85,10 @@ public final class NativeCombatContext {
         Scope scope = STACK.get().peek();
         if (delta >= 0 || scope == null) return delta;
         try {
-            boolean exempt = scope.decision != null && scope.decision.exempt();
-            Entity attacker = scope.source.getEntity();
-            ServerPlayer player = attacker instanceof ServerPlayer p ? p : null;
+            Entity responsible = CrimeGate.responsibleActor(scope.source);
+            ServerPlayer player = responsible instanceof ServerPlayer p ? p : null;
+            boolean exempt = (scope.decision != null && scope.decision.exempt())
+                    || providerExempt(player, scope.target, false);
             boolean masked = player != null && maskedHidden(player);
             boolean withhold = player != null && !exempt && !masked
                     && DamageIncidentService.minorHarmCandidate(scope.target, scope.source, scope.amount);
@@ -104,14 +109,16 @@ public final class NativeCombatContext {
     public static int tragedyDelta(int delta, DamageSource source, Entity deceased, Object mourner) {
         if (delta >= 0 || source == null) return delta;
         try {
-            Entity killer = source.getEntity();
-            if (!(killer instanceof Player player)) return delta;
+            Entity killer = CrimeGate.responsibleActor(source);
+            if (!(killer instanceof ServerPlayer player)) return delta;
             Scope scope = STACK.get().peek();
             if (scope != null && (scope.source != source || scope.target != deceased)) scope = null;
             Scope matched = scope;
+            LivingEntity deceasedLiving = deceased instanceof LivingEntity l ? l : null;
             // A killing is exempt only where the policy exempts lethal force (0.7.7): under NORMAL_LAW a
             // mugging victim may fight but not kill, and the mourners' grief follows that.
-            boolean exempt = matched != null && matched.decision != null && matched.decision.exemptsKill();
+            boolean exempt = (matched != null && matched.decision != null && matched.decision.exemptsKill())
+                    || (deceasedLiving != null && providerExempt(player, deceasedLiving, true));
             LivingEntity mournerEntity = mourner instanceof LivingEntity living ? living : null;
             McaCrimeConfig.Common c = McaCrimeConfig.COMMON;
             int result = NativeHeartPolicy.tragedyDelta(delta, true, exempt, c.murderHeartPenalty.get(),
@@ -128,18 +135,34 @@ public final class NativeCombatContext {
     }
     public static boolean suppressesActor(Entity actor, Entity target) {
         Scope scope = STACK.get().peek();
-        return actor != null && scope != null && scope.target == target && scope.decision != null && scope.decision.exempt()
-                && scope.decision.actor().equals(actor.getUUID());
+        if (actor == null || scope == null || scope.target != target) return false;
+        if (scope.decision != null && scope.decision.exempt() && scope.decision.actor().equals(actor.getUUID())) {
+            return true;
+        }
+        return CrimeGate.responsibleActor(scope.source) instanceof ServerPlayer sp
+                && sp.getUUID().equals(actor.getUUID()) && providerExempt(sp, scope.target, false);
     }
     /** The murder-witness half of {@link #suppressesActor}: only a killing the policy exempts (0.7.7). */
     public static boolean suppressesMurderWitnesses(Entity actor, Entity target) {
         Scope scope = STACK.get().peek();
-        return actor != null && scope != null && scope.target == target && scope.decision != null
-                && scope.decision.exemptsKill() && scope.decision.actor().equals(actor.getUUID());
+        if (actor == null || scope == null || scope.target != target) return false;
+        if (scope.decision != null && scope.decision.exemptsKill() && scope.decision.actor().equals(actor.getUUID())) {
+            return true;
+        }
+        return CrimeGate.responsibleActor(scope.source) instanceof ServerPlayer sp
+                && sp.getUUID().equals(actor.getUUID()) && providerExempt(sp, scope.target, true);
     }
     public static int standingDelta(UUID actor, int delta) {
         Scope scope = STACK.get().peek();
-        return scope != null && scope.decision != null && scope.decision.actor().equals(actor) && scope.decision.exemptsKill() ? 0 : delta;
+        if (scope == null) return delta;
+        if (scope.decision != null && scope.decision.actor().equals(actor) && scope.decision.exemptsKill()) {
+            return 0;
+        }
+        if (CrimeGate.responsibleActor(scope.source) instanceof ServerPlayer sp
+                && sp.getUUID().equals(actor) && providerExempt(sp, scope.target, true)) {
+            return 0;
+        }
+        return delta;
     }
 
     /**
@@ -158,15 +181,38 @@ public final class NativeCombatContext {
         }
         try {
             Scope scope = STACK.get().peek();
-            if (scope == null || scope.death || scope.decision == null || !scope.decision.exempt()) {
+            if (scope == null || scope.death) {
                 return false;
             }
-            Entity responsible = dev.otectus.mcacrime.detect.CrimeGate.responsibleActor(scope.source);
-            return responsible != null && scope.decision.actor().equals(responsible.getUUID());
+            Entity responsible = CrimeGate.responsibleActor(scope.source);
+            if (responsible == null) {
+                return false;
+            }
+            if (scope.decision != null && scope.decision.exempt()
+                    && scope.decision.actor().equals(responsible.getUUID())) {
+                return true;
+            }
+            if (responsible instanceof ServerPlayer sp) {
+                if (providerExempt(sp, scope.target, false)) {
+                    return true;
+                }
+                if (DamageIncidentService.minorHarmCandidate(scope.target, scope.source, scope.amount)) {
+                    return true;
+                }
+            }
+            return false;
         } catch (Throwable failure) {
             McaCrime.LOGGER.debug("MCA: Crime friend-test hook failed; MCA's value stands", failure);
             return false;
         }
+    }
+
+    private static boolean providerExempt(@javax.annotation.Nullable ServerPlayer actor,
+                                          @javax.annotation.Nullable LivingEntity target, boolean lethal) {
+        if (actor == null || target == null || !(target.level() instanceof ServerLevel level)) {
+            return false;
+        }
+        return CombatExemptions.exempts(level, actor, target, lethal ? CombatActKind.LETHAL : CombatActKind.DAMAGE);
     }
 
     /** Whether MCA already charged this mourner for this killing, within the last minute. */

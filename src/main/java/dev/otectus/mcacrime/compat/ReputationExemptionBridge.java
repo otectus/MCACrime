@@ -33,6 +33,14 @@ public final class ReputationExemptionBridge {
                     // victim may fight the mugger off, but killing them is still Reputation's to record.
                     boolean kill = "MCA_VILLAGER_KILL".equals(args[0].toString());
                     if (sampled != null && (kill ? sampled.exemptsKill() : sampled.exempt())) return exempt;
+                    if (args[1] instanceof ServerPlayer sp
+                            && target != null
+                            && target.level() instanceof net.minecraft.server.level.ServerLevel sl
+                            && dev.otectus.mcacrime.detect.CombatExemptions.exempts(sl, sp, target,
+                            kill ? dev.otectus.mcacrime.api.model.CombatActKind.LETHAL
+                                    : dev.otectus.mcacrime.api.model.CombatActKind.DAMAGE)) {
+                        return exempt;
+                    }
                     // 0.7.7: a hit MCA: Crime is going to forgive as minor friendly fire is not an assault
                     // for Reputation either. A peek, so asking changes nothing; the final damage arrives here.
                     return "MCA_VILLAGER_ASSAULT".equals(args[0].toString()) && args[4] instanceof Float amount

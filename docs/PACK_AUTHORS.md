@@ -270,9 +270,39 @@ Companion mods targeting **MCA: Crime** (`McaCrimeApi.getApiVersion()` = `2`) co
 
 ---
 
+## Village Jail Rules & Custom Templates
+
+Third-party village generators, custom datapack settlements, excluded structures, and alternative jail blueprints are extensible without modifying Java code:
+
+- **Village Rules (`data/<namespace>/mcacrime/village_rules/*.json`):** Each file contains an `"entries"` array evaluated in descending `"priority"` order. Supported rule fields include:
+  - Selection matchers: `"structure_ids"`, `"structure_tags"`, `"structure_types"`, `"id_prefixes"`, plus `"exclude"` (`true` skips settlement commissioning), `"exclude_ids"`, `"exclude_tags"`, `"exclude_types"`, and `"exclude_dimensions"`.
+  - Behavior & visuals: `"provider"`, `"style"` (e.g. `plains`, `desert`, `savanna`, `taiga`, `snowy`, `jungle`, `swamp`, `cherry`, `underground`, `sky`), `"template"`, `"compact_template"`, `"elevation_mode"` (`surface`, `waterfront`, `sky`, `cave`, `end`), `"search_radius"`, and `"single_giant_piece_box"`.
+  - Invalid or unknown template IDs automatically fall back to the matched style/biome default without failing server startup. Verify rules in-game with `/crime validate` and `/crime facility settlements`.
+- **Custom Jail Templates (`data/<namespace>/mcacrime/jail_templates/*.json`):** Define multi-layer ASCII blueprints with explicit `"width"`, `"depth"`, `"max_support_drop"`, `"entrance_door"`, `"release_point"`, `"approach_path"`, `"guard_desk"`, indexed `"cells"` (`door`, `hinge`, `door_facing`, `stand`, `bunk_foot`, `bunk_facing`, `min`, `max`), `"palette"`, and `"layers"`.
+- **Sample Datapack Snippet:** Full multi-file templates ship in the repository under `docs/examples/custom-village-jail-datapack/` (`pack_format: 15` on `1.20.1` / `48` on `1.21.1`):
+
+```json
+{
+  "entries": [
+    {
+      "priority": 60,
+      "provider": "example_pack",
+      "style": "plains",
+      "template": "example_pack:custom_watchpost",
+      "compact_template": "example_pack:custom_watchpost",
+      "elevation_mode": "surface",
+      "search_radius": 84,
+      "structure_ids": ["example_pack:frontier_village"]
+    }
+  ]
+}
+```
+
+---
+
 ## Minecraft 1.20.1 (Forge) vs 1.21.1 (NeoForge) Port Notes
 
-| Area | 1.20.1 Forge (`0.9.0`) | 1.21.1 NeoForge (`0.8.1`) |
+| Area | 1.20.1 Forge (`0.9.7`) | 1.21.1 NeoForge (`0.9.7`) |
 |---|---|---|
 | **Runtime & Loader** | Java 17, Forge `47.4.10+`, `ForgeConfigSpec` | Java 21, NeoForge `21.1.248+`, `ModConfigSpec`, no Architectury |
 | **Item & Block State** | Legacy ItemStack NBT tags | Vanilla Data Components (`minecraft:dyed_color`, `mcacrime:key_ring_labels`, etc.) |
@@ -280,5 +310,5 @@ Companion mods targeting **MCA: Crime** (`McaCrimeApi.getApiVersion()` = `2`) co
 | **Enchantments** | Code-registered enchantments | Datapack JSONs in `data/mcacrime/enchantment/` + `#mcacrime:enchantable/restraint` |
 | **Bundles (`bundle` hood)** | Adds recipe for vanilla `bundle` (`bundle` experiment caveat in 1.20.1 UI) | Bundles are baseline vanilla items |
 | **MCA Blueprint Scan** | Counts `#mca:iron_bars` & `#mca:iron_doors` in prison walls | MCA `7.7.36+` counts prison parts placed inside the floor footprint |
-| **MCA: Kingdoms** | `[capitals.decrees].externalWarrants = true` supported (`0.4.0+`, verified with `0.4.1`) | Not yet present (`526` COMMON keys vs `527`) |
+| **MCA: Kingdoms** | `[capitals.decrees].externalWarrants = true` supported (`0.4.0+`, verified with `0.4.1`) | `[capitals.decrees].externalWarrants = true` supported (`549` COMMON keys, full config parity; companion jar unavailable on `1.21.1 NeoForge`) |
 | **Exposure Photos** | Verified Exposure `1.7.7` frame capture adapter | Unverified adapter; photos attach as claim items only |

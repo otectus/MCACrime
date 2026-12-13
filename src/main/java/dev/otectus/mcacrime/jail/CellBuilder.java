@@ -14,6 +14,7 @@ import dev.otectus.mcacrime.locks.LockService;
 import dev.otectus.mcacrime.locks.LockTarget;
 import dev.otectus.mcacrime.locks.LockTargetNormalizer;
 import dev.otectus.mcacrime.state.world.CrimeWorldData;
+import dev.otectus.mcacrime.state.world.ServerMutationGate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -80,7 +81,9 @@ public final class CellBuilder {
      */
     @Nullable
     public static HoldingCell build(ServerLevel level, BlockPos near, UUID prisoner, UUID sentenceId) {
-        return buildChecked(level, near, prisoner, sentenceId).cell();
+        HoldingCell cell = buildChecked(level, near, prisoner, sentenceId).cell();
+        if (cell != null) CrimeWorldData.get(level.getServer()).removePendingCellRestoration(cell.restorationKey());
+        return cell;
     }
 
     /**
@@ -111,7 +114,8 @@ public final class CellBuilder {
         /** {@code buildHoldingCell} is off, or the store is read-only, so nothing may be built. */
         DISABLED,
         /** The holding-cell roster is at its ceiling; a cage nothing points at can never come down. */
-        ROSTER_FULL
+        ROSTER_FULL,
+        PROTECTED_SITE
     }
 
     /** A build attempt: the cell, or the reason there is not one. */
@@ -133,6 +137,7 @@ public final class CellBuilder {
                 case NO_REQUEST -> "nothing to build for";
                 case DISABLED -> "temporary holding cells are switched off, or the crime store is "
                         + "read-only this session";
+                case PROTECTED_SITE -> "the footprint is protected by the world or a claim provider";
                 case ROSTER_FULL -> "the holding-cell roster is full";
             };
         }
@@ -143,6 +148,9 @@ public final class CellBuilder {
         if (level == null || near == null || prisoner == null) {
             return new Outcome(null, Refusal.NO_REQUEST);
         }
+        if (!ServerMutationGate.allows(level.getServer())) {
+            return new Outcome(null, Refusal.DISABLED);
+        }
         Site site = findSite(level, near, McaCrimeConfig.COMMON.holdingCellSearchRadius.get());
         BlockPos anchor = site.anchor();
         if (anchor == null) {
@@ -152,17 +160,39 @@ public final class CellBuilder {
         // toward open ground when walls or terrain block that face.
         Direction facing = site.facing() != null ? site.facing() : CellBlueprint.facingToward(anchor, near);
         BlockPos doorLower = anchor.offset(CellBlueprint.doorX(facing), 0, CellBlueprint.doorZ(facing));
+        List<CellBlueprint.Placement> plan = CellBlueprint.placements(facing);
+        if (!JailConstructionPolicy.allows(level, footprint(anchor, facing))) {
+            return new Outcome(null, Refusal.PROTECTED_SITE);
+        }
+        if (!siteIsClear(level, anchor)) return new Outcome(null, Refusal.NO_CLEAR_SITE);
         Map<BlockPos, BlockState> replaced = new LinkedHashMap<>();
-        try {
-            for (CellBlueprint.Placement placement : CellBlueprint.placements(facing)) {
-                BlockPos pos = anchor.offset(placement.dx(), placement.dy(), placement.dz());
-                BlockState previous = level.getBlockState(pos);
-                BlockState target = stateFor(placement.role(), facing);
-                if (previous == target) {
-                    continue; // nothing to change, so nothing to undo
-                }
+        Map<BlockPos, BlockState> attempted = new LinkedHashMap<>();
+        for (CellBlueprint.Placement placement : plan) {
+            BlockPos pos = anchor.offset(placement.dx(), placement.dy(), placement.dz());
+            BlockState previous = level.getBlockState(pos);
+            BlockState target = stateFor(placement.role(), facing);
+            if (previous != target) {
                 replaced.put(pos, previous);
-                level.setBlockAndUpdate(pos, target);
+                attempted.put(pos, target);
+            }
+        }
+        CrimeWorldData data = CrimeWorldData.get(level.getServer());
+        HoldingCell journal = new HoldingCell(prisoner, sentenceId, anchor, level.dimension().location(),
+                CellBlueprint.RADIUS, level.getGameTime(), replaced, attempted);
+        data.putPendingCellRestoration(journal);
+        try {
+            for (CellBlueprint.Placement placement : plan) {
+                BlockPos pos = anchor.offset(placement.dx(), placement.dy(), placement.dz());
+                BlockState target = attempted.get(pos);
+                if (target == null) continue;
+                BlockState current = level.getBlockState(pos);
+                if (!current.is(target.getBlock()) && current != replaced.get(pos)) {
+                    return rollback(level, data, journal);
+                }
+                if (current != target && (!level.setBlockAndUpdate(pos, target)
+                        || !level.getBlockState(pos).is(target.getBlock()))) {
+                    return rollback(level, data, journal);
+                }
             }
             // Every block went in with its default state and only learned about its neighbours as
             // they arrived, so the last bar placed has no arms and the first has all of them. Settle
@@ -170,27 +200,45 @@ public final class CellBuilder {
             // the journal has to describe the world as it is, or demolition will find a block that
             // "somebody changed" at every position and leave the cage up.
             settle(level, replaced.keySet());
+            for (CellBlueprint.Placement placement : plan) {
+                BlockPos pos = anchor.offset(placement.dx(), placement.dy(), placement.dz());
+                if (!level.getBlockState(pos).is(stateFor(placement.role(), facing).getBlock())) {
+                    return rollback(level, data, journal);
+                }
+            }
             Map<BlockPos, BlockState> placed = snapshot(level, replaced.keySet());
             Hung padlock = hangPadlock(level, doorLower, facing);
             if (padlock == null) {
                 McaCrime.LOGGER.warn("MCA: Crime could not lock the holding cell at {}; rolling back", anchor);
-                restoreBlocks(level, replaced, Map.of());
-                return new Outcome(null, Refusal.NO_CLEAR_SITE);
+                return rollback(level, data, journal);
             }
             HoldingCell cell = new HoldingCell(prisoner, sentenceId, anchor, level.dimension().location(),
-                    CellBlueprint.RADIUS, level.getGameTime(), replaced, placed)
+                    CellBlueprint.RADIUS, journal.createdGameTime(), replaced, placed)
                     .withDoor(doorLower, facing, padlock.lockId(), padlock.entityId());
             if (SafeCustodyDestination.resolveHoldingCellInterior(level, cell, null).isEmpty()) {
-                demolish(level, cell);
+                Set<BlockPos> unresolved = demolish(level, cell);
+                data.removePendingCellRestoration(journal.restorationKey());
+                if (!unresolved.isEmpty()) data.putPendingCellRestoration(cell.retaining(unresolved));
                 return new Outcome(null, Refusal.NO_CLEAR_SITE);
             }
             return new Outcome(cell, Refusal.NONE);
         } catch (Throwable t) {
             // Half a cell is worse than none: undo what went down and report failure.
             McaCrime.LOGGER.warn("MCA: Crime failed to build a holding cell at {}; rolling back", anchor, t);
-            restoreBlocks(level, replaced, Map.of());
-            return new Outcome(null, Refusal.NO_CLEAR_SITE);
+            return rollback(level, data, journal);
         }
+    }
+
+    private static Outcome rollback(ServerLevel level, CrimeWorldData data, HoldingCell journal) {
+        Set<BlockPos> unresolved = restoreBlocks(level, journal.replaced(), journal.placed());
+        data.removePendingCellRestoration(journal.restorationKey());
+        if (!unresolved.isEmpty()) data.putPendingCellRestoration(journal.retaining(unresolved));
+        return new Outcome(null, Refusal.NO_CLEAR_SITE);
+    }
+
+    private static List<BlockPos> footprint(BlockPos anchor, Direction facing) {
+        return CellBlueprint.placements(facing).stream()
+                .map(p -> anchor.offset(p.dx(), p.dy(), p.dz())).toList();
     }
 
     /**
@@ -338,7 +386,10 @@ public final class CellBuilder {
                 int flags = expected != null && expected.getBlock() instanceof DoorBlock
                         ? Block.UPDATE_ALL | Block.UPDATE_KNOWN_SHAPE
                         : Block.UPDATE_ALL;
-                level.setBlock(entry.getKey(), entry.getValue(), flags);
+                if (level.getBlockState(entry.getKey()) != entry.getValue()
+                        && !level.setBlock(entry.getKey(), entry.getValue(), flags)) {
+                    unresolved.add(entry.getKey());
+                }
             } catch (Throwable t) {
                 // One block failing to restore must not leave the rest of the cell standing, but it is
                 // still one of this cell's blocks in the world, so it is retried later.
@@ -417,23 +468,26 @@ public final class CellBuilder {
         // should say so rather than blaming the terrain, and one that could not ask at all outranks
         // both -- that is the case an operator has to act on.
         Refusal worst = Refusal.NO_CLEAR_SITE;
-        List<HoldingCell> standing = level.getServer() == null
-                ? List.of()
-                : CrimeWorldData.get(level.getServer()).holdingCells();
+        CrimeWorldData data = CrimeWorldData.get(level.getServer());
+        List<HoldingCell> standing = new java.util.ArrayList<>(data.holdingCells());
+        standing.addAll(data.pendingCellRestorations());
         for (int ring = 2; ring <= searchRadius; ring++) {
             for (int dx = -ring; dx <= ring; dx++) {
-                for (int dz = -ring; dz <= ring; dz++) {
-                    if (Math.max(Math.abs(dx), Math.abs(dz)) != ring) {
-                        continue; // covered by a previous, tighter ring
-                    }
+                int step = Math.abs(dx) == ring ? 1 : 2 * ring;
+                for (int dz = -ring; dz <= ring; dz += step) {
                     BlockPos candidate = surfaceAnchor(level, near.getX() + dx, near.getZ() + dz, near.getY());
-                    if (candidate == null || overlapsStandingCell(standing, level.dimension().location(), candidate)
+                    if (candidate == null || overlapsStandingCell(data, standing, level.dimension().location(), candidate)
                             || !siteIsClear(level, candidate)) {
                         continue;
                     }
                     Refusal settlement = settlementRefusal(level, candidate);
                     if (settlement == Refusal.NONE) {
-                        return new Site(candidate, chooseFacing(level, candidate, near), Refusal.NONE);
+                        Direction facing = chooseFacing(level, candidate, near);
+                        if (JailConstructionPolicy.allows(level, footprint(candidate, facing))) {
+                            return new Site(candidate, facing, Refusal.NONE);
+                        }
+                        worst = Refusal.PROTECTED_SITE;
+                        continue;
                     }
                     if (settlement == Refusal.UNANSWERABLE) {
                         // No point continuing: the same question would be unanswerable at every other
@@ -557,15 +611,26 @@ public final class CellBuilder {
         return null;
     }
 
-    private static boolean overlapsStandingCell(List<HoldingCell> standing,
+    private static boolean overlapsStandingCell(CrimeWorldData data,
+                                                List<HoldingCell> standing,
                                                 net.minecraft.resources.ResourceLocation dim,
                                                 BlockPos candidate) {
-        if (standing.isEmpty()) {
-            return false;
+        if (!standing.isEmpty()) {
+            net.minecraft.world.phys.AABB buffered = CellBlueprint.bounds(candidate).inflate(1.0D, 0.0D, 1.0D);
+            for (HoldingCell existing : standing) {
+                if (dim.equals(existing.dim()) && buffered.intersects(existing.outerBounds())) {
+                    return true;
+                }
+            }
         }
-        net.minecraft.world.phys.AABB buffered = CellBlueprint.bounds(candidate).inflate(1.0D, 0.0D, 1.0D);
-        for (HoldingCell existing : standing) {
-            if (dim.equals(existing.dim()) && buffered.intersects(existing.outerBounds())) {
+        var jailStore = data.store(dev.otectus.mcacrime.facility.PermanentJailStore.class);
+        BlockPos candMin = candidate.offset(-CellBlueprint.RADIUS - 1, -1, -CellBlueprint.RADIUS - 1);
+        BlockPos candMax = candidate.offset(CellBlueprint.RADIUS + 1, CellBlueprint.INTERIOR_HEIGHT + 1,
+                CellBlueprint.RADIUS + 1);
+        for (var pj : jailStore.jailsIn(dim)) {
+            if (pj.state() != dev.otectus.mcacrime.facility.PermanentJail.State.RETIRED
+                    && dev.otectus.mcacrime.facility.PermanentJails.overlaps(
+                            pj.min().offset(-1, -1, -1), pj.max().offset(1, 1, 1), candMin, candMax)) {
                 return true;
             }
         }
@@ -620,7 +685,7 @@ public final class CellBuilder {
             if (!fluid.isEmpty()) {
                 return false; // never build into water or lava: the cell would flood or burn
             }
-            if (level.getBlockEntity(pos) != null) {
+            if (state.hasBlockEntity() || level.getBlockEntity(pos) != null) {
                 return false;
             }
             if (state.isAir() || state.canBeReplaced()) {

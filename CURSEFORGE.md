@@ -10,14 +10,13 @@ MCA: Crime is server-authoritative. It does not use generative AI, send gameplay
 
 ---
 
-## Latest Release — 0.9.0
+## Latest Release — 0.9.4
 
-- **Broader modpack compatibility.** Tested across the full companion ecosystem: **Locks Reforged 1.8.3**, **Townstead 0.8.1**, **MCA Reborn 7.6.x–7.7.2**, **MCA: Reputation**, **MCA: Quests**, **MCA: Conversations**, **MCA: Kingdoms (`0.4.0+`)**, **Numismatic Overhaul (`2.0.1+`)**, **Iron's Spells 'n Spellbooks** (Silence mana drain), **Curios** / **Cosmetic Armor Reworked** / **Sophisticated Storage**, **PlayerRevive**, **Exposure**, and **Epic Fight**.
-- **Nether, End & underground villages.** Guard patrol routes, jail commissioning, temporary cells, village ransoms, and crime reactions now locate valid surface/interior floor spots inside roofed, subterranean, Nether, and End settlements.
-- **Economy & Fence reliability.** Numismatic coin formatting breaks totals down into gold, silver, and bronze pieces and converts payouts into real stacks; Fence trading prevents concurrent dual-trader races and updates stock limits cleanly; server-formatted currency text travels over the wire in Dossier and Bail screens.
-- **HUD, UI & localization polish.** Stacked HUD panels avoid bottom-left/top-right overlaps, keyless restraints (tape, hoods) display clear removal hints, the Field Guide sidebar and Client Config screen scroll smoothly at every GUI scale, Epic Fight battle mode forwards keys/lockpicks/chains/cutting tools reliably, and all **2,036 translation keys** are verified 100% matched across English, Spanish, and Simplified Chinese.
+- **Hardened physical escape, recapture & custody lifecycle.** Recapturing an escaped `PHYSICAL`-mode prisoner commits a single authoritative destination without sending them back to dismantled cells, validates full `0.6 × 1.8` interior bounds, guards Pillory/Gallows/Guillotine/Bunk against cross-dimension or PlayerRevive-downed execution, and reconciles stalled escrow/property holds on release and confirmed death.
+- **Container & companion resilience.** Padlocked vanilla chests, barrels, shulker boxes, hoppers, dispensers, droppers, furnaces, and brewing stands enforce Forge item-handler / automation locks just like Safes; MCA: Reputation's single-producer handshake automatically falls back to local standing when `enableCrimeIntegration = false` refuses Crime writes; Epic Fight multi-hit swings deduplicate per-swing charges and reset combat camera/input when opening Crime screens.
+- **Targeting, Blueprint advisories & compatibility.** Crosshair targeting uses a two-pass bounding-box raycast tuned for scaled MCA villagers, `/crime facility inspect` / `validate` warn builders about `mcacrime:bunk` and MCA `7.7.36+` floor-footprint Blueprint requirements, and all **2,036 translation keys** remain 100% matched across English, Spanish, and Simplified Chinese alongside compatibility across **Locks Reforged 1.8.3**, **Townstead 0.8.1**, **MCA Reborn 7.6.x–7.7.2+**, **MCA: Reputation**, **MCA: Quests**, **MCA: Conversations**, **MCA: Kingdoms (`0.4.0+`)**, **Numismatic Overhaul (`2.0.1+`)**, **Iron's Spells 'n Spellbooks**, **Curios**, **Cosmetic Armor Reworked**, **Sophisticated Storage**, **PlayerRevive**, **Exposure**, and **Epic Fight**.
 
-`0.9.0` uses **network protocol 24** and **world schema 19** (automatic forward migration from older schemas): update the client and the server together and back up older worlds before upgrading.
+`0.9.4` uses **network protocol 24** and **world schema 19** (automatic forward migration from older schemas): update the client and the server together and back up older worlds before upgrading.
 
 For the full list of changes, see [CHANGELOG.md](https://github.com/otectus/MCACrime/blob/main/CHANGELOG.md).
 
@@ -142,7 +141,8 @@ MCA's Blueprint counts MCA: Crime's reinforced bars, the gapped bars and the cel
 All commands are under **/crime**. Players can inspect and act on their own state without operator permission. Reading another player's legal state requires permission level 2; mutations and administration require level 3.
 
 ~~~text
-/crime help [topic]                          the in-game guide (commands, targeting, guillotine, keys, keyring, keymold, masks)
+/crime guide [chapter] [chat [page]]         the interactive Field Guide (15 chapters)
+/crime help [topic]                          the in-game topic quick-help (commands, targeting, guillotine, keys, keyring, keymold, masks)
 /crime karma                                 show your Karma and band
 /crime status                                show Karma, Heat, Wanted, jail, and escape state
 /crime payfine                               settle eligible cases, oldest first
@@ -281,7 +281,7 @@ The 0.7.5 restraint, lock and prison feature set is adapted from **Cuffed** by L
 
 ## Known limitations
 
-- **English localization only.** The mod currently includes English translations only.
+- **Bundle Hood on Minecraft 1.20.1.** Crafting or right-clicking with a `minecraft:bundle` hood requires Mojang's built-in `bundle` experimental datapack enabled on world creation (`duck_tape` works unconditionally in the `head` slot).
 
 ---
 

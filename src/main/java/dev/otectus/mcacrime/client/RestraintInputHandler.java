@@ -1,13 +1,18 @@
 package dev.otectus.mcacrime.client;
 
 import dev.otectus.mcacrime.McaCrime;
+import dev.otectus.mcacrime.network.CrimeNetwork;
+import dev.otectus.mcacrime.network.RestraintStruggleC2SPacket;
 import dev.otectus.mcacrime.restraint.PhysicalRestraintView;
 import dev.otectus.mcacrime.restraint.RestraintAction;
+import dev.otectus.mcacrime.restraint.RestraintDefinitions;
 import dev.otectus.mcacrime.restraint.RestraintSlot;
 import dev.otectus.mcacrime.restraint.RestrictionPolicy;
 import dev.otectus.mcacrime.restraint.RestrictionResolver;
+import dev.otectus.mcacrime.restraint.StruggleInput;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.MovementInputUpdateEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -33,6 +38,10 @@ import java.util.List;
  */
 @Mod.EventBusSubscriber(modid = McaCrime.MOD_ID, value = Dist.CLIENT)
 public final class RestraintInputHandler {
+
+    private static final java.util.concurrent.atomic.AtomicInteger STRUGGLE_SEQ =
+            new java.util.concurrent.atomic.AtomicInteger();
+    private static long lastStruggleSendTick = Long.MIN_VALUE;
 
     private RestraintInputHandler() {
     }
@@ -63,6 +72,59 @@ public final class RestraintInputHandler {
             // server's own correction, and the server is the side that decides.
             player.setSprinting(false);
         }
+    }
+
+    @SubscribeEvent
+    public static void onInteractionKey(net.minecraftforge.client.event.InputEvent.InteractionKeyMappingTriggered event) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || player.isSpectator() || mc.screen != null) {
+            return;
+        }
+        RestrictionPolicy policy = localPolicy(player);
+        if (policy.unrestrictedPolicy()) {
+            return;
+        }
+        boolean blocked = (event.isAttack() && !policy.permits(RestraintAction.ATTACK))
+                || (event.isUseItem() && !policy.permits(RestraintAction.USE_ITEM));
+        if (!blocked) {
+            return;
+        }
+        event.setCanceled(true);
+        event.setSwingHand(false);
+        if (!event.isAttack() && event.getHand() != InteractionHand.MAIN_HAND) {
+            return; // Use-key fires both MAIN_HAND and OFF_HAND; send at most once
+        }
+        RestraintSlot target = firstStruggleBreakableSlot(player);
+        if (target == null) {
+            return;
+        }
+        long now = player.level().getGameTime();
+        if (lastStruggleSendTick != Long.MIN_VALUE && now >= lastStruggleSendTick && now - lastStruggleSendTick < 4L) {
+            return;
+        }
+        lastStruggleSendTick = now;
+        CrimeNetwork.sendStruggle(new RestraintStruggleC2SPacket(
+                0L,
+                target,
+                (event.isAttack() ? StruggleInput.ATTACK : StruggleInput.USE).ordinal(),
+                STRUGGLE_SEQ.incrementAndGet()));
+    }
+
+    @javax.annotation.Nullable
+    private static RestraintSlot firstStruggleBreakableSlot(LocalPlayer player) {
+        PhysicalRestraintView view = ClientPhysicalRestraintData.get(player.getUUID()).orElse(null);
+        if (view == null || view.slots().isEmpty()) {
+            return null;
+        }
+        for (RestraintSlot slot : RestraintSlot.values()) {
+            PhysicalRestraintView.SlotView slotView = view.slot(slot).orElse(null);
+            if (slotView != null && RestraintDefinitions.get(slotView.definitionId())
+                    .map(def -> def.escape().struggleBreakable()).orElse(false)) {
+                return slot;
+            }
+        }
+        return null;
     }
 
     /**

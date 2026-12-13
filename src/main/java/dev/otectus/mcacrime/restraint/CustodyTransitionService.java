@@ -1,6 +1,7 @@
 package dev.otectus.mcacrime.restraint;
 
 import dev.otectus.mcacrime.captivity.CaptureCommitResult;
+import dev.otectus.mcacrime.captivity.CustodyOwnerType;
 import dev.otectus.mcacrime.captivity.CustodyRecord;
 import dev.otectus.mcacrime.captivity.CustodyReleaseReason;
 import dev.otectus.mcacrime.captivity.CustodyService;
@@ -275,8 +276,15 @@ public final class CustodyTransitionService {
         boolean detained = DetentionService.forSubject(data, subjectId).isPresent();
         CustodyRecord custody = data.getCustody(subjectId);
 
+        // An NPC kidnapper's escort tether alone cannot hold an unrestrained victim once all worn restraints
+        // are gone; breaking the last restraint frees them cleanly without filing jailbreak.
+        boolean npcCaptorEscortOnly = !wears && !tethered && !detained
+                && custody != null && !custody.isLawful()
+                && custody.getOwner() != null && custody.getOwner().type() == CustodyOwnerType.NPC_CAPTOR;
+        boolean effectiveClaim = !npcCaptorEscortOnly && anyClaimRemains(wears, tethered, escorted, detained);
+
         Removal row = classifyRemoval(authorisedActor,
-                anyClaimRemains(wears, tethered, escorted, detained),
+                effectiveClaim,
                 custody != null, custody != null && custody.isLawful());
         switch (row) {
             case PHYSICAL_ONLY, AUTHORISED_EQUIPMENT_CHANGE -> {

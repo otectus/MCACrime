@@ -14,6 +14,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.util.FormattedCharSequence;
 
 import java.util.List;
 
@@ -170,19 +171,24 @@ public final class CaseDossierScreen extends Screen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics);
         CrimeSprites.panel(graphics, panelLeft, panelTop, PANEL_W, panelHeight);
-        graphics.drawString(font, title, panelLeft + 8, panelTop + 8, PanelColours.TEXT, false);
+        int maxLineW = PANEL_W - 16;
+        ScreenText.drawFitted(graphics, font, title, panelLeft + 8, panelTop + 8, maxLineW, PanelColours.TEXT);
 
-        int openCount = ClientCaseData.totalOpen();
-        graphics.drawString(font, Component.translatable("gui.mcacrime.dossier.open", openCount),
-                panelLeft + 8, panelTop + 22,
-                openCount > 0 ? PanelColours.onPanel(0xFF5555) : PanelColours.TEXT_MUTED, false);
+        int dueWidth = 0;
         if (ClientCaseData.totalDue() > 0L) {
             Component due = Component.translatable("gui.mcacrime.dossier.due", ClientCaseData.totalDueText());
-            graphics.drawString(font, due, panelLeft + PANEL_W - 8 - font.width(due), panelTop + 22,
+            FormattedCharSequence fittedDue = ScreenText.fit(font, due, maxLineW * 2 / 3);
+            dueWidth = font.width(fittedDue);
+            graphics.drawString(font, fittedDue, panelLeft + PANEL_W - 8 - dueWidth, panelTop + 22,
                     PanelColours.TEXT_MUTED, false);
         }
-        graphics.drawString(font, Component.translatable("gui.mcacrime.dossier.columns"),
-                panelLeft + 8, panelTop + 34, PanelColours.TEXT_DISABLED, false);
+        int openMaxW = dueWidth > 0 ? Math.max(0, maxLineW - dueWidth - 6) : maxLineW;
+        int openCount = ClientCaseData.totalOpen();
+        ScreenText.drawFitted(graphics, font, Component.translatable("gui.mcacrime.dossier.open", openCount),
+                panelLeft + 8, panelTop + 22, openMaxW,
+                openCount > 0 ? PanelColours.onPanel(0xFF5555) : PanelColours.TEXT_MUTED);
+        ScreenText.drawFitted(graphics, font, Component.translatable("gui.mcacrime.dossier.columns"),
+                panelLeft + 8, panelTop + 34, maxLineW, PanelColours.TEXT_DISABLED);
 
         super.render(graphics, mouseX, mouseY, partialTick);
     }

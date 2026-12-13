@@ -1,0 +1,87 @@
+{
+  "entries": [
+    {
+      "priority": 35,
+      "exclude": true,
+      "provider": "towns_and_towers_excluded",
+      "structure_ids": [
+        "towns_and_towers:exclusives/village_piglin",
+        "towns_and_towers:exclusives/village_wandering_trader_camp",
+        "repurposed_structures:village_crimson",
+        "repurposed_structures:village_warped"
+      ]
+    },
+    {
+      "priority": 28,
+      "provider": "ctov",
+      "style": "auto",
+      "search_radius": 84,
+      "structure_tags": [
+        "#ctov:village"
+      ]
+    },
+    {
+      "priority": 27,
+      "provider": "towns_and_towers",
+      "style": "auto",
+      "search_radius": 84,
+      "structure_tags": [
+        "#towns_and_towers:town"
+      ],
+      "exclude_ids": [
+        "towns_and_towers:exclusives/village_piglin",
+        "towns_and_towers:exclusives/village_wandering_trader_camp"
+      ]
+    },
+    {
+      "priority": 26,
+      "provider": "integrated_villages",
+      "style": "sky",
+      "elevation_mode": "sky",
+      "search_radius": 72,
+      "structure_ids": [
+        "integrated_villages:airship_village"
+      ]
+    },
+    {
+      "priority": 26,
+      "provider": "integrated_villages",
+      "style": "swamp",
+      "elevation_mode": "waterfront",
+      "search_radius": 80,
+      "structure_ids": [
+        "integrated_villages:mangrove_village",
+        "integrated_villages:pirate_village",
+        "integrated_villages:sunken_village"
+      ]
+    },
+    {
+      "priority": 25,
+      "provider": "integrated_villages",
+      "style": "auto",
+      "search_radius": 80,
+      "structure_tags": [
+        "#integrated_villages:villages"
+      ]
+    },
+    {
+      "priority": 24,
+      "provider": "repurposed_structures",
+      "style": "auto",
+      "search_radius": 76,
+      "id_prefixes": [
+        "repurposed_structures:village_"
+      ],
+      "structure_tags": [
+        "#repurposed_structures:collections/villages"
+      ],
+      "exclude_ids": [
+        "repurposed_structures:village_crimson",
+        "repurposed_structures:village_warped"
+      ],
+      "exclude_dimensions": [
+        "minecraft:the_nether"
+      ]
+    }
+  ]
+}

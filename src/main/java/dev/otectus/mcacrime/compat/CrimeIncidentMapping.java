@@ -65,7 +65,8 @@ public final class CrimeIncidentMapping {
     /** The deeds MCA: Reputation would otherwise detect itself, and so must be claimed as authority. */
     private static final Map<ResourceLocation, ResourceLocation> OVERLAPPING = Map.of(
             CrimeIds.HARM_VILLAGER, VILLAGER_ASSAULTED,
-            CrimeIds.KILL_VILLAGER, VILLAGER_KILLED);
+            CrimeIds.KILL_VILLAGER, VILLAGER_KILLED,
+            CrimeIds.MUGGING_MURDER, MUGGING_MURDER);
 
     private static final Map<ResourceLocation, ResourceLocation> INCIDENTS = Map.of(
             CrimeIds.HARM_VILLAGER, VILLAGER_ASSAULTED,
@@ -110,7 +111,7 @@ public final class CrimeIncidentMapping {
             case FINED -> Optional.of(normalise(fineStatus, "atoned"));
             case SERVED -> Optional.of(normalise(servedStatus, "atoned"));
             case PARDONED -> Optional.of("forgiven");
-            case UNRESOLVED, ESCAPED, EXPIRED, DECEASED -> Optional.empty();
+            case UNRESOLVED, ESCAPED, EXPIRED, DECEASED, DISMISSED -> Optional.empty();
         };
     }
 

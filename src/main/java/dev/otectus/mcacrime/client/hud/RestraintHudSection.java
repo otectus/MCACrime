@@ -2,6 +2,7 @@ package dev.otectus.mcacrime.client.hud;
 
 import dev.otectus.mcacrime.client.ClientPhysicalRestraintData;
 import dev.otectus.mcacrime.client.screen.CrimeSprites;
+import dev.otectus.mcacrime.client.screen.ScreenText;
 import dev.otectus.mcacrime.restraint.PhysicalRestraintView;
 import dev.otectus.mcacrime.restraint.RestraintDefinitions;
 import dev.otectus.mcacrime.restraint.RestraintSlot;
@@ -72,15 +73,15 @@ public final class RestraintHudSection {
         }
         for (RestraintSlot slot : RestraintSlot.values()) {
             view.slot(slot).ifPresent(slotView -> rows.add(new Row(
-                    name(slotView.definitionId()), slotView.durabilityFraction(), isKeyless(slotView.definitionId()))));
+                    name(slotView.definitionId()), slotView.durabilityFraction(),
+                    isStruggleBreakable(slotView.definitionId()))));
         }
         return rows;
     }
 
-    private static boolean isKeyless(net.minecraft.resources.ResourceLocation definitionId) {
+    private static boolean isStruggleBreakable(net.minecraft.resources.ResourceLocation definitionId) {
         return RestraintDefinitions.get(definitionId)
-                .map(def -> def.keyItem().isEmpty()
-                        && def.family().flatMap(RestraintDefinitions::keyItemFor).isEmpty())
+                .map(def -> def.escape().struggleBreakable())
                 .orElse(false);
     }
 
@@ -106,10 +107,15 @@ public final class RestraintHudSection {
 
     /** The panel's width, which is fixed: a ragged panel that resizes per restraint reads as a glitch. */
     public static int width(Minecraft mc) {
+        int titleWidth = Math.max(
+                mc.font.width(Component.translatable("mcacrime.hud.restraint.detained")),
+                Math.max(
+                        mc.font.width(Component.translatable("mcacrime.hud.restraint.held")),
+                        mc.font.width(Component.translatable("mcacrime.hud.restraint.title"))));
         int hintWidth = Math.max(
                 mc.font.width(Component.translatable("mcacrime.hud.restraint.struggle")),
-                mc.font.width(Component.translatable("mcacrime.hud.restraint.keyless")));
-        return PAD * 2 + Math.max(BAR_WIDTH, hintWidth);
+                mc.font.width(Component.translatable("mcacrime.hud.restraint.help_required")));
+        return PAD * 2 + Math.max(BAR_WIDTH, Math.max(titleWidth, hintWidth));
     }
 
     /** Draws the panel at the origin of the current pose. */
@@ -120,22 +126,23 @@ public final class RestraintHudSection {
         }
         int boxW = width(mc);
         int boxH = height(rows.size());
+        int contentW = Math.max(BAR_WIDTH, boxW - PAD * 2);
         CrimeSprites.hudPlate(graphics, 0, 0, boxW, boxH);
         Component title = detained
                 ? Component.translatable("mcacrime.hud.restraint.detained")
                 : held ? Component.translatable("mcacrime.hud.restraint.held")
                 : Component.translatable("mcacrime.hud.restraint.title");
-        graphics.drawString(mc.font, title, PAD, PAD, 0xFFFFB060, false);
+        ScreenText.drawFitted(graphics, mc.font, title, PAD, PAD, contentW, 0xFFFFB060);
 
         int y = PAD + 10;
         for (Row row : rows) {
-            graphics.drawString(mc.font, row.label(), PAD, y, 0xFFCCCCCC, false);
+            ScreenText.drawFitted(graphics, mc.font, row.label(), PAD, y, contentW, 0xFFCCCCCC);
             CrimeSprites.bar(graphics, PAD, y + 9, BAR_WIDTH, row.fraction());
             y += ROW_HEIGHT;
         }
-        boolean allKeyless = rows.stream().allMatch(Row::keyless);
+        boolean canStruggle = rows.stream().anyMatch(Row::keyless); // third field reused cleanly for breakability
         Component hint = Component.translatable(
-                allKeyless ? "mcacrime.hud.restraint.keyless" : "mcacrime.hud.restraint.struggle");
-        graphics.drawString(mc.font, hint, PAD, y + 1, 0xFFA8B3BD, false);
+                canStruggle ? "mcacrime.hud.restraint.struggle" : "mcacrime.hud.restraint.help_required");
+        ScreenText.drawFitted(graphics, mc.font, hint, PAD, y + 1, contentW, 0xFFA8B3BD);
     }
 }

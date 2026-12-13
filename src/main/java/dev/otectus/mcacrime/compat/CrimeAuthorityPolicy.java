@@ -67,6 +67,15 @@ public final class CrimeAuthorityPolicy {
     }
 
     /**
+     * Five-argument overload that also requires the companion to actually accept {@code mcacrime:*} writes
+     * (e.g. MCA: Reputation's {@code enableCrimeIntegration} switch is on).
+     */
+    public static boolean owns(String kindName, boolean detectionEnabled, boolean integrationEnabled,
+                               boolean bridgeAvailable, boolean companionAcceptsWrites) {
+        return owns(kindName, detectionEnabled, integrationEnabled, bridgeAvailable) && companionAcceptsWrites;
+    }
+
+    /**
      * Whether a claimed deed can actually be filed, which is a stronger question than owning it.
      *
      * <p>The one condition that separates the two is {@code replayPendingOperations}. Every civic write
@@ -78,5 +87,13 @@ public final class CrimeAuthorityPolicy {
     public static boolean canDeliver(String kindName, boolean detectionEnabled, boolean integrationEnabled,
                                      boolean bridgeAvailable, boolean deliveryPumpEnabled) {
         return owns(kindName, detectionEnabled, integrationEnabled, bridgeAvailable) && deliveryPumpEnabled;
+    }
+
+    /** Six-argument overload requiring both {@code companionAcceptsWrites} and {@code deliveryPumpEnabled}. */
+    public static boolean canDeliver(String kindName, boolean detectionEnabled, boolean integrationEnabled,
+                                     boolean bridgeAvailable, boolean companionAcceptsWrites,
+                                     boolean deliveryPumpEnabled) {
+        return owns(kindName, detectionEnabled, integrationEnabled, bridgeAvailable, companionAcceptsWrites)
+                && deliveryPumpEnabled;
     }
 }

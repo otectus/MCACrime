@@ -2,6 +2,7 @@ package dev.otectus.mcacrime.client.screen.widget;
 
 import dev.otectus.mcacrime.client.screen.CrimeSprites;
 import dev.otectus.mcacrime.client.screen.PanelColours;
+import dev.otectus.mcacrime.client.screen.ScreenText;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -33,8 +34,8 @@ public final class CrimeHeaderWidget extends AbstractWidget {
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         Font font = Minecraft.getInstance().font;
         int textY = getY() + (getHeight() - font.lineHeight) / 2;
-        graphics.drawString(font, getMessage().copy().withStyle(style -> style.withBold(true)),
-                getX(), textY, PanelColours.TEXT_MUTED, false);
+        ScreenText.drawFitted(graphics, font, getMessage().copy().withStyle(style -> style.withBold(true)),
+                getX(), textY, getWidth(), PanelColours.TEXT_MUTED);
 
         // A rule under the heading rather than a filled bar behind it: on a light panel a filled
         // heading competes with the rows it is supposed to be organising.

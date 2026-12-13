@@ -53,6 +53,10 @@ public final class RestraintServerEvents {
         if (server == null) {
             return;
         }
+        // Lockpick sessions drain on the server clock rather than on a client's frame rate, which is
+        // the whole reinterpretation of §3.5: a slow machine must not make a lock easier. Run before
+        // RestraintService ticks so restraint/session transitions see up-to-date lockpick outcomes.
+        dev.otectus.mcacrime.lockpick.LockpickService.serverTick(server);
         RestraintService.serverTick(server);
         // Rig republication: Townstead stage changes first, a bounded low-frequency slice after (0.8.0 A3).
         RestraintSyncService.tickRigs(server);
@@ -61,9 +65,6 @@ public final class RestraintServerEvents {
         // Serious NPC crime and the return of goods stolen from villagers (0.8.0 review F).
         dev.otectus.mcacrime.npccrime.NpcCrimeDirector.tick(server);
         dev.otectus.mcacrime.npccrime.NpcEscrowDelivery.tick(server);
-        // Lockpick sessions drain on the server clock rather than on a client's frame rate, which is
-        // the whole reinterpretation of §3.5: a slow machine must not make a lock easier.
-        dev.otectus.mcacrime.lockpick.LockpickService.serverTick(server);
         if (++npcCustodyCounter >= NPC_CUSTODY_INTERVAL_TICKS) {
             npcCustodyCounter = 0;
             CustodyService.tickNpcCaptives(server, NPC_CUSTODY_INTERVAL_TICKS);
@@ -127,6 +128,7 @@ public final class RestraintServerEvents {
                 || living.getServer() == null) {
             return;
         }
+        dev.otectus.mcacrime.ledger.CaseLifecycleService.drainPendingForNpc(living);
         net.minecraft.world.effect.MobEffect badge = dev.otectus.mcacrime.effect.CrimeEffects.RESTRAINED.orElse(null);
         if (badge == null || !living.hasEffect(badge)) {
             return;

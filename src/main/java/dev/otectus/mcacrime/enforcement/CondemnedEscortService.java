@@ -426,6 +426,20 @@ public final class CondemnedEscortService {
         TetherService.endEscort(server, captiveId, TetherService.DetachReason.ADMINISTRATIVE);
         JailEscortNavigation.forget(captiveId);
         CrimeDebug.crime("the condemned escort of {} ended: {}", captiveId, why);
+        if (living(server, captiveId) instanceof net.minecraft.server.level.ServerPlayer player && player.isAlive()) {
+            CustodyRecord held = data == null ? null : data.getCustody(captiveId);
+            if (held != null && held.isLawful() && DetentionService.forSubject(data, captiveId).isEmpty()
+                    && ExecutionAuthorization.pending(captiveId, server.overworld().getGameTime()).isEmpty()) {
+                var jail = dev.otectus.mcacrime.state.CrimeCapabilities.get(player)
+                        .map(dev.otectus.mcacrime.state.PlayerCrimeData::getJail).orElse(null);
+                if (jail != null && !jail.isEscaped() && jail.hasValidAnchor()
+                        && !dev.otectus.mcacrime.jail.JailRegion.contains(jail.getJailAnchor(),
+                                jail.getJailRadius(), jail.getJailDim(), player.blockPosition(),
+                                player.level().dimension().location())) {
+                    dev.otectus.mcacrime.jail.JailService.recapture(player);
+                }
+            }
+        }
     }
 
     /**

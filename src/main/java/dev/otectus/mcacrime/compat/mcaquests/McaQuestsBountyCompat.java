@@ -102,47 +102,59 @@ public final class McaQuestsBountyCompat implements BountyQuestBridge {
 
     @Override
     public void publish(BountyContract contract) {
-        // Nothing to create: the quest is permanent and offers itself as soon as the board is not
-        // empty. Logged because "why is the guard offering that" is a question worth being able to
-        // answer from a log rather than from a save file.
-        CrimeDebug.compat("MCA: Quests bounty board now carries {} ({})", contract.targetName(),
-                contract.contractId());
-        // A new posting can also take work away: a hunter who has just earned their own warrant now
-        // sees a board that is, for them, empty, so their copy is failed here rather than left to sit
-        // as a quest they could never be paid for.
-        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
-        if (server != null) {
-            failHolders(server, null);
+        try {
+            // Nothing to create: the quest is permanent and offers itself as soon as the board is not
+            // empty. Logged because "why is the guard offering that" is a question worth being able to
+            // answer from a log rather than from a save file.
+            CrimeDebug.compat("MCA: Quests bounty board now carries {} ({})", contract.targetName(),
+                    contract.contractId());
+            // A new posting can also take work away: a hunter who has just earned their own warrant now
+            // sees a board that is, for them, empty, so their copy is failed here rather than left to sit
+            // as a quest they could never be paid for.
+            MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+            if (server != null) {
+                failHolders(server, null);
+            }
+        } catch (Throwable t) {
+            McaCrime.LOGGER.debug("MCA: Crime - publishing bounty contract update to MCA: Quests threw; ignoring", t);
         }
     }
 
     @Override
     public void onBountyResolved(BountyResolution resolution) {
-        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
-        if (server == null) {
-            return;
+        try {
+            MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+            if (server == null) {
+                return;
+            }
+            ServerPlayer claimant = server.getPlayerList().getPlayer(resolution.claimant());
+            if (claimant != null) {
+                // The signal, not a completion: MCA: Quests advances every matching objective, applies its
+                // own rewards and runs its own turn-in. The principal has already been paid by MCA: Crime.
+                QuestManager.notifyExternalObjective(claimant, SIGNAL, null);
+            }
+            // No board-wide check here: whether anything is left to collect is a per-holder question, and
+            // failHolders asks it for each of them in turn.
+            failHolders(server, claimant == null ? null : claimant.getUUID());
+        } catch (Throwable t) {
+            McaCrime.LOGGER.debug("MCA: Crime - notifying MCA: Quests of bounty resolution threw; ignoring", t);
         }
-        ServerPlayer claimant = server.getPlayerList().getPlayer(resolution.claimant());
-        if (claimant != null) {
-            // The signal, not a completion: MCA: Quests advances every matching objective, applies its
-            // own rewards and runs its own turn-in. The principal has already been paid by MCA: Crime.
-            QuestManager.notifyExternalObjective(claimant, SIGNAL, null);
-        }
-        // No board-wide check here: whether anything is left to collect is a per-holder question, and
-        // failHolders asks it for each of them in turn.
-        failHolders(server, claimant == null ? null : claimant.getUUID());
     }
 
     @Override
     public void invalidate(UUID contractId) {
-        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
-        if (server == null) {
-            return;
+        try {
+            MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+            if (server == null) {
+                return;
+            }
+            // The contract is a board, not a target, so one posting closing leaves every accepted copy
+            // playable — for the holders who still have something to claim. That is decided per holder,
+            // because a holder whose only remaining posting is their own has nothing claimable at all.
+            failHolders(server, null);
+        } catch (Throwable t) {
+            McaCrime.LOGGER.debug("MCA: Crime - invalidating bounty contract copy in MCA: Quests threw; ignoring", t);
         }
-        // The contract is a board, not a target, so one posting closing leaves every accepted copy
-        // playable — for the holders who still have something to claim. That is decided per holder,
-        // because a holder whose only remaining posting is their own has nothing claimable at all.
-        failHolders(server, null);
     }
 
     // ------------------------------------------------------------------ holders
@@ -158,13 +170,17 @@ public final class McaQuestsBountyCompat implements BountyQuestBridge {
         if (!(event.getEntity() instanceof ServerPlayer player) || player.getServer() == null) {
             return;
         }
-        QuestDefinition definition = QuestDefinitions.resolve(QUEST_ID).orElse(null);
-        PlayerQuestData data = QuestCapabilities.get(player).orElse(null);
-        if (definition == null || data == null) {
-            return;
+        try {
+            QuestDefinition definition = QuestDefinitions.resolve(QUEST_ID).orElse(null);
+            PlayerQuestData data = QuestCapabilities.get(player).orElse(null);
+            if (definition == null || data == null) {
+                return;
+            }
+            BountyCopyReconciler.reconcile(List.of(new QuestHolder(player, data, definition)), null,
+                    board(player.getServer()));
+        } catch (Throwable t) {
+            McaCrime.LOGGER.debug("MCA: Crime - reconciling bounty contracts on login threw; ignoring", t);
         }
-        BountyCopyReconciler.reconcile(List.of(new QuestHolder(player, data, definition)), null,
-                board(player.getServer()));
     }
 
     /**
@@ -225,12 +241,16 @@ public final class McaQuestsBountyCompat implements BountyQuestBridge {
 
         @Override
         public boolean satisfied(ActiveQuest copy) {
-            List<QuestObjective> objectives = copy.resolve(definition).objectives();
-            for (int i = 0; i < objectives.size(); i++) {
-                if (objectives.get(i) instanceof BountyObjective bounty
-                        && bounty.isSatisfied(player, copy.progress(i))) {
-                    return true;
+            try {
+                List<QuestObjective> objectives = copy.resolve(definition).objectives();
+                for (int i = 0; i < objectives.size(); i++) {
+                    if (objectives.get(i) instanceof BountyObjective bounty
+                            && bounty.isSatisfied(player, copy.progress(i))) {
+                        return true;
+                    }
                 }
+            } catch (Throwable t) {
+                McaCrime.LOGGER.debug("MCA: Crime - checking bounty satisfaction threw; ignoring", t);
             }
             return false;
         }

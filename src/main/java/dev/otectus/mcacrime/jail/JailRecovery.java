@@ -147,7 +147,9 @@ public final class JailRecovery {
             if (phase == ArrestPhase.JAILED) {
                 found.add(Finding.STALE_ARREST_PHASE);
             }
-            if (custody != null && custody.isLawful() && orphanedLawfulCustody(custody, phase)) {
+            if ((custody != null && custody.isLawful() && orphanedLawfulCustody(custody, phase))
+                    || (dev.otectus.mcacrime.facility.PermanentJails.holds(server, player.getUUID())
+                            && !ArrestPhases.inProgress(phase))) {
                 found.add(Finding.ORPHAN_CUSTODY);
             }
         }
@@ -192,6 +194,7 @@ public final class JailRecovery {
                 }
                 case ORPHAN_HOLDING_CELL -> HoldingCellService.releaseAndDismantle(server, player);
                 case ORPHAN_CUSTODY -> {
+                    dev.otectus.mcacrime.facility.PermanentJails.releaseFor(server, player.getUUID());
                     if (jail != null && jail.isEscaped()) {
                         CustodyService.releaseLawfulEscape(server, player.getUUID());
                     } else {

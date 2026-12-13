@@ -92,16 +92,21 @@ public final class SentenceDisposition {
             return null;
         }
         boolean pardoned = false;
+        boolean dismissed = false;
         boolean allFined = true;
         for (Resolution resolution : boundResolutions) {
             if (resolution == null || resolution == Resolution.UNRESOLVED || resolution == Resolution.ESCAPED) {
                 return null;
             }
             pardoned |= resolution == Resolution.PARDONED;
+            dismissed |= resolution == Resolution.DISMISSED;
             allFined &= resolution == Resolution.FINED;
         }
         if (pardoned) {
             return ReleaseReason.PARDON;
+        }
+        if (dismissed) {
+            return ReleaseReason.ADMIN;
         }
         return allFined ? ReleaseReason.BAILED : null;
     }

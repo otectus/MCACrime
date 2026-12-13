@@ -61,6 +61,10 @@ public final class DecreeCommand {
 
     private static int issue(CommandContext<CommandSourceStack> ctx, String rawReason) throws CommandSyntaxException {
         ServerPlayer issuer = ctx.getSource().getPlayerOrException();
+        if (!dev.otectus.mcacrime.network.ActionValidation.actionable(issuer)) {
+            ctx.getSource().sendFailure(Component.translatable("mcacrime.action.invalid_target"));
+            return 0;
+        }
         ServerPlayer target = EntityArgument.getPlayer(ctx, "target");
         DecreeReason reason = DecreeReason.parse(rawReason).orElse(null);
         if (reason == null) {
@@ -78,6 +82,10 @@ public final class DecreeCommand {
 
     private static int withdraw(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         ServerPlayer actor = ctx.getSource().getPlayerOrException();
+        if (!dev.otectus.mcacrime.network.ActionValidation.actionable(actor)) {
+            ctx.getSource().sendFailure(Component.translatable("mcacrime.action.invalid_target"));
+            return 0;
+        }
         Collection<GameProfile> profiles = GameProfileArgument.getGameProfiles(ctx, "target");
         if (profiles.size() != 1) {
             ctx.getSource().sendFailure(Component.translatable("mcacrime.decree.refused.target_unknown"));

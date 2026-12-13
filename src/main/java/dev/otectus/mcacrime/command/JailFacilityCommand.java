@@ -9,7 +9,11 @@ import dev.otectus.mcacrime.facility.JailProvisioning;
 import dev.otectus.mcacrime.facility.PermanentJail;
 import dev.otectus.mcacrime.facility.PermanentJailStore;
 import dev.otectus.mcacrime.facility.PermanentJails;
+import dev.otectus.mcacrime.facility.SettlementIdentityResolver;
+import dev.otectus.mcacrime.facility.SettlementRecord;
+import dev.otectus.mcacrime.jail.SafeCustodyDestination;
 import dev.otectus.mcacrime.state.world.CrimeWorldData;
+import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -19,6 +23,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 
 import java.util.Arrays;
+import java.util.Locale;
 import java.util.OptionalInt;
 
 /**
@@ -69,10 +74,29 @@ public final class JailFacilityCommand {
                                         .then(Commands.argument("name", StringArgumentType.word())
                                                 .executes(ctx -> register(ctx,
                                                         StringArgumentType.getString(ctx, "name")))))))
+                .then(Commands.literal("inspect").executes(JailFacilityCommand::inspect))
                 .then(Commands.literal("retire")
                         .requires(src -> src.hasPermission(3))
                         .then(Commands.argument("id", StringArgumentType.word())
-                                .executes(JailFacilityCommand::retire)));
+                                .executes(JailFacilityCommand::retire)))
+                .then(Commands.literal("settlements")
+                        .executes(ctx -> listSettlements(ctx, "all"))
+                        .then(Commands.argument("filter", StringArgumentType.word())
+                                .suggests((ctx, b) -> SharedSuggestionProvider.suggest(
+                                        java.util.List.of("all", "pending", "failed", "deferred", "ready"), b))
+                                .executes(ctx -> listSettlements(ctx, StringArgumentType.getString(ctx, "filter")))))
+                .then(Commands.literal("retry")
+                        .requires(src -> src.hasPermission(3))
+                        .executes(ctx -> retrySettlement(ctx, "here"))
+                        .then(Commands.argument("target", StringArgumentType.greedyString())
+                                .executes(ctx -> retrySettlement(ctx, StringArgumentType.getString(ctx, "target")))))
+                .then(Commands.literal("backfill")
+                        .then(Commands.literal("preview").executes(JailFacilityCommand::backfillPreview))
+                        .then(Commands.literal("status").executes(JailFacilityCommand::backfillStatus))
+                        .then(Commands.literal("start").requires(src -> src.hasPermission(3))
+                                .executes(JailFacilityCommand::backfillStart))
+                        .then(Commands.literal("stop").requires(src -> src.hasPermission(3))
+                                .executes(JailFacilityCommand::backfillStop)));
     }
 
     private static PermanentJailStore store(CommandContext<CommandSourceStack> ctx) {
@@ -142,12 +166,18 @@ public final class JailFacilityCommand {
         ServerLevel level = ctx.getSource().getLevel();
         BlockPos at = BlockPos.containing(ctx.getSource().getPosition());
         OptionalInt village = JailCommissioning.villageAt(level, at);
-        if (village.isEmpty()) {
-            ctx.getSource().sendFailure(Component.translatable("mcacrime.facility.commission.no_village"));
-            return 0;
+        int villageId = village.orElse(-1);
+        BlockPos center = villageId >= 0 ? JailCommissioning.centerOf(level, villageId, at) : at;
+        if (villageId < 0) {
+            SettlementRecord nearest = SettlementIdentityResolver.resolveForPosition(level, store(ctx), at).orElse(null);
+            if (nearest == null) {
+                ctx.getSource().sendFailure(Component.translatable("mcacrime.facility.commission.no_village"));
+                return 0;
+            }
+            center = nearest.center();
+            villageId = nearest.linkedMcaVillageId();
         }
-        BlockPos center = JailCommissioning.centerOf(level, village.getAsInt(), at);
-        JailCommissioning.Outcome outcome = JailCommissioning.commission(level, village.getAsInt(), center, name);
+        JailCommissioning.Outcome outcome = JailCommissioning.commission(level, villageId, center, name);
         if (outcome.jail() == null) {
             ctx.getSource().sendFailure(Component.translatable("mcacrime.facility.commission.refused."
                     + outcome.refusal().name().toLowerCase(java.util.Locale.ROOT)));
@@ -172,11 +202,58 @@ public final class JailFacilityCommand {
         PermanentJail jail = result.jail();
         ctx.getSource().sendSuccess(() -> Component.translatable("mcacrime.facility.register.done",
                 jail.slots().size(), jail.entrance().toShortString()), true);
+        for (Component warning : PermanentJails.mcaBlueprintWarnings(ctx.getSource().getLevel(), jail.min(), jail.max())) {
+            ctx.getSource().sendSuccess(() -> warning.copy().withStyle(net.minecraft.ChatFormatting.YELLOW), false);
+        }
         return 1;
+    }
+
+    private static int inspect(CommandContext<CommandSourceStack> ctx) {
+        PermanentJailStore store = store(ctx);
+        ServerLevel level = ctx.getSource().getLevel();
+        int count = 0;
+        long now = level.getGameTime();
+        for (PermanentJail jail : store.jails()) {
+            if (!jail.active() || !jail.dimension().equals(level.dimension().location())) {
+                continue;
+            }
+            count++;
+            int free = PermanentJails.freeCells(ctx.getSource().getServer(), jail);
+            ctx.getSource().sendSuccess(() -> Component.translatable("mcacrime.facility.jails.row",
+                    jail.id().toString().substring(0, 8), jail.name(), jail.origin().name().toLowerCase(Locale.ROOT),
+                    jail.state().name().toLowerCase(Locale.ROOT), jail.dimension().toString(),
+                    jail.entrance().toShortString(), jail.villageId(), free, jail.slots().size()), false);
+            ctx.getSource().sendSuccess(() -> Component.literal("  style=" + jail.styleId()
+                    + " template=" + (jail.templateId().isEmpty() ? "builtin" : jail.templateId())
+                    + " settlement=" + (jail.settlementId().isEmpty() ? "manual/legacy" : jail.settlementId())
+                    + (jail.abandoned() ? " [abandoned]" : "")
+                    + (jail.intakeDeferred() ? " [intake_deferred]" : "")), false);
+            for (PermanentJail.Slot slot : jail.slots()) {
+                var occ = store.at(jail.id(), slot.index(), now);
+                boolean loaded = level.isLoaded(slot.stand()) && (slot.door() == null || level.isLoaded(slot.door()));
+                String health = !slot.valid() ? "INVALID"
+                        : !loaded ? "UNLOADED"
+                        : !PermanentJails.isSlotDoorHealthy(level, slot) ? "BROKEN_DOOR"
+                        : SafeCustodyDestination.validate(level, slot.stand(), 1).isEmpty() ? "OBSTRUCTED_STAND"
+                        : "OK";
+                String occText = occ == null ? "free"
+                        : (occ.occupied() ? "occupied by " : "reserved for ") + occ.prisoner().toString().substring(0, 8);
+                ctx.getSource().sendSuccess(() -> Component.literal("  slot #" + slot.index()
+                        + " stand=" + slot.stand().toShortString()
+                        + " [" + health + ", " + occText + "]")
+                        .withStyle("OK".equals(health) || "UNLOADED".equals(health)
+                                ? ChatFormatting.GRAY : ChatFormatting.RED), false);
+            }
+            for (Component warning : PermanentJails.mcaBlueprintWarnings(level, jail.min(), jail.max())) {
+                ctx.getSource().sendSuccess(() -> warning.copy().withStyle(ChatFormatting.YELLOW), false);
+            }
+        }
+        return count;
     }
 
     private static int retire(CommandContext<CommandSourceStack> ctx) {
         String raw = StringArgumentType.getString(ctx, "id");
+        String rawLower = raw.toLowerCase(Locale.ROOT);
         PermanentJailStore store = store(ctx);
         PermanentJail exact = null;
         java.util.List<PermanentJail> matches = new java.util.ArrayList<>();
@@ -186,7 +263,7 @@ public final class JailFacilityCommand {
                 exact = jail;
                 break;
             }
-            if (full.startsWith(raw)) {
+            if (full.toLowerCase(Locale.ROOT).startsWith(rawLower)) {
                 matches.add(jail);
             }
         }
@@ -219,4 +296,135 @@ public final class JailFacilityCommand {
         return 1;
     }
 
+    private static int listSettlements(CommandContext<CommandSourceStack> ctx, String filter) {
+        PermanentJailStore store = store(ctx);
+        ServerLevel level = ctx.getSource().getLevel();
+        String mode = filter.toLowerCase(Locale.ROOT);
+        long now = level.getGameTime();
+        int shown = 0;
+        for (SettlementRecord rec : store.settlementsIn(level.dimension().location())) {
+            boolean match = switch (mode) {
+                case "pending" -> rec.status() == SettlementRecord.Status.PENDING;
+                case "failed" -> rec.status() == SettlementRecord.Status.FAILED_NO_SITE;
+                case "deferred" -> rec.status() == SettlementRecord.Status.DEFERRED_ABANDONED;
+                case "ready" -> rec.status() == SettlementRecord.Status.COMMISSIONED
+                        || rec.status() == SettlementRecord.Status.ADOPTED;
+                default -> true;
+            };
+            if (!match) continue;
+            shown++;
+            long wait = Math.max(0L, rec.nextRetryTick() - now);
+            ctx.getSource().sendSuccess(() -> Component.literal(String.format(
+                    " - %s | %s/%s (%s) @ %s | %s%s%s",
+                    rec.id(), rec.providerId(), rec.styleId(), rec.elevationMode().name().toLowerCase(Locale.ROOT),
+                    rec.center().toShortString(), rec.status().name().toLowerCase(Locale.ROOT),
+                    rec.pendingReason().isEmpty() ? "" : " [" + rec.pendingReason() + "]",
+                    wait > 0 ? " retry=" + wait + "t" : "")), false);
+        }
+        int finalShown = shown;
+        ctx.getSource().sendSuccess(() -> Component.literal("Settlements shown in " + level.dimension().location()
+                + " (filter=" + mode + "): " + finalShown + "/" + store.settlementsIn(level.dimension().location()).size()), false);
+        return shown;
+    }
+
+    private static int retrySettlement(CommandContext<CommandSourceStack> ctx, String target) {
+        ServerLevel level = ctx.getSource().getLevel();
+        BlockPos near = BlockPos.containing(ctx.getSource().getPosition());
+        JailCommissioning.RetryResult res = JailCommissioning.retrySettlement(level, target, near);
+        if (!res.found() || !res.attempted()) {
+            ctx.getSource().sendFailure(Component.literal(res.message()));
+            return 0;
+        }
+        ctx.getSource().sendSuccess(() -> Component.literal("Retry outcome: " + res.message()), true);
+        return 1;
+    }
+
+    private static int backfillPreview(CommandContext<CommandSourceStack> ctx) {
+        PermanentJailStore store = store(ctx);
+        int eligible = 0;
+        int deferred = 0;
+        int demolished = 0;
+        int excluded = 0;
+        int ready = 0;
+        for (SettlementRecord rec : store.settlements()) {
+            switch (rec.status()) {
+                case PENDING, FAILED_NO_SITE -> eligible++;
+                case DEFERRED_ABANDONED -> deferred++;
+                case DEMOLISHED -> demolished++;
+                case EXCLUDED -> excluded++;
+                case COMMISSIONED, ADOPTED -> ready++;
+            }
+        }
+        int finalEligible = eligible;
+        int finalReady = ready;
+        int finalDeferred = deferred;
+        int finalDemolished = demolished;
+        int finalExcluded = excluded;
+        ctx.getSource().sendSuccess(() -> Component.literal("Backfill preview: policy=" + store.policy()
+                + ", active=" + store.backfillActive()
+                + ", eligible=" + finalEligible
+                + ", alreadyReady=" + finalReady
+                + ", deferredAbandoned=" + finalDeferred
+                + ", demolishedSkipped=" + finalDemolished
+                + ", excludedSkipped=" + finalExcluded
+                + " (will not regenerate chunks)."), false);
+        return eligible;
+    }
+
+    private static int backfillStart(CommandContext<CommandSourceStack> ctx) {
+        PermanentJailStore store = store(ctx);
+        if (store.policy() == JailProvisioning.LEGACY_TEMPORARY) {
+            ctx.getSource().sendFailure(Component.literal(
+                    "Backfill refused while policy is LEGACY_TEMPORARY. Run '/crime facility policy prefer_permanent' first."));
+            return 0;
+        }
+        if (!store.setBackfillActive(true)) {
+            ctx.getSource().sendFailure(Component.translatable("mcacrime.facility.read_only"));
+            return 0;
+        }
+        // Reset cooldown timers on non-terminal settlements so loaded settlements advance smoothly.
+        long now = ctx.getSource().getLevel().getGameTime();
+        int queued = 0;
+        for (SettlementRecord rec : store.settlements()) {
+            if (rec.status() == SettlementRecord.Status.PENDING || rec.status() == SettlementRecord.Status.FAILED_NO_SITE) {
+                store.putSettlement(rec.withSearchProgress(0, 0L, "backfill_queued", SettlementRecord.Status.PENDING, now));
+                queued++;
+            }
+        }
+        int finalQueued = queued;
+        ctx.getSource().sendSuccess(() -> Component.literal("Started opt-in backfill across " + finalQueued
+                + " discovered settlement(s). No chunks will be force-loaded or regenerated."), true);
+        return 1;
+    }
+
+    private static int backfillStop(CommandContext<CommandSourceStack> ctx) {
+        if (!store(ctx).setBackfillActive(false)) {
+            ctx.getSource().sendFailure(Component.translatable("mcacrime.facility.read_only"));
+            return 0;
+        }
+        ctx.getSource().sendSuccess(() -> Component.literal("Stopped opt-in jail backfill."), true);
+        return 1;
+    }
+
+    private static int backfillStatus(CommandContext<CommandSourceStack> ctx) {
+        PermanentJailStore store = store(ctx);
+        int pending = 0;
+        int failed = 0;
+        int ready = 0;
+        for (SettlementRecord rec : store.settlements()) {
+            switch (rec.status()) {
+                case PENDING -> pending++;
+                case FAILED_NO_SITE -> failed++;
+                case COMMISSIONED, ADOPTED -> ready++;
+                default -> { }
+            }
+        }
+        int fP = pending;
+        int fF = failed;
+        int fR = ready;
+        ctx.getSource().sendSuccess(() -> Component.literal("Backfill status: active=" + store.backfillActive()
+                + ", policy=" + store.policy()
+                + ", ready=" + fR + ", pending=" + fP + ", failed=" + fF), false);
+        return store.backfillActive() ? 1 : 0;
+    }
 }

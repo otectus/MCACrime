@@ -1,8 +1,13 @@
 package dev.otectus.mcacrime.npccrime;
 
+import dev.otectus.mcacrime.activity.CrimeActivityOperation;
+import dev.otectus.mcacrime.activity.CrimeActivityView;
+import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
+import java.util.EnumSet;
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -14,6 +19,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * soon" on every pass for the rest of the save.
  */
 class NpcCrimeSchedulingTest {
+
+    @Test
+    void captorOwnNpcCrimeClaimDoesNotSelfPreemptActiveCaptivity() {
+        UUID actor = UUID.randomUUID();
+        ResourceLocation dim = ResourceLocation.tryParse("minecraft:overworld");
+        CrimeActivityView ownClaim = new CrimeActivityView(
+                actor, dim, CrimeActivityView.Kind.NPC_CRIME, "npccrime/NpcCrimeDirector", 1L,
+                CrimeActivityView.Authority.ROUTINE, EnumSet.noneOf(CrimeActivityOperation.class), 200L);
+        CrimeActivityView arrestClaim = new CrimeActivityView(
+                actor, dim, CrimeActivityView.Kind.ARREST, "guard", 2L,
+                CrimeActivityView.Authority.ENFORCEMENT, EnumSet.noneOf(CrimeActivityOperation.class), 200L);
+        CrimeActivityView foreignNpcCrime = new CrimeActivityView(
+                actor, dim, CrimeActivityView.Kind.NPC_CRIME, "other/owner", 3L,
+                CrimeActivityView.Authority.ROUTINE, EnumSet.noneOf(CrimeActivityOperation.class), 200L);
+
+        assertFalse(NpcCrimeDirector.isPreemptedByOtherActivity(null));
+        assertFalse(NpcCrimeDirector.isPreemptedByOtherActivity(ownClaim),
+                "director's own NPC_CRIME claim must not cancel active kidnapping");
+        assertTrue(NpcCrimeDirector.isPreemptedByOtherActivity(arrestClaim));
+        assertTrue(NpcCrimeDirector.isPreemptedByOtherActivity(foreignNpcCrime));
+    }
 
     @Test
     void aVillageThatNeverHadAnEpisodeMayStartOne() {
@@ -38,14 +64,21 @@ class NpcCrimeSchedulingTest {
     }
 
     @Test
-    void theDrawnKindIsTriedFirstThenTheOthersInOrder() {
-        List<NpcCrimeEpisode.Kind> all = List.of(NpcCrimeEpisode.Kind.THEFT, NpcCrimeEpisode.Kind.ASSAULT,
-                NpcCrimeEpisode.Kind.KIDNAP);
-        assertEquals(List.of(NpcCrimeEpisode.Kind.ASSAULT, NpcCrimeEpisode.Kind.KIDNAP, NpcCrimeEpisode.Kind.THEFT),
-                NpcCrimeDirector.attemptOrder(all, 1));
-        assertEquals(all, NpcCrimeDirector.attemptOrder(all, 0));
-        assertEquals(List.of(NpcCrimeEpisode.Kind.THEFT), NpcCrimeDirector.attemptOrder(
-                List.of(NpcCrimeEpisode.Kind.THEFT), 2), "one enabled kind is the only attempt");
-        assertTrue(NpcCrimeDirector.attemptOrder(List.of(), 0).isEmpty());
+    void viableKindsAreEquallyLikelyWhenAnotherKindIsUnavailable() {
+        var theft = NpcCrimeEpisode.Kind.THEFT;
+        var assault = NpcCrimeEpisode.Kind.ASSAULT;
+        var kidnap = NpcCrimeEpisode.Kind.KIDNAP;
+        int assaults = 0;
+        int kidnappings = 0;
+        for (int draw = 0; draw < 6; draw++) {
+            int seed = draw;
+            var order = new java.util.ArrayList<>(List.of(theft, assault, kidnap));
+            NpcCrimeDirector.shuffle(order, bound -> bound == 3 ? seed / 2 : seed % 2);
+            if (order.stream().filter(kind -> kind != theft).findFirst().orElseThrow() == assault) assaults++;
+            else kidnappings++;
+        }
+
+        assertEquals(3, assaults);
+        assertEquals(3, kidnappings);
     }
 }

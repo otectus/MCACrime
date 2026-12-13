@@ -1,8 +1,11 @@
 package dev.otectus.mcacrime.ransom;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -36,5 +39,32 @@ public final class PayerResolver {
         return villageFallbackEnabled
                 ? Optional.of(new Candidate(null, PayerTier.VILLAGE_AUTHORITY, true, true))
                 : Optional.empty();
+    }
+
+    /**
+     * Deduplicated candidate queue in strict §8.5 priority order (including all eligible reachable
+     * candidates so a refusal, insufficient balance, or timeout advances to the next candidate),
+     * ending with {@link PayerTier#VILLAGE_AUTHORITY} when enabled.
+     */
+    public static List<Candidate> orderedCandidates(List<Candidate> candidates, boolean villageFallbackEnabled) {
+        List<Candidate> ordered = new ArrayList<>();
+        Set<UUID> seen = new HashSet<>();
+        for (PayerTier tier : PayerTier.familyOrder()) {
+            for (Candidate c : candidates) {
+                if (c.tier() != tier || !c.reachable() || c.uuid() == null) {
+                    continue;
+                }
+                if (!c.isAdult() && tier == PayerTier.ADULT_CHILD) {
+                    continue;
+                }
+                if (seen.add(c.uuid())) {
+                    ordered.add(c);
+                }
+            }
+        }
+        if (villageFallbackEnabled) {
+            ordered.add(new Candidate(null, PayerTier.VILLAGE_AUTHORITY, true, true));
+        }
+        return List.copyOf(ordered);
     }
 }

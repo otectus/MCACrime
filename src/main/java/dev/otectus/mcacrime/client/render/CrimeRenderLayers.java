@@ -72,12 +72,17 @@ public final class CrimeRenderLayers {
      *
      * <p>The casts are unavoidable: the registry hands out {@code EntityType<?>} and the event's
      * lookup wants a bound on {@code LivingEntity}, so the generic identity is lost at the boundary
-     * either way. Every one of them is guarded by a runtime check immediately before it, and a type
-     * that is not a living humanoid returns without touching anything.
+     * either way. Older Forge versions cast the registered renderer inside the lookup itself.
      */
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static void attach(EntityRenderersEvent.AddLayers event, EntityType<?> type) {
-        Object found = event.getRenderer((EntityType<? extends LivingEntity>) type);
+        Object found;
+        try {
+            found = event.getRenderer((EntityType<? extends LivingEntity>) type);
+        } catch (ClassCastException nonLivingRenderer) {
+            // Forge 47.3 and earlier cast the lookup result before returning it, including MCA cribs.
+            return;
+        }
         if (!(found instanceof LivingEntityRenderer<?, ?> renderer)
                 || !(renderer.getModel() instanceof HumanoidModel<?>)) {
             return;

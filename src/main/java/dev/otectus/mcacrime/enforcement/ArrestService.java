@@ -177,6 +177,8 @@ public final class ArrestService {
                 && held.getOwner().type() == CustodyOwnerType.BOUNTY_HUNTER
                 ? held.getOwner().ownerUuid().orElse(null)
                 : null;
+        boolean officerHeld = held != null && held.getOwner() != null
+                && held.getOwner().type() == CustodyOwnerType.OFFICER;
 
         McaCrimeConfig.Common c = McaCrimeConfig.COMMON;
         long heat = sentencingHeat.orElseGet(() -> CrimeState.getHeat(player));
@@ -193,6 +195,8 @@ public final class ArrestService {
             sentence = Math.max(sentence, Math.min(c.maxJailCommandTicks.get(),
                     dev.otectus.mcacrime.decree.DecreeService.sentenceTicks(server, decree)));
         }
+        sentence = SentenceAssignmentService.applyPriorServedCredit(
+                CrimeWorldData.get(server), assessedCaseIds, sentence);
         // A sentence already running is resumed, never re-priced. Recapture puts the prisoner back in
         // the jail they left; when that jail was a built cell, it came down with the escape, so there
         // is nothing to put them back in and the arrest raises a fresh cell for the same term instead:
@@ -247,7 +251,7 @@ public final class ArrestService {
 
         UUID custodian = arrestingResponder == null ? player.getUUID() : arrestingResponder.getUUID();
         boolean inCustody;
-        if (hunter != null || (resuming != null && held != null && held.isLawful())) {
+        if (hunter != null || officerHeld || (resuming != null && held != null && held.isLawful())) {
             // Already in lawful custody, so captureLawful would refuse. Custody passes from the hunter
             // -- or from the jail an escaped prisoner is still on the books of -- to the law in place,
             // exactly as it does at the end of an escort.
@@ -284,6 +288,20 @@ public final class ArrestService {
                 CrimeWorldData.get(server).bindSentence(player.getUUID(), sentenceId, level.getGameTime(),
                         assessedCaseIds);
             }
+            if (!assessed.isEmpty()) {
+                CrimeWorldData world = CrimeWorldData.get(server);
+                java.util.Map<UUID, Integer> shares = new java.util.LinkedHashMap<>();
+                var prevShare = world.store(dev.otectus.mcacrime.ledger.CaseManagementStore.class)
+                        .sentenceShare(sentenceId);
+                if (prevShare != null) {
+                    shares.putAll(prevShare.caseTickShares());
+                }
+                int perCase = (int) Math.min(Integer.MAX_VALUE, Math.max(1L, sentence / Math.max(1, assessed.size())));
+                for (CrimeRecord rec : assessed) {
+                    shares.putIfAbsent(rec.id(), perCase);
+                }
+                SentenceAssignmentService.recordShares(world, sentenceId, shares, level.getGameTime());
+            }
             dev.otectus.mcacrime.ledger.CapitalSentenceService.mark(CrimeWorldData.get(server),
                     player.getUUID(), sentenceId, false);
         } else {
@@ -299,7 +317,7 @@ public final class ArrestService {
         ArrestStates.transition(player, ArrestPhase.RESTRAINED);
 
         if (!EscortService.beginChecked(player, arrestingResponder, destination, sentence)) {
-            return abort(player, Outcome.NO_CELL, "mcacrime.arrest.no_cell");
+            return abort(player, Outcome.NO_CELL, null);
         }
         player.sendSystemMessage(Component.translatable("mcacrime.arrest.taken"));
         // Serving this term answers the decree; recorded only now that the arrest is real (0.7.8).
@@ -313,6 +331,7 @@ public final class ArrestService {
             // and keeps going has delivered nothing.
             BountyService.resolveCapture(server, hunter, player);
         }
+        dev.otectus.mcacrime.news.CrimeNewsService.onSuspectApprehended(server, assessedCaseIds, level.getGameTime());
         return Outcome.ARRESTED;
     }
 
@@ -482,10 +501,14 @@ public final class ArrestService {
                     ArrestStates.transition(player, ArrestPhase.JAILED);
                 } else {
                     ArrestStates.clear(player);
-                    if (lawful) {
-                        if (pausedEscape) {
-                            CustodyService.releaseLawfulEscape(server, player.getUUID());
-                        } else {
+                    dev.otectus.mcacrime.facility.CrimeFacilityService.releaseFor(server, player.getUUID());
+                    if (pausedEscape) {
+                        dev.otectus.mcacrime.facility.PermanentJails.vacateOnEscape(server, player.getUUID());
+                        CustodyService.releaseLawfulEscape(server, player.getUUID());
+                    } else {
+                        dev.otectus.mcacrime.facility.PermanentJails.releaseFor(server, player.getUUID());
+                        dev.otectus.mcacrime.jail.HoldingCellService.dismantle(server, player.getUUID());
+                        if (lawful) {
                             CustodyService.release(server, player.getUUID(),
                                     dev.otectus.mcacrime.captivity.CustodyReleaseReason.ADMIN);
                         }
@@ -502,6 +525,13 @@ public final class ArrestService {
                 EscortService.complete(player, anchor, sentence, null);
             }
             case RECOVER -> {
+                dev.otectus.mcacrime.facility.CrimeFacilityService.releaseFor(server, player.getUUID());
+                if (pausedEscape) {
+                    dev.otectus.mcacrime.facility.PermanentJails.vacateOnEscape(server, player.getUUID());
+                } else {
+                    dev.otectus.mcacrime.facility.PermanentJails.releaseFor(server, player.getUUID());
+                    dev.otectus.mcacrime.jail.HoldingCellService.dismantle(server, player.getUUID());
+                }
                 if (lawful) {
                     if (pausedEscape) {
                         CustodyService.releaseLawfulEscape(server, player.getUUID());

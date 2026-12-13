@@ -84,6 +84,9 @@ class OptionalClassloadTest {
             new String[] {"dev/otectus/mcacrime/compat/locksreforged/",
                     "dev/otectus/mcacrime/compat/LocksReforgedBridge.class",
                     "dev.otectus.mcacrime.compat.locksreforged.LocksReforgedCompat"},
+            new String[] {"dev/otectus/mcacrime/compat/numismatic/",
+                    "dev/otectus/mcacrime/compat/NumismaticBridge.class",
+                    "dev.otectus.mcacrime.compat.numismatic.NumismaticCurrency"},
             // Townstead is the strictest of the four: its adapter names no Townstead type either, because
             // Townstead's own descriptors carry relocated MCA types and one import would re-link this mod
             // to a single MCA layout. NoTownsteadStaticLinkTest enforces that half; what matters here is
@@ -367,5 +370,46 @@ class OptionalClassloadTest {
         }
         assertTrue(offenders.isEmpty(),
                 "these classes name an optional adapter package and would drag it into a load: " + offenders);
+    }
+
+    @Test
+    void noCommonClassReferencesClientTypes() throws IOException {
+        Path root = compiledClasses();
+        List<String> clientRoots = List.of(
+                "dev/otectus/mcacrime/client/",
+                "dev/otectus/mcacrime/mixin/client/",
+                "dev/otectus/mcacrime/mixin/townstead/client/",
+                "dev/otectus/mcacrime/compat/mca/client/",
+                "dev/otectus/mcacrime/compat/townstead/client/");
+        List<String> strictVanillaClientRefs = List.of(
+                "net/minecraft/client/",
+                "com/mojang/blaze3d/");
+        List<String> modClientBridgeClasses = List.of(
+                "dev/otectus/mcacrime/McaCrime.class",
+                "dev/otectus/mcacrime/McaCrimeConfig$Client.class",
+                "dev/otectus/mcacrime/item/MaskItem.class");
+        List<String> offenders = new ArrayList<>();
+        try (Stream<Path> files = Files.walk(root)) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".class")).toList()) {
+                String relative = normalise(root, file);
+                if (clientRoots.stream().anyMatch(relative::startsWith)) {
+                    continue;
+                }
+                String bytes = new String(Files.readAllBytes(file), StandardCharsets.ISO_8859_1);
+                for (String clientRef : strictVanillaClientRefs) {
+                    if (bytes.contains(clientRef)) {
+                        offenders.add(relative + " -> " + clientRef);
+                    }
+                }
+                boolean isDistGatedBridge = modClientBridgeClasses.contains(relative)
+                        || (relative.startsWith("dev/otectus/mcacrime/network/")
+                        && relative.endsWith("S2CPacket.class"));
+                if (!isDistGatedBridge && bytes.contains("dev/otectus/mcacrime/client/")) {
+                    offenders.add(relative + " -> dev/otectus/mcacrime/client/");
+                }
+            }
+        }
+        assertTrue(offenders.isEmpty(),
+                "common classes must not reference client-only packages: " + offenders);
     }
 }

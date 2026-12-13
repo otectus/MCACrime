@@ -44,7 +44,16 @@ public final class CrimeClientHandlers {
     }
 
     public static void onCaptiveStatus(CaptiveStatusS2CPacket msg) {
-        ClientCaptiveData.update(msg.captive(), msg.lawful(), msg.captor(), msg.capRemainingTicks());
+        boolean wasCaptive = ClientCaptiveData.captive();
+        ClientCaptiveData.update(msg.captive(), msg.lawful(), msg.captor(), msg.capRemainingTicks(),
+                msg.ransomAmount(), msg.ransomCurrencyText(), msg.ransomContact(),
+                msg.ransomExpiresRemainingTicks(), msg.ransomStatus());
+        if (!wasCaptive && msg.captive()) {
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft.screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) {
+                minecraft.setScreen(null);
+            }
+        }
     }
 
     /**
@@ -67,13 +76,16 @@ public final class CrimeClientHandlers {
         }
         boolean captivePanel = msg.kind() == ActionMenuKind.CAPTIVE
                 && McaCrimeConfig.CLIENT.captiveScreenToggle.get();
+        boolean rpgDialogue = current != null && current.getClass().getName().endsWith(".RpgDialogueScreen");
         // The screen being replaced may be a settlement mod's dialogue, which does not treat removal as
         // an ending: it queues itself to reopen over whatever took its place and only restores the
         // camera and the HUD on an explicit close. Saying so here is what makes this an explicit close.
         TownsteadDialogueState.markExternalClose(current);
+        releaseCombatUseState(minecraft);
+        net.minecraft.client.gui.screens.Screen parent = rpgDialogue ? null : current;
         minecraft.setScreen(captivePanel
-                ? new CaptiveActionScreen(msg, current)
-                : new CrimeInteractionScreen(msg, current));
+                ? new CaptiveActionScreen(msg, parent)
+                : new CrimeInteractionScreen(msg, parent));
     }
 
     /** A bail price the player asked for: shown on its own screen, never applied by the client. */
@@ -106,7 +118,16 @@ public final class CrimeClientHandlers {
                 // A timed demand from somebody standing in front of the player. Whatever it takes the
                 // screen away from has to be told that it was taken, or a dialogue queues itself back on
                 // top of the challenge and the player answers a guard they can no longer see.
-                TownsteadDialogueState.markExternalClose(minecraft.screen);
+                net.minecraft.client.gui.screens.Screen oldScreen = minecraft.screen;
+                TownsteadDialogueState.markExternalClose(oldScreen);
+                if (oldScreen != null && dev.otectus.mcacrime.compat.mca.client.McaInteractionScreenBridge
+                        .isInteractScreen(oldScreen.getClass().getName())) {
+                    try {
+                        oldScreen.onClose();
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+                releaseCombatUseState(minecraft);
                 minecraft.setScreen(new GuardChallengeScreen());
             } else if (minecraft.screen instanceof GuardChallengeScreen screen) {
                 screen.refreshOffer();
@@ -179,6 +200,9 @@ public final class CrimeClientHandlers {
 
     public static void onServerRules(dev.otectus.mcacrime.network.ServerRulesS2CPacket msg) {
         dev.otectus.mcacrime.network.ServerRulesView.set(msg);
+        if (Minecraft.getInstance().screen instanceof dev.otectus.mcacrime.client.screen.FieldGuideScreen guide) {
+            guide.refreshRules();
+        }
     }
 
     /** Opens the field guide (0.8.0 review B1) at the chapter the server named, or where the reader left it. */
@@ -216,8 +240,16 @@ public final class CrimeClientHandlers {
 
     /** The server opened a lockpick session: show the dial. */
     public static void onLockpickBegin(dev.otectus.mcacrime.network.LockpickBeginS2CPacket msg) {
-        net.minecraft.client.Minecraft.getInstance().setScreen(
-                new dev.otectus.mcacrime.client.screen.LockpickScreen(msg));
+        Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        releaseCombatUseState(mc);
+        mc.setScreen(new dev.otectus.mcacrime.client.screen.LockpickScreen(msg));
+    }
+
+    private static void releaseCombatUseState(Minecraft mc) {
+        if (mc != null && mc.player != null && mc.player.isUsingItem() && mc.gameMode != null) {
+            mc.gameMode.releaseUsingItem(mc.player);
+        }
+        net.minecraft.client.KeyMapping.releaseAll();
     }
 
     /** A new phase, or a corrected meter. Ignored unless that exact session's dial is open. */
@@ -234,5 +266,23 @@ public final class CrimeClientHandlers {
                 instanceof dev.otectus.mcacrime.client.screen.LockpickScreen screen) {
             screen.acceptResult(msg);
         }
+    }
+
+    public static void onCaseRegistryPage(dev.otectus.mcacrime.network.CaseRegistryPageS2CPacket msg) {
+        ClientCaseRegistryData.acceptPage(msg);
+        if (msg.openScreen()) {
+            Minecraft mc = Minecraft.getInstance();
+            TownsteadDialogueState.markExternalClose(mc.screen);
+            mc.setScreen(new dev.otectus.mcacrime.client.screen.CaseRegistryScreen(
+                    mc.screen, msg.tab(), msg.scopeKey()));
+        }
+    }
+
+    public static void onCaseDetail(dev.otectus.mcacrime.network.CaseDetailS2CPacket msg) {
+        ClientCaseRegistryData.acceptDetail(msg);
+    }
+
+    public static void onCaseViewInvalidated(dev.otectus.mcacrime.network.CaseViewInvalidatedS2CPacket msg) {
+        ClientCaseRegistryData.invalidate(msg.worldCaseRevision());
     }
 }

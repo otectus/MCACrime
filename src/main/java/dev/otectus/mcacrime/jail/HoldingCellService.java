@@ -34,8 +34,6 @@ public final class HoldingCellService {
     private HoldingCellService() {
     }
 
-    /** The cell currently standing for this prisoner, if any. */
-    @Nullable
     /**
      * Whether a block at {@code pos} stands where this mod put one for a cell (0.7.7): a cell that is up
      * now, or what is left of one whose demolition is waiting for its chunk.
@@ -62,6 +60,8 @@ public final class HoldingCellService {
         return false;
     }
 
+    /** The cell currently standing for this prisoner, if any. */
+    @Nullable
     public static HoldingCell existingFor(MinecraftServer server, UUID prisoner) {
         return server == null ? null : CrimeWorldData.get(server).holdingCellFor(prisoner);
     }
@@ -100,17 +100,24 @@ public final class HoldingCellService {
             // a read-only store cannot record a cell, so nothing may be built into one
             return new CellBuilder.Outcome(null, CellBuilder.Refusal.DISABLED);
         }
+        CrimeWorldData data = CrimeWorldData.get(server);
+        if (!data.hasHoldingCellSpace()) {
+            return new CellBuilder.Outcome(null, CellBuilder.Refusal.ROSTER_FULL);
+        }
         CellBuilder.Outcome outcome = CellBuilder.buildChecked(level, near, prisoner, sentenceId);
         HoldingCell built = outcome.cell();
         if (built == null) {
             return outcome;
         }
-        if (!CrimeWorldData.get(server).putHoldingCell(built).stored()) {
+        if (!data.putHoldingCell(built).stored()) {
             // The roster is full. A cage nothing points at can never be taken down, so it comes back
             // out immediately rather than becoming somebody's permanent garden feature.
-            CellBuilder.demolish(level, built);
+            Set<BlockPos> unresolved = CellBuilder.demolish(level, built);
+            data.removePendingCellRestoration(built.restorationKey());
+            if (!unresolved.isEmpty()) data.putPendingCellRestoration(built.retaining(unresolved));
             return new CellBuilder.Outcome(null, CellBuilder.Refusal.ROSTER_FULL);
         }
+        data.removePendingCellRestoration(built.restorationKey());
         return outcome;
     }
 
@@ -133,12 +140,8 @@ public final class HoldingCellService {
         return cell -> {
             ServerLevel level = JailService.resolveLevel(server, cell.dim());
             if (level == null) {
-                // The dimension is gone, so the blocks are unreachable and always will be. That counts
-                // as resolved rather than pending: retrying it every sweep for the rest of the save
-                // would put an entry in the journal that nothing could ever clear.
-                McaCrime.LOGGER.debug("MCA: Crime dropped a holding-cell record in a missing dimension {}",
-                        cell.dim());
-                return Set.of();
+                // A datapack can restore the dimension later. Keep the terrain snapshot until then.
+                return cell.replaced().keySet();
             }
             return CellBuilder.demolish(level, cell);
         };
@@ -156,36 +159,21 @@ public final class HoldingCellService {
     }
 
     /**
-     * Demolishes first, and forgets the cell only when there is nothing of it left standing.
-     *
-     * <p>This used to run the other way round: remove the roster entry, then demolish, on the reasoning
-     * that a failed demolition must not leave a record pointing at a cell nobody would return to. It
-     * traded one leak for a worse one. Demolition genuinely fails whenever part of the cell sits in an
-     * unloaded chunk -- the common case, because a prisoner released on login is nowhere near the cage
-     * -- and dropping the record then left iron bars standing in a village with nothing anywhere that
-     * knew they were this mod's to remove.
-     *
-     * <p>So the leftovers are written down instead. The cell moves to
-     * {@code pendingCellRestorations} narrowed to the positions still standing, and the sweep finishes
-     * the job when those chunks come back. The roster entry still goes, because the sentence it belonged
-     * to is over either way.
+     * Moves the cell from the roster into the restoration journal before touching terrain.
+     * The sweep retries positions left in unloaded chunks after the sentence has ended.
      */
     public static void dismantle(CrimeWorldData data, UUID prisoner, CellDemolisher demolisher) {
-        if (data == null || prisoner == null || demolisher == null) {
+        if (prisoner == null || demolisher == null || !ServerMutationGate.allows(data)) {
             return;
         }
-        HoldingCell cell = data.removeHoldingCell(prisoner);
+        HoldingCell cell = data.holdingCellFor(prisoner);
         if (cell == null) {
-            // Nothing on the roster, but there may still be an unfinished restoration to try again.
             retryPending(data, prisoner, demolisher);
             return;
         }
-        Set<BlockPos> unresolved = demolisher.demolish(cell);
-        if (unresolved == null || unresolved.isEmpty()) {
-            data.removePendingCellRestoration(prisoner);
-            return;
-        }
-        data.putPendingCellRestoration(cell.retaining(unresolved));
+        data.putPendingCellRestoration(cell);
+        data.removeHoldingCell(prisoner);
+        retryPendingCell(data, cell, demolisher);
     }
 
     /**
@@ -197,18 +185,20 @@ public final class HoldingCellService {
      * @return true when the last of it came back
      */
     public static boolean retryPending(CrimeWorldData data, UUID prisoner, CellDemolisher demolisher) {
-        if (data == null || prisoner == null || demolisher == null) {
+        if (prisoner == null || demolisher == null || !ServerMutationGate.allows(data)) {
             return false;
         }
         HoldingCell remains = data.pendingCellRestoration(prisoner);
-        if (remains == null) {
-            return false;
-        }
+        return remains != null && retryPendingCell(data, remains, demolisher);
+    }
+
+    private static boolean retryPendingCell(CrimeWorldData data, HoldingCell remains, CellDemolisher demolisher) {
         Set<BlockPos> unresolved = demolisher.demolish(remains);
         if (unresolved == null || unresolved.isEmpty()) {
-            data.removePendingCellRestoration(prisoner);
+            data.removePendingCellRestoration(remains.restorationKey());
             return true;
         }
+        data.removePendingCellRestoration(remains.restorationKey());
         data.putPendingCellRestoration(remains.retaining(unresolved));
         return false;
     }
@@ -237,7 +227,7 @@ public final class HoldingCellService {
      * there is nobody standing in it to suffocate.
      */
     public static void releaseAndDismantle(MinecraftServer server, UUID prisoner) {
-        if (server == null || prisoner == null) {
+        if (prisoner == null || !ServerMutationGate.allows(server)) {
             return;
         }
         HoldingCell cell = CrimeWorldData.get(server).holdingCellFor(prisoner);
@@ -422,7 +412,7 @@ public final class HoldingCellService {
     /**
      * Finishes restorations that could not complete when the cell came down.
      *
-     * <p>Only attempted where the anchor is already loaded, so the sweep never forces a chunk in to put
+     * <p>Only attempted when at least one remaining position is loaded, so the sweep never forces a chunk in to put
      * a block back. A cage nobody is standing near is nobody's problem this tick, and it will still be
      * there the next time somebody walks past it.
      */
@@ -437,10 +427,10 @@ public final class HoldingCellService {
                 return;
             }
             ServerLevel level = JailService.resolveLevel(server, remains.dim());
-            if (level == null || !level.isLoaded(remains.anchor())) {
+            if (level == null || remains.replaced().keySet().stream().noneMatch(level::isLoaded)) {
                 continue;
             }
-            retryPending(data, remains.prisoner(), demolisher(server));
+            retryPendingCell(data, remains, demolisher(server));
             budget--;
         }
     }
@@ -472,7 +462,9 @@ public final class HoldingCellService {
             return CellExpiry.Occupancy.NONE; // a loaded villager with no custody is serving nothing
         }
         // An offline player's sentence cannot be read from here; a cell that names one may still be live.
-        return cell.sentenceId() != null && custody == null ? CellExpiry.Occupancy.AWAY : CellExpiry.Occupancy.NONE;
+        return cell.sentenceId() != null && custody == null
+                && dev.otectus.mcacrime.util.PlayerIdentity.isKnownPlayer(server, cell.prisoner())
+                ? CellExpiry.Occupancy.AWAY : CellExpiry.Occupancy.NONE;
     }
 
     /**

@@ -407,7 +407,13 @@ public final class CrimeFacilityService {
             candidates.add(facility);
         }
         candidates.sort(Comparator.comparingDouble(facility -> facility.anchor().distSqr(from)));
+        CrimeWorldData data = CrimeWorldData.get(server);
+        long now = level.getGameTime();
         for (FacilityAssignment facility : candidates) {
+            if (facility.reservable()
+                    && data.cellReservationsFor(facility.id(), now).size() >= facility.capacity()) {
+                continue;
+            }
             if (validate(level, facility).usable() && standable(level, facility)) {
                 return Optional.of(facility);
             }

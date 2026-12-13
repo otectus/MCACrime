@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -57,6 +58,21 @@ class HoldingCellJournalTest {
     }
 
     // ------------------------------------------------------------------ T36
+
+    @Test
+    void anInterruptedDemolitionKeepsTheFullTerrainSnapshot() {
+        CrimeWorldData data = new CrimeWorldData();
+        HoldingCell cell = cell();
+        data.putHoldingCell(cell);
+
+        assertThrows(IllegalStateException.class, () -> HoldingCellService.dismantle(data, PRISONER, pending -> {
+            throw new IllegalStateException("Terrain update interrupted");
+        }));
+
+        assertNull(data.holdingCellFor(PRISONER));
+        assertEquals(cell.replaced(), data.pendingCellRestoration(PRISONER).replaced());
+        assertTrue(HoldingCellService.retryPending(data, PRISONER, pending -> Set.of()));
+    }
 
     @Test
     void anUnreachableBlockKeepsTheCellInTheJournal() {
@@ -112,6 +128,26 @@ class HoldingCellJournalTest {
         CrimeWorldData data = new CrimeWorldData();
         assertFalse(HoldingCellService.retryPending(data, PRISONER, c -> Set.of(STRANDED)));
         assertTrue(data.pendingCellRestorations().isEmpty());
+    }
+
+    @Test
+    void laterCellsLeaveEarlierUnloadedRestorationsIntact() {
+        CrimeWorldData data = new CrimeWorldData();
+        HoldingCell first = cell();
+        HoldingCell later = new HoldingCell(PRISONER, UUID.randomUUID(), REACHABLE,
+                first.dim(), 3, 50L, first.replaced(), Map.of());
+        data.putHoldingCell(first);
+        HoldingCellService.dismantle(data, PRISONER, c -> Set.of(STRANDED));
+        data.putHoldingCell(later);
+        HoldingCellService.dismantle(data, PRISONER, c -> Set.of());
+
+        assertEquals(List.of(first.restorationKey()), data.pendingCellRestorations().stream()
+                .map(HoldingCell::restorationKey).toList());
+
+        data.putHoldingCell(later);
+        HoldingCellService.dismantle(data, PRISONER, c -> Set.of(REACHABLE));
+        assertEquals(List.of(first.restorationKey(), later.restorationKey()), data.pendingCellRestorations().stream()
+                .map(HoldingCell::restorationKey).toList());
     }
 
     // ------------------------------------------------------------------ T37

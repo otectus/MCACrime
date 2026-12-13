@@ -267,11 +267,12 @@ public final class BountyService {
     public static boolean resolveCapture(MinecraftServer server, UUID hunterUuid, ServerPlayer captive) {
         McaCrimeConfig.Common c = McaCrimeConfig.COMMON;
         if (server == null || hunterUuid == null || captive == null
+                || hunterUuid.equals(captive.getUUID())
                 || !c.bountyEnabled.get() || !c.payForAliveCapture.get()) {
             return false;
         }
         ServerPlayer hunter = server.getPlayerList().getPlayer(hunterUuid);
-        if (hunter == null || hunter instanceof FakePlayer) {
+        if (hunter == null || hunter instanceof FakePlayer || !hunter.isAlive() || hunter.isSpectator()) {
             return false;
         }
         return WarrantService.open(server, captive.getUUID())
@@ -353,7 +354,8 @@ public final class BountyService {
     /** Login and explicit collection retry only payments with a known undelivered remainder. */
     public static int collect(ServerPlayer player) {
         var server = player.getServer();
-        if (!ServerMutationGate.allows(server) || !player.isAlive() || player instanceof FakePlayer) return 0;
+        if (!ServerMutationGate.allows(server) || !player.isAlive() || player.isRemoved()
+                || player.isSpectator() || player instanceof FakePlayer) return 0;
         var data = CrimeWorldData.get(server);
         int delivered = 0;
         boolean pending = false;

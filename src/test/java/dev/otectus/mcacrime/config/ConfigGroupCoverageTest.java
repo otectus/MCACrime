@@ -36,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ConfigGroupCoverageTest {
 
     private static final Path CONFIG_MD = Path.of("CONFIG.md");
+    private static final Path DOCS_CONFIG_MD = Path.of("docs/CONFIGURATION.md");
 
     @Test
     void everyDeclaredKeyIsInConfigMd() {
@@ -51,6 +52,20 @@ class ConfigGroupCoverageTest {
                 + "\nEach needs a row with its default and range, under its own group heading.");
     }
 
+    @Test
+    void everyDeclaredKeyIsInDocsConfigurationMd() {
+        Set<String> documented = documentedNames(DOCS_CONFIG_MD);
+        List<String> missing = new ArrayList<>();
+        for (ConfigKeyIndex.Key key : ConfigKeyIndex.keys()) {
+            if (!documented.contains(key.name())) {
+                missing.add(key.spec() + "  " + key.path() + "   (McaCrimeConfig.java:" + key.line() + ")");
+            }
+        }
+        assertTrue(missing.isEmpty(), "docs/CONFIGURATION.md documents no such setting as:\n  "
+                + String.join("\n  ", missing)
+                + "\nEach needs a row with its default and range, under its own group heading.");
+    }
+
     /** The guard must not pass vacuously: there have to be keys, and a document to check them against. */
     @Test
     void thereIsSomethingToCheck() {
@@ -58,6 +73,9 @@ class ConfigGroupCoverageTest {
                 "expected the whole config to be read, found " + ConfigKeyIndex.keys().size());
         assertTrue(documentedNames().size() > 200,
                 "expected CONFIG.md to name most of the config, found " + documentedNames().size());
+        assertTrue(documentedNames(DOCS_CONFIG_MD).size() > 200,
+                "expected docs/CONFIGURATION.md to name most of the config, found "
+                        + documentedNames(DOCS_CONFIG_MD).size());
     }
 
     /** No key is declared twice: a second declaration of one path is silently dropped by the spec. */
@@ -136,7 +154,11 @@ class ConfigGroupCoverageTest {
 
     /** Every backticked identifier in CONFIG.md, split on anything a key name cannot contain. */
     private static Set<String> documentedNames() {
-        String text = String.join("\n", ConfigKeyIndex.read(CONFIG_MD));
+        return documentedNames(CONFIG_MD);
+    }
+
+    private static Set<String> documentedNames(Path path) {
+        String text = String.join("\n", ConfigKeyIndex.read(path));
         Set<String> names = new HashSet<>();
         Matcher matcher = Pattern.compile("`([^`]+)`").matcher(text);
         while (matcher.find()) {

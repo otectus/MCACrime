@@ -4,11 +4,13 @@ package dev.otectus.mcacrime.ransom;
 public enum RansomStatus {
     OPEN,
     PAID,
+    DECLINED,
     FAILED_VICTIM_GONE,
     FAILED_JAILED,
     FAILED_RESCUED,
     EXPIRED,
-    CANCELLED;
+    CANCELLED,
+    NEEDS_RECONCILIATION;
 
     public boolean isTerminal() {
         return this != OPEN;

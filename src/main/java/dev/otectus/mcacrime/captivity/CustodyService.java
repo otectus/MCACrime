@@ -131,6 +131,7 @@ public final class CustodyService {
         CrimeCapabilities.get(captor).ifPresent(d -> d.setHeldCaptiveRef(captiveUuid));
         ServerPlayer captivePlayer = captiveIsPlayer ? (ServerPlayer) captiveEntity : null;
         if (captivePlayer != null) {
+            dev.otectus.mcacrime.restraint.ContainerReconciler.reconcileOnCapture(captivePlayer);
             CrimeCapabilities.get(captivePlayer).ifPresent(d -> d.setHeldByRef(captor.getUUID()));
             // Being tied up is being tied up. The movement penalty and the suppressed interactions
             // belong to the restraint, not to the paperwork that put it there.
@@ -234,10 +235,13 @@ public final class CustodyService {
         if (data.isCaptive(captiveUuid)) {
             return CaptureCommitResult.ALREADY_HELD;
         }
-        if (data.putCustody(new CustodyRecord(captiveUuid, captiveIsPlayer, true, owner, startTick,
-                holdPos, holdDim)) != dev.otectus.mcacrime.state.world.CapacityResult.OK) {
+        CustodyRecord record = new CustodyRecord(captiveUuid, captiveIsPlayer, true, owner, startTick,
+                holdPos, holdDim);
+        if (data.putCustody(record) != dev.otectus.mcacrime.state.world.CapacityResult.OK) {
             return CaptureCommitResult.GATED;
         }
+        dev.otectus.mcacrime.restraint.CustodyTransitionService.adoptGear(data, captiveUuid,
+                record.getCustodyId());
         return CaptureCommitResult.CAPTURED;
     }
 
@@ -248,6 +252,17 @@ public final class CustodyService {
      * applies, and the episode ends the hold far sooner.
      */
     public static CaptureCommitResult captureByNpc(MinecraftServer server, LivingEntity captor, LivingEntity captive) {
+        return captureByNpcInternal(server, captor, captive, true);
+    }
+
+    /** Same as {@link #captureByNpc} without sending a duplicate chat prompt when the director issues its own. */
+    public static CaptureCommitResult captureByNpcQuiet(MinecraftServer server, LivingEntity captor,
+                                                        LivingEntity captive) {
+        return captureByNpcInternal(server, captor, captive, false);
+    }
+
+    private static CaptureCommitResult captureByNpcInternal(MinecraftServer server, LivingEntity captor,
+                                                            LivingEntity captive, boolean notifyPlayer) {
         if (server == null || captor == null || captive == null || captor == captive
                 || !(captive.level() instanceof ServerLevel level)) {
             return CaptureCommitResult.TARGET_INVALID;
@@ -266,11 +281,14 @@ public final class CustodyService {
             return CaptureCommitResult.GATED;
         }
         if (captive instanceof ServerPlayer held) {
+            dev.otectus.mcacrime.restraint.ContainerReconciler.reconcileOnCapture(held);
             CrimeCapabilities.get(held).ifPresent(d -> d.setHeldByRef(captor.getUUID()));
             RestraintHandlers.onRestrained(held);
             CrimeNetwork.sendSelfStatus(held);
             CrimeNetwork.sendCaptiveStatus(held);
-            held.sendSystemMessage(Component.translatable("mcacrime.kidnap.taken", captor.getDisplayName()));
+            if (notifyPlayer) {
+                held.sendSystemMessage(Component.translatable("mcacrime.kidnap.taken", captor.getDisplayName()));
+            }
         } else {
             assertCustodyClaim(captive);
         }
@@ -430,6 +448,11 @@ public final class CustodyService {
         return release(server, captiveUuid, CustodyReleaseReason.ESCAPED, null, false);
     }
 
+    /** Ends custody silently without sending a player chat notice (used when another path already messaged). */
+    public static boolean releaseQuiet(MinecraftServer server, UUID captiveUuid, CustodyReleaseReason reason) {
+        return release(server, captiveUuid, reason, null, false);
+    }
+
     /**
      * Ends this captivity idempotently, optionally sparing one active {@link ActionSessionManager} session
      * (used by a rescue finishing in the same tick so its session can settle as accepted rather than cancelled).
@@ -478,6 +501,9 @@ public final class CustodyService {
         // is free, so it is let out of both in the villager branch below.
         dev.otectus.mcacrime.restraint.CustodyTransitionService.clearPhysicalClaims(server, captiveUuid,
                 record.getCustodyId());
+        if (record.isLawful() && reason != CustodyReleaseReason.ESCAPED && record.isCaptivePlayer()) {
+            dev.otectus.mcacrime.restraint.CustodyTransitionService.releaseDevice(server, captiveUuid);
+        }
         UUID formerCaptor = record.getOwner().ownerUuid().orElse(null);
 
         if (formerCaptor != null) {
@@ -592,8 +618,9 @@ public final class CustodyService {
         if (reason != CustodyReleaseReason.ESCAPED && record.isLawful()) {
             dev.otectus.mcacrime.state.world.PropertyEscrow.releaseCustodyHold(data, captiveUuid,
                     record.getCustodyId());
-            if (record.getSentenceId() != null
-                    && (captivePlayer == null || !JailService.isJailed(captivePlayer))) {
+            if (!record.isCaptivePlayer() || (captivePlayer != null && !JailService.isJailed(captivePlayer))) {
+                dev.otectus.mcacrime.state.world.PropertyEscrow.releaseAllCustodyHolds(data, captiveUuid);
+            } else if (record.getSentenceId() != null) {
                 dev.otectus.mcacrime.state.world.PropertyEscrow.releaseCustodyHold(data, captiveUuid,
                         record.getSentenceId());
             }
@@ -645,29 +672,77 @@ public final class CustodyService {
             return false;
         }
         EscapeService.Attempt attempt = EscapeService.struggleOnce(captive);
+        return reportEscapeAttempt(captive, attempt, false);
+    }
+
+    /** Unified escape feedback shared by `/crime escape`, the captive panel, and world Attack/Use struggle. */
+    public static boolean reportEscapeAttempt(ServerPlayer captive, EscapeService.Attempt attempt, boolean actionBarOnly) {
+        if (captive == null || attempt == null) {
+            return false;
+        }
         switch (attempt.outcome()) {
             case NOTHING_WORN -> {
-                captive.sendSystemMessage(Component.translatable("mcacrime.captive.escape.not_held"));
+                sendFeedback(captive, Component.translatable("mcacrime.captive.escape.not_held"), actionBarOnly);
                 return false;
             }
             case NOT_BREAKABLE -> {
-                captive.sendSystemMessage(Component.translatable("mcacrime.captive.escape.locked"));
+                sendFeedback(captive, Component.translatable("mcacrime.captive.escape.locked"), actionBarOnly);
                 return false;
             }
             case REFUSED -> {
-                captive.sendSystemMessage(Component.translatable("mcacrime.captive.escape.cooldown", 0));
+                if (attempt.remainingCooldownTicks() > 0) {
+                    sendFeedback(captive, Component.translatable("mcacrime.captive.escape.cooldown",
+                            attempt.remainingCooldownTicks()), actionBarOnly);
+                } else {
+                    sendFeedback(captive, Component.translatable("mcacrime.captive.escape.rhythm"), actionBarOnly);
+                }
                 return false;
             }
             case BROKEN -> {
-                captive.sendSystemMessage(Component.translatable("mcacrime.captive.escape.broke_free"));
+                dev.otectus.mcacrime.restraint.PhysicalRestraintState remaining = RestraintService.state(captive);
+                boolean stillRestrained = remaining != null && remaining.restrained();
+                if (attempt.targetSlot() == dev.otectus.mcacrime.restraint.RestraintSlot.HEAD
+                        && !RestraintService.policy(captive).voiceGag()) {
+                    if (stillRestrained) {
+                        captive.sendSystemMessage(Component.translatable(
+                                "mcacrime.captive.escape.head_free_more"));
+                    } else {
+                        captive.sendSystemMessage(Component.translatable("mcacrime.captive.escape.broke_free"));
+                    }
+                } else if (stillRestrained) {
+                    captive.sendSystemMessage(Component.translatable("mcacrime.captive.escape.broke_slot_more",
+                            slotDisplayName(attempt.targetSlot())));
+                } else {
+                    captive.sendSystemMessage(Component.translatable("mcacrime.captive.escape.broke_free"));
+                }
+                return true;
+            }
+            case MISSED -> {
+                sendFeedback(captive, Component.translatable("mcacrime.captive.escape.missed",
+                        slotDisplayName(attempt.targetSlot())), actionBarOnly);
                 return true;
             }
             default -> {
-                captive.sendSystemMessage(Component.translatable("mcacrime.captive.escape.strained",
-                        attempt.remainingDurability()));
+                sendFeedback(captive, Component.translatable("mcacrime.captive.escape.strained_slot",
+                        slotDisplayName(attempt.targetSlot()), attempt.remainingDurability()), actionBarOnly);
                 return true;
             }
         }
+    }
+
+    private static void sendFeedback(ServerPlayer captive, Component message, boolean actionBarOnly) {
+        if (actionBarOnly) {
+            captive.displayClientMessage(message, true);
+        } else {
+            captive.sendSystemMessage(message);
+        }
+    }
+
+    private static Component slotDisplayName(@Nullable dev.otectus.mcacrime.restraint.RestraintSlot slot) {
+        if (slot == null) {
+            return Component.translatable("mcacrime.hud.restraint.title");
+        }
+        return Component.translatable("mcacrime.restraint.slot." + slot.name().toLowerCase(java.util.Locale.ROOT));
     }
 
     // ------------------------------------------------------------------ per-tick cap (from CrimeDecayHandler)

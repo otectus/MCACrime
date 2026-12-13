@@ -796,4 +796,49 @@ public final class McaCompat {
         String age = McaHandles.ageStateName(entity);
         return age == null || "adult".equals(age);
     }
+
+    public static boolean isMarried(Entity entity) {
+        return entity != null && McaHandles.available() && McaHandles.isMarried(entity);
+    }
+
+    public static Optional<String> getRelationshipState(Entity entity) {
+        return entity != null && McaHandles.available() ? McaHandles.relationshipState(entity) : Optional.empty();
+    }
+
+    public static boolean isDeceasedInFamilyTree(ServerLevel level, UUID uuid) {
+        return level != null && uuid != null && McaHandles.available() && McaHandles.isDeceasedInFamilyTree(level, uuid);
+    }
+
+    public static boolean isPlayerInFamilyTree(ServerLevel level, UUID uuid) {
+        return level != null && uuid != null && McaHandles.available() && McaHandles.isPlayerInFamilyTree(level, uuid);
+    }
+
+    public static Optional<String> getFamilyTreeName(ServerLevel level, UUID uuid) {
+        return level != null && uuid != null && McaHandles.available() ? McaHandles.familyTreeName(level, uuid) : Optional.empty();
+    }
+
+    public static Optional<UUID> getFamilyTreePartner(ServerLevel level, UUID uuid) {
+        return level != null && uuid != null && McaHandles.available()
+                ? McaHandles.familyTreePartner(level, uuid) : Optional.empty();
+    }
+
+    public static List<UUID> getFamilyTreeParentUuids(ServerLevel level, UUID uuid) {
+        return level != null && uuid != null && McaHandles.available()
+                ? McaHandles.familyTreeParents(level, uuid) : List.of();
+    }
+
+    public static List<UUID> getFamilyTreeChildUuids(ServerLevel level, UUID uuid) {
+        return level != null && uuid != null && McaHandles.available()
+                ? McaHandles.familyTreeChildren(level, uuid) : List.of();
+    }
+
+    public static List<UUID> getFamilyTreeSiblingUuids(ServerLevel level, UUID uuid) {
+        return level != null && uuid != null && McaHandles.available()
+                ? McaHandles.familyTreeSiblings(level, uuid) : List.of();
+    }
+
+    public static List<UUID> getFamilyTreeRelativeUuids(ServerLevel level, UUID uuid, int generations) {
+        return level != null && uuid != null && McaHandles.available()
+                ? McaHandles.familyTreeRelatives(level, uuid, generations) : List.of();
+    }
 }

@@ -81,6 +81,7 @@ public final class EscortRuntimeChecks {
     final Map<String, UUID> fixtures = new HashMap<>();
     final Map<UUID, List<String>> told = new HashMap<>();
     private final RecaptureRuntimeChecks recapture = new RecaptureRuntimeChecks(this);
+    private final StressAndPolicyRuntimeChecks stressAndPolicy = new StressAndPolicyRuntimeChecks(this);
     private BlockPos stand;
     private int arrestedAt = -1;
     private int confinedAt = -1;
@@ -105,6 +106,10 @@ public final class EscortRuntimeChecks {
         try {
             if (SCENARIO.startsWith("player-recapture")) {
                 recapture.tick();
+                return;
+            }
+            if (SCENARIO.equals("placement-stress") || SCENARIO.equals("custody-097")) {
+                stressAndPolicy.tick();
                 return;
             }
             if (ticks == 20) {

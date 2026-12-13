@@ -8,6 +8,7 @@ Machine-generated map of this mod. Read this first when picking the project up.
 
 | | |
 |---|---|
+| Loader | forge-1.20.1 |
 | Minecraft | 1.20.1 |
 | Forge | 47.4.10 |
 | Java | 17 |
@@ -23,12 +24,12 @@ Machine-generated map of this mod. Read this first when picking the project up.
 ```
 dev.otectus.mcacrime                                 2 files
 dev.otectus.mcacrime.action                          26 files
-dev.otectus.mcacrime.action.handler                  24 files
+dev.otectus.mcacrime.action.handler                  26 files
 dev.otectus.mcacrime.activity                        4 files
 dev.otectus.mcacrime.ai                              16 files
 dev.otectus.mcacrime.ai.thief                        10 files
 dev.otectus.mcacrime.api                             8 files
-dev.otectus.mcacrime.api.event                       32 files
+dev.otectus.mcacrime.api.event                       33 files
 dev.otectus.mcacrime.api.jurisdiction                3 files
 dev.otectus.mcacrime.api.model                       23 files
 dev.otectus.mcacrime.api.result                      1 file
@@ -39,15 +40,15 @@ dev.otectus.mcacrime.block.prison                    11 files
 dev.otectus.mcacrime.bounty                          9 files
 dev.otectus.mcacrime.captivity                       10 files
 dev.otectus.mcacrime.civic                           10 files
-dev.otectus.mcacrime.client                          25 files
+dev.otectus.mcacrime.client                          26 files
 dev.otectus.mcacrime.client.hud                      4 files
 dev.otectus.mcacrime.client.render                   6 files
 dev.otectus.mcacrime.client.render.mask              4 files
 dev.otectus.mcacrime.client.render.restraint         4 files
-dev.otectus.mcacrime.client.screen                   18 files
+dev.otectus.mcacrime.client.screen                   20 files
 dev.otectus.mcacrime.client.screen.widget            3 files
-dev.otectus.mcacrime.command                         12 files
-dev.otectus.mcacrime.compat                          66 files
+dev.otectus.mcacrime.command                         14 files
+dev.otectus.mcacrime.compat                          67 files
 dev.otectus.mcacrime.compat.capitals                 2 files
 dev.otectus.mcacrime.compat.exposure                 1 file
 dev.otectus.mcacrime.compat.inventory                1 file
@@ -61,7 +62,7 @@ dev.otectus.mcacrime.compat.reputation               1 file
 dev.otectus.mcacrime.compat.revive                   1 file
 dev.otectus.mcacrime.compat.townstead                8 files
 dev.otectus.mcacrime.compat.townstead.client         1 file
-dev.otectus.mcacrime.config                          5 files
+dev.otectus.mcacrime.config                          8 files
 dev.otectus.mcacrime.crime                           3 files
 dev.otectus.mcacrime.crime.type                      6 files
 dev.otectus.mcacrime.decree                          13 files
@@ -78,7 +79,7 @@ dev.otectus.mcacrime.engine                          3 files
 dev.otectus.mcacrime.entity                          5 files
 dev.otectus.mcacrime.event                           3 files
 dev.otectus.mcacrime.evidence                        5 files
-dev.otectus.mcacrime.facility                        13 files
+dev.otectus.mcacrime.facility                        25 files
 dev.otectus.mcacrime.frisk                           18 files
 dev.otectus.mcacrime.guard                           9 files
 dev.otectus.mcacrime.help                            7 files
@@ -91,17 +92,17 @@ dev.otectus.mcacrime.item.lock                       6 files
 dev.otectus.mcacrime.item.restraint                  1 file
 dev.otectus.mcacrime.item.tool                       1 file
 dev.otectus.mcacrime.item.weapon                     7 files
-dev.otectus.mcacrime.jail                            19 files
+dev.otectus.mcacrime.jail                            20 files
 dev.otectus.mcacrime.job                             27 files
 dev.otectus.mcacrime.justice                         6 files
-dev.otectus.mcacrime.ledger                          15 files
+dev.otectus.mcacrime.ledger                          24 files
 dev.otectus.mcacrime.lockpick                        6 files
-dev.otectus.mcacrime.locks                           17 files
+dev.otectus.mcacrime.locks                           19 files
 dev.otectus.mcacrime.loot                            3 files
 dev.otectus.mcacrime.mask                            9 files
 dev.otectus.mcacrime.memory                          18 files
 dev.otectus.mcacrime.menu                            10 files
-dev.otectus.mcacrime.mixin                           13 files
+dev.otectus.mcacrime.mixin                           18 files
 dev.otectus.mcacrime.mixin.client                    2 files
 dev.otectus.mcacrime.mixin.locks                     2 files
 dev.otectus.mcacrime.mixin.mca                       4 files
@@ -109,21 +110,21 @@ dev.otectus.mcacrime.mixin.townstead                 5 files
 dev.otectus.mcacrime.mixin.townstead.client          1 file
 dev.otectus.mcacrime.mug                             1 file
 dev.otectus.mcacrime.mug.npc                         13 files
-dev.otectus.mcacrime.network                         53 files
+dev.otectus.mcacrime.network                         59 files
 dev.otectus.mcacrime.news                            2 files
-dev.otectus.mcacrime.npccrime                        4 files
+dev.otectus.mcacrime.npccrime                        5 files
 dev.otectus.mcacrime.property                        15 files
-dev.otectus.mcacrime.ransom                          8 files
+dev.otectus.mcacrime.ransom                          9 files
 dev.otectus.mcacrime.recipe                          8 files
 dev.otectus.mcacrime.recipe.lock                     9 files
 dev.otectus.mcacrime.relationship                    6 files
 dev.otectus.mcacrime.report                          6 files
-dev.otectus.mcacrime.restraint                       43 files
+dev.otectus.mcacrime.restraint                       44 files
 dev.otectus.mcacrime.stat                            2 files
 dev.otectus.mcacrime.state                           5 files
 dev.otectus.mcacrime.state.world                     13 files
 dev.otectus.mcacrime.tether                          11 files
-dev.otectus.mcacrime.util                            3 files
+dev.otectus.mcacrime.util                            4 files
 ```
 
 ## Registered content (90 entries)
@@ -306,15 +307,20 @@ Run `check_mod.py` for a full consistency check (missing models, lang keys, text
 
 
 
+
+
+
 ## Current focus
 
-`0.9.0` release: Runecraft RPG compatibility (`Locks Reforged 1.8.3`, `Townstead 0.8.1`, `MCA 7.7.1-beta.6` / `7.7.2`, `Numismatic Overhaul 2.0.2`, `Iron's Spells 'n Spellbooks`, `Curios`, `Cosmetic Armor Reworked`, `PlayerRevive`), Nether/End/underground village support, Protocol `24` networking/API hardening, HUD stacking & scrollable Guide/Config screens, and full `2,036`-key `en_us`/`es_es`/`zh_cn` localization parity.
+`0.9.7` release: reliable permanent village jails across vanilla and third-party village generators (deterministic resumable site scan, settlement identity reconciliation, native biome/modded jail templates, datapack `village_rules` & `jail_templates`, opt-in backfill & scaled storage), complete NPC kidnapping & MCA family ransom encounters (safe trade/inventory capture reconciliation, `head -> arms -> legs` escape order, `/crime callhelp`, autonomous funded loyal MCA relative payment via `VillagerPurse`, human `/crime payransom` / `/crime declineransom`), `CaseManagement` lifecycle & `/crime cases` admin suite, Village News v2, `CaseRegistryScreen`, and `18` per-world game rules.
 
 ## Roadmap
 
 - [x] Runecraft RPG optional compatibility bridges & probe verification (`0.9.0`)
 - [x] Nether/End/underground village cell, jail, patrol, and guard support (`0.9.0`)
 - [x] Client UI/HUD stacking, EpicFight/MCA shim cleanup & 3-locale parity (`0.9.0`)
+- [x] `0.9.4` audit & hardening pass across Reputation fallback, locks/capabilities, custody/devices, targeting, Blueprint advisories & repo hygiene
+- [x] `0.9.7` permanent village jails across village generators, complete NPC kidnapping + MCA family ransom, `CaseManagement`, Village News v2 & Schema `20` / Protocol `"25"`
 
 ## Decisions
 
@@ -350,9 +356,11 @@ certain way, APIs deliberately avoided, balance rules, naming rules)._
   chase leash. `ConfigSweepTest.theShippedGuardDefaultsValidateClean` pins it.
 - **Rescue village standing (`villageRepRise`) is local only** and skipped while MCA: Reputation keeps
   standing, because its mirror overwrites this store after every commit.
-- **Network protocol is `"22"`** (0.8.0 review: scoped restraint snapshots in batches, generation-aware
-  removal, the device pose and rig in the view, the guide's live rules). Since `"19"` the self status carries
-  `jailPaused`, and the client sentence clock holds while it is set. An escaped sentence never resyncs on the jail cadence (`JailService.resyncDue`).
+- **Network protocol is `"25"`** (World Schema `20`; `"25"` extends sync with case management, Village News v2, captive/ransom prompts & jail settlement diagnostics while retaining pause/resume/self-status sync). Since `"19"` the self status carries `jailPaused`, and the client sentence clock holds while it is set. An escaped sentence never resyncs on the jail cadence (`JailService.resyncDue`).
+- **Permanent village jails & datapack rules (`0.9.7`)**: `facility/JailCommissioning`, `SettlementDiscovery`, `VillageJailRulesLoader`, `JailTemplateLoader`, and `PermanentJailStore` replace bounded single-pass ring scans with deterministic resumable multi-footprint plotting, structure+MCA identity reconciliation, opt-in old-world `/crime facility backfill`, and scaled indexes beyond 512 jails. `McaCrimeConfig.COMMON.buildHoldingCell = false` still globally forbids all automatic block placement.
+- **NPC kidnapping & family ransom (`0.9.7`)**: `npccrime/NpcCrimeDirector.validateActiveCaptivity` distinguishes external preemption from the actor's own `NPC_CRIME` claim; `ContainerReconciler` flushes carried stacks via `sendAllDataToRemote()`; `ransom/VillagerPurse` provides real finite household savings for autonomous loyal MCA relative payouts.
+- **MCA: Reputation write-refusal fallback (`0.9.4`)**: `CrimeAuthorityPolicy.owns` and `canDeliver` track `companionAcceptsWrites` so when Reputation disables Crime integration (`enableCrimeIntegration = false`), MCA: Crime withdraws single-producer ownership and applies local village standing penalties via `CrimeIntegrationHooks.willRecordCanonically`.
+- **Vanilla container & Safe capability protection (`0.9.4`)**: `locks/BlockLockAwareItemHandler` and `locks/BlockLockItemHandlers` back `HopperLockMixin`, `BaseContainerLockMixin`, `BrewingStandCapabilityLockMixin`, `ChestCapabilityLockMixin`, and `FurnaceCapabilityLockMixin`, enforcing padlocks on Forge `IItemHandler` capabilities uniformly with `SafeBlockEntity`.
 
 ## Known issues
 
@@ -378,9 +386,6 @@ _Bugs you know about but have not fixed, with the symptom and any lead._
   justice mixins, the jurisdiction API and the GeckoLib mask renderer. The 2026-09-30 audit fixes were
   ported where the files exist, together with `RestraintHandlers.permits` and the interaction router's
   `actorMayUseHands` guard, which the port had also been missing.
-- **CLAUDE.md drift**: its mixin list omits `HopperLockMixin`, `RestraintContainerClickMixin`,
-  `RestraintJumpMixin`, `RestraintPlayerActionMixin`, `GameRuleTypeAccessor` and `ThiefGossipMixin`, and
-  Key Dependencies omits the mandatory GeckoLib.
 
 ## 0.7.2 notes (hand-maintained)
 
@@ -412,12 +417,7 @@ _Bugs you know about but have not fixed, with the symptom and any lead._
   either, because `TownsteadMixinPlugin` refuses to apply them. It also asserts that nothing at all
   names a Townstead mixin, and adds `com/aetherianartificer/townstead/` to the forbidden internal
   package roots. Adding a class to `compat/townstead/` means updating its expectations.
-- Three mixin configs: `mcacrime.mixins.json` (required, vanilla-only, 12 mixins: 11 common and the
-  one client pose mixin), `mcacrime.townstead.mixins.json` (`required: false`, `defaultRequire 0`,
-  plugin-gated, 4 common + 1 client) and `mcacrime.mca.mixins.json` (optional, descriptor-gated native
-  justice/mail layer; MCA targets as dotted strings). All three are listed in the jar manifest's
-  `MixinConfigs`. `MixinConfigTest` checks side separation and registration across them;
-  `NoTownsteadStaticLinkTest` and `TownsteadMixinTargetTest` cover the Townstead rules.
+- Four mixin configs: `mcacrime.mixins.json` (required, vanilla-only, 16 mixins: 15 common and 1 client pose mixin), `mcacrime.townstead.mixins.json` (`required: false`, `defaultRequire 0`, plugin-gated, 4 common + 1 client), `mcacrime.mca.mixins.json` (optional, descriptor-gated native justice/mail layer; MCA targets as dotted strings), and `mcacrime.locks.mixins.json` (`required: false`, Locks Reforged ASM pick hook). All four are listed in the jar manifest's `MixinConfigs`. `MixinConfigTest` checks side separation and registration across them; `NoTownsteadStaticLinkTest` and `TownsteadMixinTargetTest` cover the Townstead rules.
 - New packages: `activity/` (enforcement claims and what they refuse), `facility/` (civic facilities,
   roles, assignments, cell reservations, custody-care policy) and `civic/` (the read-only village
   security projection).

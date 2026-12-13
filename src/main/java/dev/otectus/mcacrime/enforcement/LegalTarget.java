@@ -86,7 +86,8 @@ public final class LegalTarget {
 
     /** True while a responder who saw a masked crime is still hunting the figure they saw (0.7.0). */
     public static boolean isMaskedPursuit(ServerPlayer player) {
-        return CrimeCapabilities.get(player).map(PlayerCrimeData::isMaskedPursuit).orElse(false);
+        return CrimeCapabilities.get(player).map(data -> data.isMaskedPursuit()
+                && player.level().dimension().location().equals(data.getMaskedPursuitDimension())).orElse(false);
     }
 
     /**

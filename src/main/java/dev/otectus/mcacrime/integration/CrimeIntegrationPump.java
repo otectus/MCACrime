@@ -120,8 +120,11 @@ public final class CrimeIntegrationPump {
      */
     @SubscribeEvent
     public static void onDatapackSync(OnDatapackSyncEvent event) {
-        if (event.getPlayer() == null) {
-            ReputationBridge.negotiate(event.getPlayerList().getServer());
+        if (event.getPlayer() == null && event.getPlayerList() != null) {
+            var server = event.getPlayerList().getServer();
+            ReputationBridge.negotiate(server);
+            dev.otectus.mcacrime.config.CrimeWorldSettings.invalidate();
+            dev.otectus.mcacrime.network.CrimeNetwork.broadcastServerRules(server);
         }
     }
 
@@ -247,9 +250,35 @@ public final class CrimeIntegrationPump {
             }
             return;
         }
-        long nextAttempt = DeliveryPolicy.nextAttemptTime(attempts, now,
+        if (outcome == DeliveryOutcome.UNAVAILABLE && ReputationBridge.isAvailable()
+                && !ReputationBridge.acceptsWrites()
+                && (DeliveryPolicy.appliesLocalVillagePenalty(operation.target(), operation.action(),
+                        CrimeIntegrationOperation.Status.DEAD_LETTER)
+                || DeliveryPolicy.appliesPositiveFallback(operation.target(), operation.action(),
+                        CrimeIntegrationOperation.Status.DEAD_LETTER))) {
+            applyFallbackPenalty(server, operation);
+            data.updateOperation(operation.complete());
+            return;
+        }
+        long nextAttempt = DeliveryPolicy.nextAttemptTime(operation.attempts(), now,
                 c.retryBaseDelayTicks.get(), c.retryMaxDelayTicks.get());
         data.updateOperation(operation.withAttempt(nextAttempt, outcome.name()));
+    }
+
+    private static void applyFallbackPenalty(MinecraftServer server, CrimeIntegrationOperation operation) {
+        if (DeliveryPolicy.appliesLocalVillagePenalty(operation.target(), operation.action(),
+                CrimeIntegrationOperation.Status.DEAD_LETTER)) {
+            RelationshipConsequences.applyDeferredVillagePenalty(server, operation.crimeRecordId());
+        } else if (DeliveryPolicy.appliesPositiveFallback(operation.target(), operation.action(),
+                CrimeIntegrationOperation.Status.DEAD_LETTER)) {
+            CompoundTag payload = operation.payload();
+            CrimeCommunityKey.load(payload.getCompound(IntegrationTargets.PAYLOAD_COMMUNITY)).ifPresent(community -> {
+                UUID receiptKey = payload.hasUUID(IntegrationTargets.PAYLOAD_FALLBACK_KEY)
+                        ? payload.getUUID(IntegrationTargets.PAYLOAD_FALLBACK_KEY) : null;
+                RelationshipConsequences.applyRescueStandingOnce(server, operation.playerId(),
+                        community, receiptKey);
+            });
+        }
     }
 
     /**
@@ -427,6 +456,9 @@ public final class CrimeIntegrationPump {
         }
         delivery.incidentId().ifPresent(incidentId ->
                 CrimeCaseService.linkReputationIncident(server, operation.crimeRecordId(), incidentId));
+        if (delivery.outcome() == ReputationDelivery.Outcome.UNKNOWN_INCIDENT_TYPE) {
+            ReputationBridge.degrade("unknown incident definition: " + incidentType);
+        }
         if (delivery.outcome() == ReputationDelivery.Outcome.ACCEPTED_NO_PUBLIC_INCIDENT) {
             // Accepted with nothing public to show for it -- an unwitnessed deed the definition keeps
             // privately. The operation is finished: there is no incident to link and no resolution to

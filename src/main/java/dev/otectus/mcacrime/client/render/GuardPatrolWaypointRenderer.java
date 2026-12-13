@@ -33,6 +33,7 @@ public final class GuardPatrolWaypointRenderer {
 
     private static final double LABEL_RANGE_SQR = 96.0D * 96.0D;
     private static final double PARTICLE_RANGE_SQR = 64.0D * 64.0D;
+    private static final double RENDER_RANGE_SQR = 256.0D * 256.0D;
 
     private static int particleTicker;
 
@@ -51,15 +52,20 @@ public final class GuardPatrolWaypointRenderer {
         if (McaCrimeConfig.CLIENT.patrolWaypointStyle.get() != McaCrimeConfig.PatrolWaypointStyle.FULL) {
             return;
         }
-        if (!ClientGuardData.isPatrol()
-                || !mc.level.dimension().location().equals(ClientGuardData.taskDimension())) {
+        boolean activePatrol = ClientGuardData.isPatrol()
+                && mc.level.dimension().location().equals(ClientGuardData.taskDimension());
+        BlockPos celebrated = ClientGuardData.celebrationPos();
+        net.minecraft.resources.ResourceLocation celebratedDim = ClientGuardData.celebrationDimension();
+        boolean activeCelebration = celebrated != null
+                && (celebratedDim == null || mc.level.dimension().location().equals(celebratedDim));
+        if (!activePatrol && !activeCelebration) {
             return;
         }
         if (++particleTicker < 4) {
             return;
         }
         particleTicker = 0;
-        BlockPos next = ClientGuardData.nextWaypoint();
+        BlockPos next = activePatrol ? ClientGuardData.nextWaypoint() : null;
         if (next != null && mc.player.distanceToSqr(next.getX() + 0.5D, next.getY() + 0.5D, next.getZ() + 0.5D)
                 <= PARTICLE_RANGE_SQR) {
             double angle = mc.level.random.nextDouble() * Math.PI * 2.0D;
@@ -70,8 +76,7 @@ public final class GuardPatrolWaypointRenderer {
                     next.getZ() + 0.5D + Math.sin(angle) * radius,
                     0.0D, 0.03D, 0.0D);
         }
-        BlockPos celebrated = ClientGuardData.celebrationPos();
-        if (celebrated != null && mc.player.distanceToSqr(celebrated.getX() + 0.5D, celebrated.getY() + 0.5D,
+        if (activeCelebration && mc.player.distanceToSqr(celebrated.getX() + 0.5D, celebrated.getY() + 0.5D,
                 celebrated.getZ() + 0.5D) <= PARTICLE_RANGE_SQR) {
             mc.level.addParticle(ParticleTypes.HAPPY_VILLAGER,
                     celebrated.getX() + 0.5D + (mc.level.random.nextDouble() - 0.5D) * 1.4D,
@@ -115,6 +120,10 @@ public final class GuardPatrolWaypointRenderer {
 
         for (int i = progress; i < waypoints.size(); i++) {
             BlockPos pos = waypoints.get(i);
+            if (mc.player.distanceToSqr(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D)
+                    > RENDER_RANGE_SQR) {
+                continue;
+            }
             boolean active = (i == progress);
             if (!active && !full) {
                 continue;
@@ -134,7 +143,8 @@ public final class GuardPatrolWaypointRenderer {
                 AABB ring = new AABB(cx - 1.1D, cy + 0.03D, cz - 1.1D, cx + 1.1D, cy + 0.16D, cz + 1.1D);
                 LevelRenderer.renderLineBox(pose, lines, ring, r, g, b, pulse);
 
-                double height = full ? (pulsing ? 26.0D : 16.0D) : 3.5D;
+                double desiredHeight = full ? (pulsing ? 26.0D : 16.0D) : 3.5D;
+                double height = clampColumnHeight(mc.level, pos, desiredHeight);
                 double half = pulsing ? 0.26D : 0.18D;
                 AABB column = new AABB(cx - half, cy + 0.16D, cz - half, cx + half, cy + height, cz + half);
                 LevelRenderer.renderLineBox(pose, lines, column, 0.25F, 0.92F, 1.0F, full ? 0.78F : 0.6F);
@@ -148,7 +158,9 @@ public final class GuardPatrolWaypointRenderer {
         BlockPos next = waypoints.get(progress);
         double distSqr = mc.player.distanceToSqr(next.getX() + 0.5D, next.getY() + 0.5D, next.getZ() + 0.5D);
         if (distSqr <= LABEL_RANGE_SQR) {
-            int meters = (int) Math.round(Math.sqrt(distSqr));
+            int meters = (int) Math.round(Math.hypot(
+                    next.getX() + 0.5D - mc.player.getX(),
+                    next.getZ() + 0.5D - mc.player.getZ()));
             String label = ClientGuardData.labelAt(progress);
             Component text = label.isEmpty()
                     ? Component.translatable("gui.mcacrime.patrol.marker_plain", progress + 1, meters)
@@ -170,6 +182,19 @@ public final class GuardPatrolWaypointRenderer {
             mc.font.drawInBatch(text, xOff, 0.0F, 0xFFFFE082, false, mat, buffers,
                     Font.DisplayMode.NORMAL, 0, LightTexture.FULL_BRIGHT);
             pose.popPose();
+            buffers.endBatch();
         }
+    }
+
+    private static double clampColumnHeight(net.minecraft.world.level.Level level, BlockPos base, double desiredHeight) {
+        int maxSteps = Math.max(1, (int) Math.ceil(desiredHeight));
+        for (int dy = 1; dy <= maxSteps; dy++) {
+            BlockPos check = base.above(dy);
+            net.minecraft.world.level.block.state.BlockState state = level.getBlockState(check);
+            if (state.canOcclude() && state.isSolidRender(level, check)) {
+                return Math.max(0.5D, dy - 0.1D);
+            }
+        }
+        return desiredHeight;
     }
 }

@@ -12,7 +12,10 @@ import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -39,28 +42,42 @@ public final class NpcEscrowDelivery {
         }
         counter = 0;
         CrimeWorldData data = CrimeWorldData.get(server);
-        Set<UUID> seenNonVillagers = new LinkedHashSet<>();
-        Set<UUID> deliveredOwners = new LinkedHashSet<>();
         long now = server.overworld().getGameTime();
-        for (PropertyLot lot : data.propertyLotsView()) {
-            if (lot.heldForCustody()) {
+        data.pruneRestoredPropertyReceipts(now, 72000L);
+        int delivered = 0;
+        for (UUID owner : deliverableOwners(data.propertyLotsView())) {
+            if (data.isCaptive(owner)) {
                 continue;
             }
-            UUID owner = lot.owner();
-            if (deliveredOwners.contains(owner) || seenNonVillagers.contains(owner)
-                    || server.getPlayerList().getPlayer(owner) != null || data.isCaptive(owner)) {
-                seenNonVillagers.add(owner);
+            net.minecraft.server.level.ServerPlayer onlinePlayer = server.getPlayerList().getPlayer(owner);
+            if (onlinePlayer != null) {
+                if (!dev.otectus.mcacrime.jail.JailService.isJailed(onlinePlayer)) {
+                    dev.otectus.mcacrime.engine.CrimeReconciler.deliverEscrow(onlinePlayer, server);
+                }
                 continue;
             }
-            if (deliverVillager(server, data, owner, now)) {
-                deliveredOwners.add(owner);
-            } else {
-                seenNonVillagers.add(owner);
-            }
-            if (deliveredOwners.size() >= OWNERS_PER_PASS) {
+            if (deliverVillager(server, data, owner, now) && ++delivered >= OWNERS_PER_PASS) {
                 break;
             }
         }
+    }
+
+    /**
+     * The distinct owners with at least one lot that is not held for custody, oldest lot first.
+     *
+     * <p>A snapshot, taken before anything is delivered. Delivery closes and rewrites lots in the very
+     * map {@code lots} is a view of, so walking the live view while delivering threw a
+     * {@link java.util.ConcurrentModificationException} on the server thread the first time a villager
+     * got everything back and its lot was removed mid-walk (0.9.5: the nightly server tick crash).
+     */
+    static List<UUID> deliverableOwners(Collection<PropertyLot> lots) {
+        Set<UUID> owners = new LinkedHashSet<>();
+        for (PropertyLot lot : lots) {
+            if (!lot.heldForCustody() && lot.owner() != null) {
+                owners.add(lot.owner());
+            }
+        }
+        return new ArrayList<>(owners);
     }
 
     /** Attempts immediate escrow return to one loaded villager owner when their custody ends. */
@@ -77,34 +94,56 @@ public final class NpcEscrowDelivery {
     }
 
     private static boolean deliverVillager(MinecraftServer server, CrimeWorldData data, UUID owner, long now) {
+        net.minecraft.world.entity.LivingEntity villager = null;
         Container pockets = null;
         for (ServerLevel level : server.getAllLevels()) {
             Entity entity = level.getEntity(owner);
-            if (entity != null && McaCompat.isMcaVillager(entity)) {
-                pockets = McaCompat.villagerInventory(entity).orElse(null);
+            if (entity instanceof net.minecraft.world.entity.LivingEntity living && McaCompat.isMcaVillager(living)) {
+                villager = living;
+                pockets = McaCompat.villagerInventory(living).orElse(null);
                 break;
             }
         }
-        if (pockets == null) {
+        if (villager == null) {
             return false;
         }
+        net.minecraft.world.entity.LivingEntity target = villager;
         Container into = pockets;
-        PropertyEscrow.deliverPending(data, owner, lot -> handover(into, lot), now);
+        PropertyEscrow.deliverPending(data, owner, lot -> handover(server, target, into, lot, now), now);
         return true;
     }
 
     /** Returns the exact remainder of one lot after putting what fits into {@code pockets}. */
     static PropertyLot handover(Container pockets, PropertyLot lot) {
-        if (!lot.hasStack() || lot.currency() > 0L) {
-            return lot; // currency has no place in a villager's inventory; it stays owed in escrow
+        return handover(null, null, pockets, lot, 0L);
+    }
+
+    private static PropertyLot handover(@javax.annotation.Nullable MinecraftServer server,
+                                        @javax.annotation.Nullable net.minecraft.world.entity.LivingEntity villager,
+                                        @javax.annotation.Nullable Container pockets, PropertyLot lot, long now) {
+        CompoundTag stillOwed = lot.stackTag();
+        if (lot.hasStack() && pockets != null) {
+            ItemStack stack = lot.stack();
+            if (!stack.isEmpty()) {
+                NpcCrimeDirector.insert(pockets, stack);
+                pockets.setChanged();
+                stillOwed = stack.isEmpty() ? null : stack.save(new CompoundTag());
+            }
         }
-        ItemStack stack = lot.stack();
-        if (stack.isEmpty()) {
+        long owedCurrency = lot.currency();
+        if (owedCurrency > 0L && server != null && villager != null) {
+            var profile = dev.otectus.mcacrime.memory.CrimeMemoryService.profile(server, villager, now / 24000L);
+            if (profile != null) {
+                int added = profile.purse().deposit((int) Math.min(Integer.MAX_VALUE, owedCurrency));
+                if (added > 0) {
+                    CrimeWorldData.get(server).setDirty();
+                    owedCurrency = Math.max(0L, owedCurrency - added);
+                }
+            }
+        }
+        if (java.util.Objects.equals(stillOwed, lot.stackTag()) && owedCurrency == lot.currency()) {
             return lot;
         }
-        NpcCrimeDirector.insert(pockets, stack);
-        pockets.setChanged();
-        CompoundTag stillOwed = stack.isEmpty() ? null : stack.save(new CompoundTag());
-        return java.util.Objects.equals(stillOwed, lot.stackTag()) ? lot : lot.remaining(stillOwed, 0L);
+        return lot.remaining(stillOwed, owedCurrency);
     }
 }

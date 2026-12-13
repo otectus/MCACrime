@@ -86,6 +86,7 @@ public final class CrimeKeybinds {
         if (!minecraft.isPaused()) {
             ClientChallengeData.tick();
             ClientSelfData.tick();
+            ClientCaptiveData.tick();
             ClientGuardData.tick();
         }
 
@@ -99,7 +100,7 @@ public final class CrimeKeybinds {
         }
 
         if (dossier) {
-            minecraft.setScreen(new CaseDossierScreen(null));
+            minecraft.setScreen(new dev.otectus.mcacrime.client.screen.CaseRegistryScreen(null));
         } else if (selfPanel) {
             // Which panel this is depends on whether you are being held, and the server decides that.
             // Asking for CAPTIVE while free would produce an empty panel, so the client picks the kind

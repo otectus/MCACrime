@@ -206,6 +206,7 @@ public final class McaBinding {
     private static final String C_MEMORIES = "entity.ai.Memories";
     private static final String C_RESIDENCY = "entity.ai.Residency";
     private static final String C_RELATIONSHIP = "entity.ai.relationship.EntityRelationship";
+    private static final String C_FAMILY_TREE = "server.world.data.FamilyTree";
     private static final String C_FAMILY_NODE = "server.world.data.FamilyTreeNode";
     private static final String C_VILLAGE = "server.world.data.Village";
     private static final String C_VILLAGE_MANAGER = "server.world.data.VillageManager";
@@ -331,6 +332,14 @@ public final class McaBinding {
     public static final Member NODE_CHILDREN = virtual(C_FAMILY_NODE, "children", Object.class, 0);
     public static final Member NODE_SIBLINGS = virtual(C_FAMILY_NODE, "siblings", Object.class, 0);
     public static final Member NODE_ALL_RELATIVES = virtual(C_FAMILY_NODE, "getAllRelatives", Object.class, 1);
+    public static final Member FAMILY_TREE_GET = optionalStatik(C_FAMILY_TREE, "get", Object.class, 1);
+    public static final Member FAMILY_TREE_GET_OR_EMPTY = optionalVirtual(C_FAMILY_TREE, "getOrEmpty", Object.class, 1);
+    public static final Member NODE_IS_DECEASED = optionalVirtual(C_FAMILY_NODE, "isDeceased", boolean.class, 0);
+    public static final Member NODE_IS_PLAYER = optionalVirtual(C_FAMILY_NODE, "isPlayer", boolean.class, 0);
+    public static final Member NODE_GET_NAME = optionalVirtual(C_FAMILY_NODE, "getName", Object.class, 0);
+    public static final Member NODE_PARTNER = optionalVirtual(C_FAMILY_NODE, "partner", Object.class, 0);
+    public static final Member RELATIONSHIP_IS_MARRIED = optionalVirtual(C_RELATIONSHIP, "isMarried", boolean.class, 0);
+    public static final Member RELATIONSHIP_GET_STATE = optionalVirtual(C_RELATIONSHIP, "getRelationshipState", Object.class, 0);
 
     /** Every member above, in declaration order. The single source of truth for what MCA must provide. */
     public static final List<Member> MANIFEST = List.of(
@@ -345,7 +354,18 @@ public final class McaBinding {
             NODE_GET_PROFESSION_ID, NODE_SET_PROFESSION,
             RELATIONSHIP_OF, GET_PARTNER_UUID, GET_FAMILY_ENTRY,
             NODE_STREAM_PARENTS, NODE_CHILDREN, NODE_SIBLINGS, NODE_ALL_RELATIVES,
-            VILLAGE_GET_CENTER, VILLAGE_GET_BUILDINGS, BUILDING_GET_POS0, BUILDING_GET_POS1, BUILDING_GET_TYPE);
+            VILLAGE_GET_CENTER, VILLAGE_GET_BUILDINGS, BUILDING_GET_POS0, BUILDING_GET_POS1, BUILDING_GET_TYPE,
+            FAMILY_TREE_GET, FAMILY_TREE_GET_OR_EMPTY,
+            NODE_IS_DECEASED, NODE_IS_PLAYER, NODE_GET_NAME, NODE_PARTNER,
+            RELATIONSHIP_IS_MARRIED, RELATIONSHIP_GET_STATE);
+
+    /** What NPC kidnapping & family ransom read of MCA's relationship and FamilyTree graph (0.9.7). */
+    public static final List<Member> FAMILY_RANSOM_CAPABILITY = List.of(
+            RELATIONSHIP_OF, GET_PARTNER_UUID, GET_FAMILY_ENTRY,
+            NODE_STREAM_PARENTS, NODE_CHILDREN, NODE_SIBLINGS, NODE_ALL_RELATIVES,
+            FAMILY_TREE_GET, FAMILY_TREE_GET_OR_EMPTY,
+            NODE_IS_DECEASED, NODE_IS_PLAYER, NODE_GET_NAME, NODE_PARTNER,
+            RELATIONSHIP_IS_MARRIED, RELATIONSHIP_GET_STATE);
 
     /**
      * What permanent jail commissioning and the NPC crime director read of a village (0.8.0 review): its centre,

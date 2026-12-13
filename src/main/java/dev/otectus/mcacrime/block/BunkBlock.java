@@ -165,6 +165,20 @@ public class BunkBlock extends BaseEntityBlock {
         super.playerWillDestroy(level, pos, state, player);
     }
 
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean moved) {
+        if (!state.is(newState.getBlock()) && !level.isClientSide()
+                && state.getValue(PART) == BedPart.HEAD
+                && level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+            if (level.getBlockEntity(pos) instanceof dev.otectus.mcacrime.block.entity.BunkBlockEntity bunk) {
+                bunk.release(serverLevel.getServer());
+            }
+            dev.otectus.mcacrime.detention.BunkRespawnPolicy.onBunkRemoved(serverLevel, pos);
+        }
+        super.onRemove(state, level, pos, newState, moved);
+    }
+
     // --- sleeping ---------------------------------------------------------------------------------------
 
     /** The head half of this bunk, whichever half is given. */

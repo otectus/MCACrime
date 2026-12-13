@@ -167,13 +167,19 @@ public class GuillotineBlock extends BaseEntityBlock {
     @Override
     public void onRemove(BlockState state, Level level, BlockPos pos, BlockState newState, boolean moved) {
         if (!state.is(newState.getBlock()) && !level.isClientSide()) {
-            ExecutionAuthorization.clearAt(level.dimension().location(), devicePos(pos),
+            BlockPos device = devicePos(pos);
+            ExecutionAuthorization.clearAt(level.dimension().location(), device,
                     ExecutionAuthorization.ClearReason.DEVICE_DESTROYED);
             if (level instanceof net.minecraft.server.level.ServerLevel server) {
                 // The device index drops it too (M6.7). Stale entries are verified before they are
                 // handed out, so this is tidiness rather than correctness -- but a guard walking a
                 // prisoner to a device that is not there is a wasted trip nobody should have to take.
-                dev.otectus.mcacrime.enforcement.ExecutionSiteRegistry.forget(server, devicePos(pos));
+                dev.otectus.mcacrime.enforcement.ExecutionSiteRegistry.forget(server, device);
+            }
+            if (level.getBlockState(device).getBlock() instanceof PilloryBlock) {
+                dev.otectus.mcacrime.detention.DetentionService.reclassify(level.getServer(),
+                        PilloryBlock.data(level), level.dimension().location(), device,
+                        dev.otectus.mcacrime.detention.DetentionKind.PILLORY);
             }
         }
         super.onRemove(state, level, pos, newState, moved);
@@ -192,7 +198,13 @@ public class GuillotineBlock extends BaseEntityBlock {
                         boolean moved) {
         super.onPlace(state, level, pos, replaced, moved);
         if (!level.isClientSide() && level instanceof net.minecraft.server.level.ServerLevel server) {
-            dev.otectus.mcacrime.enforcement.ExecutionSiteRegistry.remember(server, devicePos(pos));
+            BlockPos device = devicePos(pos);
+            dev.otectus.mcacrime.enforcement.ExecutionSiteRegistry.remember(server, device);
+            if (level.getBlockState(device).getBlock() instanceof PilloryBlock) {
+                dev.otectus.mcacrime.detention.DetentionService.reclassify(server.getServer(),
+                        PilloryBlock.data(level), level.dimension().location(), device,
+                        dev.otectus.mcacrime.detention.DetentionKind.GUILLOTINE);
+            }
         }
     }
 

@@ -108,12 +108,35 @@ public final class LocksReforgedBridge {
         if (!installed()) {
             return ForeignLockAnswer.notOwned("Locks Reforged not installed");
         }
+        ForeignLockAnswer primary = probePosition(level, target.pos());
+        if (primary.state() == ForeignOwnership.OWNED) {
+            return primary;
+        }
+        net.minecraft.core.BlockPos partner = dev.otectus.mcacrime.locks.LockTargetNormalizer.partner(
+                level, target.pos());
+        if (partner != null) {
+            ForeignLockAnswer secondary = probePosition(level, partner);
+            if (secondary.state() == ForeignOwnership.OWNED) {
+                return secondary;
+            }
+            if (primary.state() == ForeignOwnership.UNAVAILABLE) {
+                return primary;
+            }
+            if (secondary.state() == ForeignOwnership.UNAVAILABLE) {
+                return secondary;
+            }
+        }
+        return primary;
+    }
+
+    private static ForeignLockAnswer probePosition(net.minecraft.world.level.Level level,
+                                                   net.minecraft.core.BlockPos pos) {
         try {
             java.lang.reflect.Method probe = ownershipMethod();
             if (probe == null) {
                 return unavailable("adapter has no ownership lookup");
             }
-            String answer = String.valueOf(probe.invoke(null, level, target.pos()));
+            String answer = String.valueOf(probe.invoke(null, level, pos));
             if ("OWNED".equals(answer)) {
                 return new ForeignLockAnswer(ForeignOwnership.OWNED, "");
             }
@@ -124,6 +147,13 @@ public final class LocksReforgedBridge {
         } catch (Throwable t) {
             return unavailable(t.toString());
         }
+    }
+
+    /** True when configured foreign-lock policy actively refuses co-locking. */
+    public static boolean refusalForNewLockPolicyActive() {
+        return installed()
+                && dev.otectus.mcacrime.locks.ForeignLockPolicy.configured()
+                        == dev.otectus.mcacrime.locks.ForeignLockPolicy.REFUSE;
     }
 
     private static ForeignLockAnswer unavailable(String reason) {

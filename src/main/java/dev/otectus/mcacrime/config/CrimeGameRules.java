@@ -39,6 +39,8 @@ public final class CrimeGameRules {
             integer("mcaCrimeThiefJailTicks", 12_000, 200, 240_000);
     public static final GameRules.Key<GameRules.BooleanValue> THIEF_PROTECT_HOTBAR =
             bool("mcaCrimeThiefProtectHotbar", true);
+    public static final GameRules.Key<GameRules.IntegerValue> CASE_EXPIRY_DAYS =
+            integer("mcaCrimeCaseExpiryDays", 7, 1, 365);
 
     private static final Set<GameRules.IntegerValue> NORMALIZING =
             Collections.newSetFromMap(new IdentityHashMap<>());
@@ -57,7 +59,12 @@ public final class CrimeGameRules {
      */
     private static GameRules.Key<GameRules.BooleanValue> bool(String name, boolean defaultValue) {
         return GameRules.register(name, GameRules.Category.MISC, GameRules.BooleanValue.create(defaultValue,
-                (server, value) -> CrimeWorldSettings.invalidate()));
+                (server, value) -> {
+                    CrimeWorldSettings.invalidate();
+                    if (server != null && !CrimeWorldSettings.isApplying()) {
+                        dev.otectus.mcacrime.network.CrimeNetwork.broadcastServerRules(server);
+                    }
+                }));
     }
 
     private static GameRules.Key<GameRules.IntegerValue> integer(String name, int defaultValue, int min, int max) {
@@ -65,6 +72,9 @@ public final class CrimeGameRules {
                 (server, value) -> {
                     normalize(value, server, min, max);
                     CrimeWorldSettings.invalidate();
+                    if (server != null && !CrimeWorldSettings.isApplying()) {
+                        dev.otectus.mcacrime.network.CrimeNetwork.broadcastServerRules(server);
+                    }
                 });
         // Vanilla 1.20.1 exposes only an unbounded integer argument. Keep its value implementation and
         // visitor contract, changing only the argument supplier used by /gamerule.

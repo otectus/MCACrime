@@ -28,3 +28,10 @@ logs/
 
 # Session summaries (local notes, not part of the published mod)
 docs/summaries/
+
+# Local scratch, generated previews, and tool caches
+.staging_review/
+output/
+masks.zip
+.agents/
+.codex/

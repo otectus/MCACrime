@@ -42,6 +42,12 @@ public final class DeviceCommand {
 
     private static int load(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         ServerPlayer player = ctx.getSource().getPlayerOrException();
+        if (!dev.otectus.mcacrime.network.ActionValidation.actionable(player)
+                || !dev.otectus.mcacrime.enforcement.RestraintHandlers.permits(player,
+                        dev.otectus.mcacrime.restraint.RestraintAction.INTERACT_BLOCK)) {
+            ctx.getSource().sendFailure(Component.translatable("mcacrime.arrest.restrained_denied"));
+            return 0;
+        }
         BlockPos pos = BlockPosArgument.getLoadedBlockPos(ctx, "pos");
         UUID subject = UuidArgument.getUuid(ctx, "subject");
         ServerLevel level = player.serverLevel();

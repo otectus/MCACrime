@@ -107,6 +107,15 @@ public class PilloryBlockEntity extends BlockEntity {
             return;
         }
         Entity subject = TetherService.find(level.getServer(), record.subject());
+        if (subject instanceof LivingEntity living && living.isAlive() && living.level() != level) {
+            self.sweepCounter = 0;
+            DetentionService.release(level.getServer(), data, record.id(),
+                    DetentionService.ReleaseReason.ADMINISTRATIVE)
+                    .ifPresent(ended -> CustodyTransitionService.onDetentionEnded(level.getServer(), ended,
+                            DetentionService.ReleaseReason.ADMINISTRATIVE, null));
+            self.setChanged();
+            return;
+        }
         if (!(subject instanceof LivingEntity occupant) || !occupant.isAlive()) {
             if (++self.sweepCounter >= SWEEP_INTERVAL_TICKS) {
                 self.sweepCounter = 0;

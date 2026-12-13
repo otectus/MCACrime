@@ -71,7 +71,8 @@ public final class RestraintSyncService {
     public static PhysicalRestraintView view(@Nullable MinecraftServer server, CrimeWorldData data,
                                              PhysicalRestraintState state, @Nullable Entity subjectEntity) {
         int holderEntityId = PhysicalRestraintView.NO_HOLDER;
-        TetherRecord tether = state.tetherId() == null ? null : data.tether(state.tetherId());
+        TetherRecord tether = state.tetherId() != null ? data.tether(state.tetherId())
+                : (state.escortId() != null ? data.tether(state.escortId()) : null);
         if (tether != null && tether.holder() != null && server != null) {
             Entity holder = findEntity(server, tether.holder());
             if (holder != null) {

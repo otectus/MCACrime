@@ -1,0 +1,131 @@
+{
+  "entries": [
+    {
+      "priority": 50,
+      "exclude": true,
+      "provider": "underwater_village_excluded",
+      "id_prefixes": [
+        "underwater_village:"
+      ]
+    },
+    {
+      "priority": 32,
+      "provider": "terralith",
+      "style": "auto",
+      "search_radius": 80,
+      "structure_ids": [
+        "terralith:fortified_village",
+        "terralith:fortified_desert_village"
+      ],
+      "structure_tags": [
+        "#terralith:fortified_villages"
+      ]
+    },
+    {
+      "priority": 32,
+      "provider": "mmv",
+      "style": "jungle",
+      "elevation_mode": "surface",
+      "search_radius": 72,
+      "structure_ids": [
+        "mmv:village_jungle"
+      ]
+    },
+    {
+      "priority": 32,
+      "provider": "mmv",
+      "style": "swamp",
+      "elevation_mode": "waterfront",
+      "search_radius": 72,
+      "structure_ids": [
+        "mmv:village_swamp"
+      ]
+    },
+    {
+      "priority": 32,
+      "provider": "mmv",
+      "style": "taiga",
+      "elevation_mode": "surface",
+      "search_radius": 72,
+      "structure_ids": [
+        "mmv:village_dark_forest"
+      ]
+    },
+    {
+      "priority": 32,
+      "provider": "cherry_village",
+      "style": "cherry",
+      "elevation_mode": "surface",
+      "search_radius": 72,
+      "structure_ids": [
+        "cherry_village:village_sakura"
+      ]
+    },
+    {
+      "priority": 34,
+      "provider": "skyvillages",
+      "style": "sky",
+      "elevation_mode": "sky",
+      "search_radius": 84,
+      "structure_ids": [
+        "skyvillages:skyvillage"
+      ]
+    },
+    {
+      "priority": 34,
+      "provider": "stoneholm",
+      "style": "cave",
+      "elevation_mode": "cave",
+      "search_radius": 84,
+      "structure_ids": [
+        "underground_village:underground_village"
+      ],
+      "structure_types": [
+        "underground_village:underground_structures"
+      ]
+    },
+    {
+      "priority": 34,
+      "provider": "underground_villages",
+      "style": "cave",
+      "elevation_mode": "cave",
+      "search_radius": 76,
+      "structure_ids": [
+        "underground_villages:underground_village"
+      ],
+      "structure_tags": [
+        "#underground_villages:underground_village"
+      ]
+    },
+    {
+      "priority": 33,
+      "provider": "lios_outlandish_villages",
+      "style": "plains",
+      "elevation_mode": "waterfront",
+      "search_radius": 84,
+      "structure_ids": [
+        "lios_outlandish_villages:spiral_tower_village_sea"
+      ]
+    },
+    {
+      "priority": 33,
+      "provider": "lios_outlandish_villages",
+      "style": "plains",
+      "elevation_mode": "surface",
+      "search_radius": 84,
+      "structure_ids": [
+        "lios_outlandish_villages:spiral_tower_village"
+      ]
+    },
+    {
+      "priority": 34,
+      "provider": "endervillages",
+      "style": "end",
+      "elevation_mode": "end",
+      "search_radius": 72,
+      "structure_ids": [
+        "endervillages:village_end"
+      ]
+    }
+  ]
+}

@@ -12,7 +12,8 @@ public enum Resolution {
     PARDONED,
     ESCAPED,
     EXPIRED,
-    DECEASED;
+    DECEASED,
+    DISMISSED;
 
     public static Resolution parse(String name) {
         try {

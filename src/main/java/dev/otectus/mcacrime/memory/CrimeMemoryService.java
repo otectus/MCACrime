@@ -28,6 +28,43 @@ public final class CrimeMemoryService {
         return profile;
     }
 
+    /**
+     * Resolves (and lazily initializes/refills) a villager's separate funded household savings purse
+     * without requiring the entity to be currently loaded. Returns null if the store is frozen before
+     * any profile exists.
+     */
+    @javax.annotation.Nullable
+    public static VillagerPurse householdSavings(MinecraftServer server, UUID villagerUuid, long day) {
+        if (server == null || villagerUuid == null) {
+            return null;
+        }
+        CrimeWorldData world = CrimeWorldData.get(server);
+        McaCrimeConfig.Common c = McaCrimeConfig.COMMON;
+        VillagerCrimeProfile profile = world.villagerProfile(villagerUuid, () -> {
+            int capacity = c.muggingPurseCapacity.get();
+            int initialMax = Math.min(capacity, c.muggingPurseInitialMax.get());
+            int seed = initialMax <= 0 ? 0 : 1 + Math.floorMod(villagerUuid.hashCode(), initialMax);
+            return new VillagerCrimeProfile(villagerUuid,
+                    new VillagerPurse(seed, capacity, c.muggingPurseDailyIncome.get(), day));
+        });
+        if (profile == null) {
+            return null;
+        }
+        boolean created = profile.householdSavings().isEmpty();
+        VillagerPurse savings = profile.householdSavings(() -> {
+            int max = Math.max(0, c.villagerHouseholdSavingsMax.get());
+            int initial = Math.min(max, Math.max(0, c.villagerHouseholdSavingsInitial.get()));
+            int income = Math.max(0, c.villagerHouseholdSavingsDailyIncome.get());
+            return new VillagerPurse(initial, max, income, day);
+        });
+        long beforeRev = savings.revision();
+        savings.refill(day);
+        if (created || savings.revision() != beforeRev) {
+            world.setDirty();
+        }
+        return savings;
+    }
+
     public static void recordMugAttempt(MinecraftServer server, LivingEntity victim, UUID offender, long now) {
         VillagerCrimeProfile profile = profile(server, victim, now / 24000L);
         profile.memory(offender).recordAttempt(now, McaCrimeConfig.COMMON.muggingFearMemoryTicks.get(),

@@ -53,10 +53,17 @@ class SentenceDispositionTest {
     }
 
     @Test
-    void aSentenceEndsEarlyOnlyWhenEveryChargeWasPardonedOrPaid() {
+    void aSentenceEndsEarlyOnlyWhenEveryChargeWasPardonedDismissedOrPaid() {
         assertEquals(ReleaseReason.PARDON, SentenceDisposition.resolvedBy(List.of(Resolution.PARDONED)));
+        assertEquals(ReleaseReason.ADMIN, SentenceDisposition.resolvedBy(List.of(Resolution.DISMISSED)));
+        assertEquals(ReleaseReason.ADMIN, SentenceDisposition.resolvedBy(List.of(Resolution.DISMISSED, Resolution.FINED)));
+        assertEquals(ReleaseReason.PARDON, SentenceDisposition.resolvedBy(List.of(Resolution.PARDONED, Resolution.DISMISSED)));
         assertEquals(ReleaseReason.PARDON, SentenceDisposition.resolvedBy(List.of(Resolution.PARDONED, Resolution.FINED)));
         assertEquals(ReleaseReason.BAILED, SentenceDisposition.resolvedBy(List.of(Resolution.FINED, Resolution.FINED)));
+        assertNull(SentenceDisposition.resolvedBy(List.of(Resolution.DISMISSED, Resolution.UNRESOLVED)),
+                "an open charge in another village keeps the shared custodial hold alive");
+        assertNull(SentenceDisposition.resolvedBy(List.of(Resolution.DISMISSED, Resolution.ESCAPED)),
+                "an escaped charge is still actionable");
         assertNull(SentenceDisposition.resolvedBy(List.of(Resolution.PARDONED, Resolution.UNRESOLVED)),
                 "a charge still open keeps the sentence running");
         assertNull(SentenceDisposition.resolvedBy(List.of(Resolution.PARDONED, Resolution.ESCAPED)),

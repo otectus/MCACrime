@@ -1,5 +1,6 @@
 package dev.otectus.mcacrime.network;
 
+import dev.otectus.mcacrime.captivity.CustodyService;
 import dev.otectus.mcacrime.restraint.EscapeService;
 import dev.otectus.mcacrime.restraint.RestraintSlot;
 import dev.otectus.mcacrime.restraint.StruggleInput;
@@ -63,7 +64,9 @@ public record RestraintStruggleC2SPacket(long sessionId, RestraintSlot slot, int
             if (input.isEmpty()) {
                 return; // an input kind this build does not have; refused, not guessed at
             }
-            EscapeService.struggle(sender, msg.sessionId, msg.slot, input.get(), msg.inputSeq);
+            EscapeService.Attempt attempt = EscapeService.struggleFromClient(
+                    sender, msg.sessionId, msg.slot, input.get(), msg.inputSeq);
+            CustodyService.reportEscapeAttempt(sender, attempt, true);
         });
     }
 }

@@ -57,6 +57,8 @@ public final class MaskEventHandlers {
         CrimeAwareness awareness = new CrimeAwareness(radius, 0.0, 0.6, false, 16);
         if (WitnessChecker.resolve(level, player, null, awareness).witnessed()) {
             CrimeState.flushDeferredHeat(player);
+            dev.otectus.mcacrime.ledger.CaseAttributionService.resolveMaskUnmask(
+                    level.getServer(), player.getUUID(), level.getGameTime());
         }
     }
 }

@@ -150,6 +150,12 @@ public final class FriskingService {
             // Your own pockets: nothing would move anywhere. Not a search.
             return false;
         }
+        if (!ActionValidation.actionable(searcher)
+                || !dev.otectus.mcacrime.enforcement.RestraintHandlers.permits(searcher,
+                        dev.otectus.mcacrime.restraint.RestraintAction.INTERACT_ENTITY)) {
+            searcher.displayClientMessage(Component.translatable("mcacrime.arrest.restrained_denied"), true);
+            return false;
+        }
         if (subject.level() != searcher.level() || !ActionValidation.inReach(searcher, subject, maxRange())) {
             searcher.displayClientMessage(
                     Component.translatable(FriskRefusal.OUT_OF_REACH.messageKey()), true);
@@ -259,7 +265,10 @@ public final class FriskingService {
         }
         long now = searcher.level().getGameTime();
         LivingEntity subject = subjectOf(searcher, session);
-        boolean alive = ActionValidation.actionable(searcher) && subject != null;
+        boolean alive = ActionValidation.actionable(searcher)
+                && dev.otectus.mcacrime.enforcement.RestraintHandlers.permits(searcher,
+                        dev.otectus.mcacrime.restraint.RestraintAction.INTERACT_ENTITY)
+                && subject != null;
         boolean sameDimension = alive && ActionValidation.sameDimension(session.dimension(),
                 searcher.level().dimension().location());
         boolean reach = alive && ActionValidation.inReach(searcher, subject, maxRange());

@@ -151,6 +151,15 @@ public final class FieldGuideScreen extends Screen {
         layout();
     }
 
+    /** Rebuilds the current chapter's live server-rule rows when {@code ServerRulesS2CPacket} updates. */
+    public void refreshRules() {
+        searchText.clear();
+        layout();
+        if (search != null) {
+            filter(search.getValue());
+        }
+    }
+
     /** Lays the chapter out as rows for the current width. */
     private void layout() {
         rows.clear();
@@ -204,8 +213,8 @@ public final class FieldGuideScreen extends Screen {
             }
         }
         gap(6);
-        rows.add(new LinkRow(Component.translatable("mcacrime.guide.related"), chapter.related()));
-        rows.add(new LinkRow(Component.translatable("mcacrime.guide.next_label"), List.of(chapter.next())));
+        rows.add(linkRow(Component.translatable("mcacrime.guide.related"), chapter.related(), wrap));
+        rows.add(linkRow(Component.translatable("mcacrime.guide.next_label"), List.of(chapter.next()), wrap));
         contentHeight = 0;
         for (Row row : rows) {
             contentHeight += row.height();
@@ -222,6 +231,28 @@ public final class FieldGuideScreen extends Screen {
 
     private void gap(int pixels) {
         rows.add(new GapRow(pixels));
+    }
+
+    private LinkRow linkRow(Component label, List<GuideChapter> targets, int wrap) {
+        int curX = font.width(label) + 6;
+        int curY = 0;
+        boolean lineHasItem = curX > 6;
+        List<LinkHit> hits = new ArrayList<>(targets.size());
+        for (GuideChapter target : targets) {
+            Component title = Component.translatable(target.titleKey());
+            int titleW = font.width(title);
+            if (lineHasItem && curX + titleW > wrap) {
+                curX = Math.min(8, Math.max(0, wrap - 20));
+                curY += ROW + 2;
+                lineHasItem = false;
+            }
+            int maxTargetW = Math.max(20, wrap - curX);
+            int hitW = Math.min(titleW, maxTargetW);
+            hits.add(new LinkHit(target, title, curX, curY, hitW));
+            curX += hitW + 10;
+            lineHasItem = true;
+        }
+        return new LinkRow(label, hits, curY + ROW + 2);
     }
 
     private DiagramRow diagramRow(GuideBlock.Diagram diagram, int wrap) {
@@ -450,15 +481,15 @@ public final class FieldGuideScreen extends Screen {
     @Nullable
     private GuideChapter linkAt(double mouseX, double mouseY) {
         int y = bodyY + 2 - (int) scroll;
+        int x = bodyX + 6;
         for (Row row : rows) {
             if (row instanceof LinkRow link && mouseY >= y && mouseY < y + row.height()) {
-                int x = bodyX + 6 + font.width(link.label()) + 6;
-                for (GuideChapter target : link.targets()) {
-                    int w = font.width(Component.translatable(target.titleKey()));
-                    if (mouseX >= x && mouseX < x + w) {
-                        return target;
+                for (LinkHit hit : link.hits()) {
+                    int lx = x + hit.relX();
+                    int ly = y + hit.relY();
+                    if (mouseX >= lx && mouseX < lx + hit.width() && mouseY >= ly && mouseY < ly + ROW) {
+                        return hit.target();
                     }
-                    x += w + 10;
                 }
             }
             y += row.height();
@@ -474,8 +505,9 @@ public final class FieldGuideScreen extends Screen {
         panel(graphics, listX - 2, listY - 2, listW + 4, listH + 4);
         panel(graphics, bodyX - 2, bodyY - 2, bodyW + 4, bodyH + 4);
         drawContents(graphics, mouseX, mouseY);
-        graphics.drawString(font, Component.translatable(chapter.titleKey()).withStyle(ChatFormatting.BOLD), bodyX,
-                MARGIN + 2, HEADING, false);
+        ScreenText.drawFitted(graphics, font,
+                Component.translatable(chapter.titleKey()).withStyle(ChatFormatting.BOLD),
+                bodyX, MARGIN + 2, bodyW, HEADING);
         ItemStack hovered = drawBody(graphics, mouseX, mouseY);
         List<FormattedCharSequence> keyLines = font.split(Component.translatable("mcacrime.guide.keys"), listW);
         int keyY = height - MARGIN - 19;
@@ -499,7 +531,9 @@ public final class FieldGuideScreen extends Screen {
     private void drawContents(GuiGraphics graphics, int mouseX, int mouseY) {
         int y = listY + 2 - (int) listScroll;
         if (listed.isEmpty()) {
-            graphics.drawString(font, Component.translatable("mcacrime.guide.search.none"), listX + 4, listY + 2, MUTED, false);
+            ScreenText.drawWrapped(graphics, font, Component.translatable("mcacrime.guide.search.none"),
+                    listX + 4, listY + 2, Math.max(20, listW - 8), Math.max(font.lineHeight, listH - 4),
+                    ROW, MUTED, false);
             return;
         }
         int listMax = listMaxScroll();
@@ -513,8 +547,8 @@ public final class FieldGuideScreen extends Screen {
                 if (current || hover) {
                     graphics.fill(listX, y - 1, listX + listW, y + ROW, current ? 0x60FFC857 : 0x30FFFFFF);
                 }
-                String title = font.plainSubstrByWidth(I18n.get(each.titleKey()), listW - textRightMargin);
-                graphics.drawString(font, title, listX + 4, y + 1, current ? HEADING : TEXT, false);
+                ScreenText.drawFitted(graphics, font, Component.translatable(each.titleKey()),
+                        listX + 4, y + 1, Math.max(10, listW - textRightMargin), current ? HEADING : TEXT);
             }
             y += ROW + 2;
         }
@@ -595,14 +629,14 @@ public final class FieldGuideScreen extends Screen {
             }
             return over;
         } else if (row instanceof LinkRow link) {
-            graphics.drawString(font, link.label(), x, y, MUTED, false);
-            int lx = x + font.width(link.label()) + 6;
-            for (GuideChapter target : link.targets()) {
-                Component title = Component.translatable(target.titleKey());
-                boolean hover = mouseY >= y && mouseY < y + ROW && mouseX >= lx && mouseX < lx + font.width(title);
-                graphics.drawString(font, title.copy().withStyle(hover ? ChatFormatting.UNDERLINE : ChatFormatting.RESET),
-                        lx, y, LINK, false);
-                lx += font.width(title) + 10;
+            int maxW = Math.max(40, bodyW - 12);
+            ScreenText.drawFitted(graphics, font, link.label(), x, y, maxW, MUTED);
+            for (LinkHit hit : link.hits()) {
+                int lx = x + hit.relX();
+                int ly = y + hit.relY();
+                boolean hover = mouseY >= ly && mouseY < ly + ROW && mouseX >= lx && mouseX < lx + hit.width();
+                Component styled = hit.title().copy().withStyle(hover ? ChatFormatting.UNDERLINE : ChatFormatting.RESET);
+                ScreenText.drawFitted(graphics, font, styled, lx, ly, hit.width(), LINK);
             }
         }
         return null;
@@ -611,15 +645,18 @@ public final class FieldGuideScreen extends Screen {
     /** One loaded recipe: the grid, an arrow and the result. Never asserts a recipe the server did not send. */
     @Nullable
     private ItemStack drawRecipe(GuiGraphics graphics, String id, int x, int y, int mouseX, int mouseY) {
+        int maxW = Math.max(40, bodyW - 12);
         Recipe<?> recipe = loaded(id);
         if (recipe == null) {
-            graphics.drawString(font, Component.translatable("mcacrime.guide.recipe.missing", id), x, y + 2, MUTED, false);
+            ScreenText.drawWrapped(graphics, font, Component.translatable("mcacrime.guide.recipe.missing", id),
+                    x, y + 2, maxW, SLOT * 3, ROW, MUTED, false);
             return null;
         }
         var access = minecraft == null || minecraft.level == null ? null : minecraft.level.registryAccess();
         ItemStack result = access == null ? ItemStack.EMPTY : recipe.getResultItem(access);
         if (result.isEmpty()) {
-            graphics.drawString(font, Component.translatable("mcacrime.guide.recipe.special"), x, y + 2, MUTED, false);
+            ScreenText.drawWrapped(graphics, font, Component.translatable("mcacrime.guide.recipe.special"),
+                    x, y + 2, maxW, SLOT * 3, ROW, MUTED, false);
             return null;
         }
         List<Ingredient> ingredients = recipe.getIngredients();
@@ -661,7 +698,10 @@ public final class FieldGuideScreen extends Screen {
         if (mouseX >= resultX && mouseX < resultX + SLOT && mouseY >= midY - 5 && mouseY < midY + 13) {
             over = result;
         }
-        graphics.drawString(font, result.getHoverName(), resultX + SLOT + 6, midY, TEXT, false);
+        int nameX = resultX + SLOT + 6;
+        int nameMaxW = Math.max(24, bodyX + bodyW - 6 - nameX);
+        ScreenText.drawWrapped(graphics, font, result.getHoverName(), nameX, midY, nameMaxW,
+                Math.max(font.lineHeight, SLOT * 3 - (midY - y)), ROW, TEXT, false);
         return over;
     }
 
@@ -736,11 +776,10 @@ public final class FieldGuideScreen extends Screen {
     private record GapRow(int height) implements Row {
     }
 
-    private record LinkRow(Component label, List<GuideChapter> targets) implements Row {
-        @Override
-        public int height() {
-            return ROW + 2;
-        }
+    private record LinkHit(GuideChapter target, Component title, int relX, int relY, int width) {
+    }
+
+    private record LinkRow(Component label, List<LinkHit> hits, int height) implements Row {
     }
 
     /** Test and reload hook: forget the bookmark. */

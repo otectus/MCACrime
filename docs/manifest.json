@@ -58,7 +58,7 @@
       "nav_title": "Configuration",
       "section": "pack-makers",
       "order": 6,
-      "summary": "Full configuration guide covering mcacrime-common.toml, mcacrime-client.toml, live reloading, restraint presets, game rules, and all 551 keys."
+      "summary": "Full configuration guide covering mcacrime-common.toml, mcacrime-client.toml, live reloading, restraint presets, game rules, and all 573 keys (549 common, 24 client)."
     },
     {
       "file": "COMPATIBILITY.md",
@@ -67,7 +67,7 @@
       "nav_title": "Compatibility & Integrations",
       "section": "pack-makers",
       "order": 7,
-      "summary": "How MCA: Crime integrates with MCA: Reputation, Townstead, Quests, Capitals, Kingdoms, Locks Reforged, Numismatic Overhaul, Iron's Spells, Curios, PlayerRevive, Exposure, Epic Fight, and Cuffed."
+      "summary": "How MCA: Crime integrates with MCA: Reputation, Townstead, MCA: Mob Compatibility, Quests, Capitals, Kingdoms, Locks Reforged, Numismatic Overhaul, Iron's Spells, Curios, PlayerRevive, Exposure, Epic Fight, Cuffed, and village overhaul generators."
     },
     {
       "file": "PACK_AUTHORS.md",

@@ -5,7 +5,6 @@ import dev.otectus.mcacrime.menu.FriskingLayout;
 import dev.otectus.mcacrime.menu.FriskingMenu;
 import dev.otectus.mcacrime.network.CrimeNetwork;
 import dev.otectus.mcacrime.network.FriskTransferC2SPacket;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
@@ -39,6 +38,16 @@ public class FriskingScreen extends AbstractContainerScreen<FriskingMenu> {
     }
 
     @Override
+    protected void init() {
+        Component legend = Component.translatable(ClientFriskData.kind().messageKey() + ".legend");
+        int legendLines = Math.max(1, this.font.split(legend, Math.max(40, this.imageWidth - 16)).size());
+        int slotsHeight = FriskingLayout.height(menu.slotCount());
+        int preferredHeight = slotsHeight + Math.max(0, (legendLines - 1) * (this.font.lineHeight + 1));
+        this.imageHeight = Math.max(slotsHeight, Math.min(height - 8, preferredHeight));
+        super.init();
+    }
+
+    @Override
     protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
         CrimeSprites.panel(graphics, leftPos, topPos, imageWidth, imageHeight);
         for (Slot slot : this.menu.slots) {
@@ -48,11 +57,13 @@ public class FriskingScreen extends AbstractContainerScreen<FriskingMenu> {
 
     @Override
     protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        super.renderLabels(graphics, mouseX, mouseY);
+        ScreenText.drawFitted(graphics, this.font, this.title, this.titleLabelX, this.titleLabelY,
+                this.imageWidth - 16, PanelColours.TEXT);
         Component legend = Component.translatable(ClientFriskData.kind().messageKey() + ".legend");
-        graphics.drawString(this.font, legend, 8, imageHeight - 14,
-                ChatFormatting.DARK_GRAY.getColor() == null ? 0x404040
-                        : ChatFormatting.DARK_GRAY.getColor(), false);
+        int legendY = FriskingLayout.TOP + FriskingLayout.rows(menu.slotCount()) * FriskingLayout.SLOT + 4;
+        ScreenText.drawWrapped(graphics, this.font, legend, 8, legendY, this.imageWidth - 16,
+                Math.max(0, this.imageHeight - legendY - 4),
+                this.font.lineHeight + 1, PanelColours.TEXT_MUTED, false);
     }
 
     @Override
@@ -60,6 +71,12 @@ public class FriskingScreen extends AbstractContainerScreen<FriskingMenu> {
         renderBackground(graphics);
         super.render(graphics, mouseX, mouseY, partialTick);
         renderTooltip(graphics, mouseX, mouseY);
+        int legendTop = topPos + FriskingLayout.TOP + FriskingLayout.rows(menu.slotCount()) * FriskingLayout.SLOT + 4;
+        if (mouseX >= leftPos + 8 && mouseX < leftPos + imageWidth - 8
+                && mouseY >= legendTop && mouseY < topPos + imageHeight) {
+            Component legend = Component.translatable(ClientFriskData.kind().messageKey() + ".legend");
+            graphics.renderTooltip(font, font.split(legend, 180), mouseX, mouseY);
+        }
     }
 
     /**

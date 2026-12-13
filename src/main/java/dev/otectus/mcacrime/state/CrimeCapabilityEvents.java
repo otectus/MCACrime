@@ -41,6 +41,7 @@ public final class CrimeCapabilityEvents {
                         fresh.copyFrom(old);
                         if (!event.isWasDeath()) {
                             fresh.setMaskedPursuitUntilTick(old.getMaskedPursuitUntilTick());
+                            fresh.setMaskedPursuitDimension(old.getMaskedPursuitDimension());
                         }
                     }));
         } finally {

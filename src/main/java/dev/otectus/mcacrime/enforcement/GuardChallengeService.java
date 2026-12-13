@@ -14,6 +14,7 @@ import dev.otectus.mcacrime.economy.SettlementPolicy;
 import dev.otectus.mcacrime.economy.SettlementQuote;
 import dev.otectus.mcacrime.economy.SurrenderService;
 import dev.otectus.mcacrime.engine.CrimeState;
+import dev.otectus.mcacrime.event.AmbientMessages;
 import dev.otectus.mcacrime.ledger.CrimeRecord;
 import dev.otectus.mcacrime.justice.JusticeService;
 import dev.otectus.mcacrime.justice.LegalDecision;
@@ -143,6 +144,7 @@ public final class GuardChallengeService {
                         McaCrimeConfig.COMMON.guardChallengeWindowTicks.get()), 0L, offer).awaitDisplay();
         OPEN.put(player.getUUID(), challenge);
         ArrestStates.begin(player, guard.getUUID(), challenge.encounterId());
+        player.stopUsingItem();
 
         CrimeSounds.guardChallenge(player);
         CrimeDialogueService.speak(guard, player, DialogueEvents.GUARD_CHALLENGE,
@@ -290,10 +292,17 @@ public final class GuardChallengeService {
      * keybind would resurrect a screen for an encounter that had been settled minutes earlier.
      */
     private static void close(ServerPlayer player, ChallengeResponse outcome) {
-        OPEN.remove(player.getUUID());
+        GuardChallenge closed = OPEN.remove(player.getUUID());
+        AmbientMessages.clearGuardAggro(player);
         if (outcome == ChallengeResponse.REFUSE) {
+            if (closed != null && closed.offer() != null && !closed.offer().decision().mayPursue()) {
+                standDownAndRecover(player, null);
+                return;
+            }
             CrimeState.setResistingArrest(player, true);
-            player.sendSystemMessage(Component.translatable("mcacrime.challenge.refused"));
+            String reasonKey = McaCrimeConfig.COMMON.ambientMessagesEnabled.get()
+                    ? LegalBasis.RESISTING_ARREST.reasonKey() : "mcacrime.challenge.refused";
+            player.sendSystemMessage(Component.translatable(reasonKey));
         } else {
             CrimeState.setResistingArrest(player, false);
         }
@@ -317,6 +326,7 @@ public final class GuardChallengeService {
      */
     public static void standDownAndRecover(ServerPlayer player, @Nullable String reasonKey) {
         OPEN.remove(player.getUUID());
+        AmbientMessages.clearGuardAggro(player);
         CrimeState.setResistingArrest(player, false);
         ArrestStates.recover(player, McaCrimeConfig.COMMON.arrestRecoveryTicks.get());
         if (reasonKey != null && !reasonKey.isEmpty()) {
@@ -393,6 +403,7 @@ public final class GuardChallengeService {
      */
     public static void standDown(ServerPlayer player) {
         boolean had = OPEN.remove(player.getUUID()) != null;
+        AmbientMessages.clearGuardAggro(player);
         CrimeState.setResistingArrest(player, false);
         // Settling with the law ends the arrest as well as the encounter -- unless the way it was
         // settled was being put in a cell. This is called from the end of a successful escort, one line

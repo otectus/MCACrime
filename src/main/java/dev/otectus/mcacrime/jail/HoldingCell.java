@@ -136,6 +136,14 @@ public final class HoldingCell {
         return createdGameTime;
     }
 
+    /** Stable identity for independent restoration work, including cells saved without a sentence id. */
+    public record RestorationKey(UUID prisoner, @Nullable UUID sentence, ResourceLocation dimension,
+                                 BlockPos anchor, long createdAt) {}
+
+    public RestorationKey restorationKey() {
+        return new RestorationKey(prisoner, sentenceId, dim, anchor, createdGameTime);
+    }
+
     /** The blocks this cell overwrote, in placement order. */
     public Map<BlockPos, BlockState> replaced() {
         return new LinkedHashMap<>(replaced);

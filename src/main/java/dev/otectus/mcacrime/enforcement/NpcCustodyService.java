@@ -26,6 +26,7 @@ import dev.otectus.mcacrime.state.world.CrimeWorldData;
 import dev.otectus.mcacrime.state.world.ServerMutationGate;
 import dev.otectus.mcacrime.util.CrimeDebug;
 import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
@@ -315,15 +316,17 @@ public final class NpcCustodyService {
         CrimeFacilityService.Arrival arrival = CrimeFacilityService.arrive(level, captiveId);
         if (arrival == CrimeFacilityService.Arrival.INVALID) {
             CrimeDebug.crime("the facility {} was being escorted to no longer validates; "
-                    + "the cell is provisioned at the destination instead", captiveId);
+                    + "falling back to a valid cell if permitted", captiveId);
         }
+        boolean manualAnchor = arrival == CrimeFacilityService.Arrival.NONE && isManualJailAnchor(data, level, near);
         boolean skipCellProvisioning = arrival == CrimeFacilityService.Arrival.CONSUMED
-                || (careRoomArrival && arrival != CrimeFacilityService.Arrival.INVALID);
-        // A free cell in the village's permanent jail first (0.8.0 review E4); a temporary cell only where the
-        // policy still allows one. Care-room arrivals and consumed facility reservations skip cell provisioning.
+                || (careRoomArrival && arrival != CrimeFacilityService.Arrival.INVALID)
+                || manualAnchor;
+        // A loaded free cell in the village's permanent jail first (0.8.0+); a temporary cell only where the
+        // policy still allows one. Care-room arrivals, consumed facilities, and manual anchors skip cell provisioning.
         var permanent = skipCellProvisioning
                 ? java.util.Optional.<dev.otectus.mcacrime.facility.PermanentJails.Reserved>empty()
-                : dev.otectus.mcacrime.facility.PermanentJails.reserve(level, captiveId, sentenceId, near);
+                : dev.otectus.mcacrime.facility.PermanentJails.reserveLoaded(level, captiveId, sentenceId, near);
         if (permanent.isPresent()) {
             near = permanent.get().slot().stand();
         }
@@ -338,15 +341,20 @@ public final class NpcCustodyService {
             // operator reading the log is the only person who can act on it.
             CrimeDebug.crime("no holding cell for {}: {}", captiveId, provisioning.describe());
         }
-        BlockPos hold;
+        boolean hasValidDestination = skipCellProvisioning || permanent.isPresent() || cell != null;
+        BlockPos hold = null;
         if (cell != null) {
             hold = SafeCustodyDestination.resolveHoldingCellInterior(level, cell, thief).orElse(null);
-        } else {
+        } else if (hasValidDestination) {
             int radius = McaCrimeConfig.COMMON.jailRadiusDefault.get();
             BlockPos slotAnchor = permanent.isPresent() ? permanent.get().slot().stand() : near;
             int boundRadius = permanent.isPresent() ? 1 : Math.max(1, radius);
             hold = SafeCustodyDestination.resolveRegionDestination(
                     level, slotAnchor, boundRadius, slotAnchor, thief).orElse(null);
+        }
+        if (hold != null && permanent.isPresent()
+                && !dev.otectus.mcacrime.facility.PermanentJails.onArrived(server, captiveId, sentenceId)) {
+            hold = null;
         }
         if (hold == null) {
             if (cell != null) {
@@ -382,9 +390,9 @@ public final class NpcCustodyService {
         thief.teleportTo(hold.getX() + 0.5D, hold.getY(), hold.getZ() + 0.5D);
         record.setHoldAnchor(hold, level.dimension().location());
         data.setDirty();
-        if (permanent.isPresent()) {
-            dev.otectus.mcacrime.facility.PermanentJails.onArrived(server, captiveId, sentenceId);
-        }
+        dev.otectus.mcacrime.news.CrimeNewsService.onPrisonerImprisoned(
+                server, captiveId, sentenceId, hold, level.dimension().location(),
+                record.getRemainingJailTicks(), level.getGameTime());
         dev.otectus.mcacrime.restraint.RestraintSyncService.broadcastDelta(thief, data);
         ESCORTS.remove(captiveId);
         JailEscortNavigation.forget(captiveId);
@@ -663,6 +671,16 @@ public final class NpcCustodyService {
             }
         }
         return best;
+    }
+
+    private static boolean isManualJailAnchor(CrimeWorldData data, ServerLevel level, BlockPos pos) {
+        ResourceLocation dim = level.dimension().location();
+        for (JailAnchor anchor : data.jailAnchors()) {
+            if (anchor.dim().equals(dim) && anchor.pos().equals(pos)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Nullable

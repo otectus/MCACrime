@@ -125,14 +125,14 @@ public final class SelfRestraintScreen extends Screen {
         int top = (height - PANEL_H) / 2;
         renderBackground(graphics);
         CrimeSprites.panel(graphics, left, top, PANEL_W, PANEL_H);
-        graphics.drawString(font, title, left + 8, top + 8, PanelColours.TEXT, false);
+        ScreenText.drawFitted(graphics, font, title, left + 8, top + 8, PANEL_W - 16, PanelColours.TEXT);
 
         LocalPlayer player = minecraft == null ? null : minecraft.player;
         ItemStack held = player == null ? ItemStack.EMPTY
                 : usesOffHand(player) ? player.getOffhandItem() : player.getMainHandItem();
         if (!held.isEmpty()) {
-            graphics.drawString(font, held.getHoverName(), left + 8, top + 18,
-                    PanelColours.TEXT_MUTED, false);
+            ScreenText.drawFitted(graphics, font, held.getHoverName(), left + 8, top + 18,
+                    PANEL_W - 16, PanelColours.TEXT_MUTED);
         }
         super.render(graphics, mouseX, mouseY, partialTick);
     }

@@ -14,29 +14,40 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.WeakHashMap;
 
 /** One tick of finality reconciliation, owned by the server and combat dimension. */
 public final class DamageIncidentService {
     private static final int MAX_PENDING = 4096;
+    private static final long SWING_WINDOW_TICKS = 12L;
     private static final Map<MinecraftServer, Runtime> SERVERS = new WeakHashMap<>();
+    private record SwingStamp(long id, long tick, UUID primaryTarget) {}
+    private record Pair(UUID attacker, UUID victim) {}
+    private record HitGroup(Pair participants, long swingId, @Nullable DamageSource source) {}
     private static final class Runtime {
         final List<Pending> pending = new ArrayList<>();
         final Map<LivingDamageEvent, Pending> sampled = new java.util.IdentityHashMap<>();
         final Map<LivingEntity, Pending> latest = new java.util.IdentityHashMap<>();
         final Map<LivingEntity, Boolean> confirmedDeaths = new WeakHashMap<>();
         final Map<ResourceLocation, CombatIncidentProcessor> combat = new HashMap<>();
+        final Map<UUID, SwingStamp> swings = new HashMap<>();
+        final Map<Pair, Long> reconciledSwingHarm = new LinkedHashMap<>();
+        long nextSwingId = 1L;
         /** One grace ledger per server, across dimensions; a relog keeps it, a restart clears it. */
         final MinorHarmPolicy minorHarm = new MinorHarmPolicy();
         boolean overflowLogged;
@@ -51,12 +62,20 @@ public final class DamageIncidentService {
         final long at;
         final boolean harmCharge, killCharge, lawfulNpc, raidSplash, mugging, ownHit, answersThreat;
         final dev.otectus.mcacrime.justice.ThiefCombatDecision thiefDecision;
+        final long swingId;
+        @Nullable
+        final UUID swingTarget;
         final List<LivingDeathEvent> deaths = new ArrayList<>();
         DeathConsequences deathConsequences;
         Pending(ServerLevel level, LivingEntity victim, LivingEntity actor, DamageSource source,
-                LivingDamageEvent damageEvent) {
+                LivingDamageEvent damageEvent, @Nullable SwingStamp swing) {
             this.level = level; this.victim = victim; this.actor = actor; this.source = source;
             this.damageEvent = damageEvent; this.at = level.getGameTime();
+            this.swingId = swing != null && source.getEntity() == actor && source.getDirectEntity() == actor
+                    && source.is(net.minecraft.world.damagesource.DamageTypes.PLAYER_ATTACK)
+                    && this.at >= swing.tick() && this.at - swing.tick() <= SWING_WINDOW_TICKS
+                    ? swing.id() : 0L;
+            this.swingTarget = this.swingId > 0L ? swing.primaryTarget() : null;
             this.finality = new DamageFinality(damageEvent == null ? () -> true : damageEvent::isCanceled,
                     damageEvent == null ? () -> 0 : damageEvent::getAmount);
             var nativeDecision = dev.otectus.mcacrime.compat.mca.NativeCombatContext.decision(victim, source);
@@ -69,7 +88,7 @@ public final class DamageIncidentService {
             killCharge = !killExempt && CrimeGate.resolveOffender(victim, source, level, true).isPresent();
             answersThreat = thiefDecision != null && thiefDecision.answersThreat();
             lawfulNpc = !(actor instanceof ServerPlayer) && victim instanceof ServerPlayer player
-                    && (EntitySelectors.isResponder(actor) && JusticeService.forGuard(level, actor, player).mayChallenge()
+                    && (EntitySelectors.isResponder(actor) && JusticeService.forGuard(level, actor, player).mayPursue()
                         || MuggingService.isRecentThreat(player.getUUID(), actor.getUUID(), at)
                         || CustodyRegistry.byOwner(level.getServer(), player.getUUID()).stream()
                             .anyMatch(held -> held.getCaptive().equals(actor.getUUID()) && !held.isLawful()));
@@ -86,6 +105,17 @@ public final class DamageIncidentService {
     }
     private DamageIncidentService() {}
 
+    public static void onAttackEntity(ServerPlayer player, Entity target) {
+        if (player == null || target == null || player.getServer() == null || !(player.level() instanceof ServerLevel level)) {
+            return;
+        }
+        Runtime runtime = SERVERS.computeIfAbsent(player.getServer(), unused -> new Runtime());
+        if (runtime.swings.size() >= MAX_PENDING) {
+            runtime.swings.clear();
+        }
+        runtime.swings.put(player.getUUID(), new SwingStamp(runtime.nextSwingId++, level.getGameTime(), target.getUUID()));
+    }
+
     public static void damage(LivingDamageEvent event, ServerLevel level) {
         LivingEntity actor = actor(event.getEntity(), event.getSource());
         if (actor == null) return;
@@ -94,7 +124,8 @@ public final class DamageIncidentService {
         // Also protects a handler accidentally receiving the same event twice.
         if (runtime.sampled.containsKey(event)) return;
         if (room(runtime)) {
-            Pending hit = new Pending(level, event.getEntity(), actor, event.getSource(), event);
+            SwingStamp swing = actor instanceof ServerPlayer ? runtime.swings.get(actor.getUUID()) : null;
+            Pending hit = new Pending(level, event.getEntity(), actor, event.getSource(), event, swing);
             runtime.pending.add(hit);
             runtime.sampled.put(event, hit);
             runtime.latest.put(event.getEntity(), hit);
@@ -116,8 +147,9 @@ public final class DamageIncidentService {
             LivingEntity actor = actor(event.getEntity(), event.getSource());
             // Retain unattributed deaths for confirmed custody cleanup, without inventing an offender.
             if (!room(runtime)) return;
+            SwingStamp swing = actor instanceof ServerPlayer ? runtime.swings.get(actor.getUUID()) : null;
             terminal = new Pending(level, event.getEntity(), actor == null ? event.getEntity() : actor,
-                    event.getSource(), null);
+                    event.getSource(), null, swing);
             runtime.pending.add(terminal);
             runtime.latest.put(event.getEntity(), terminal);
         }
@@ -163,15 +195,85 @@ public final class DamageIncidentService {
             if (processor != null) processor.expire(level.getGameTime(), cooldown);
         }
         runtime.minorHarm.expire(server.overworld().getGameTime(), grace.windowTicks());
+        if (runtime.reconciledSwingHarm.size() > MAX_PENDING) {
+            runtime.reconciledSwingHarm.clear();
+        }
         try {
-            for (Pending hit : batch) {
-                var outcome = hit.finality.resolve(hit.victim.isDeadOrDying());
+            List<DamageFinality.Outcome> outcomes = new ArrayList<>(batch.size());
+            Set<HitGroup> lethalGroups = new HashSet<>();
+            Map<HitGroup, Integer> primaryHarmIndex = new HashMap<>();
+            Map<HitGroup, Double> primaryHarmDamage = new HashMap<>();
+            Set<Long> exemptSwings = new HashSet<>();
+            for (int i = 0; i < batch.size(); i++) {
+                Pending hit = batch.get(i);
+                DamageFinality.Outcome outcome = hit.finality.resolve(hit.victim.isDeadOrDying());
+                outcomes.add(outcome);
+                if (outcome == DamageFinality.Outcome.NONE) {
+                    continue;
+                }
+                Pair pair = new Pair(hit.actor.getUUID(), hit.victim.getUUID());
+                HitGroup group = new HitGroup(pair, hit.swingId, hit.swingId == 0L ? hit.source : null);
+                if (outcome == DamageFinality.Outcome.KILL) {
+                    lethalGroups.add(group);
+                } else if (outcome == DamageFinality.Outcome.HARM && hit.swingId > 0L) {
+                    double amount = hit.finality.amount();
+                    Double prev = primaryHarmDamage.get(group);
+                    if (prev == null || amount > prev) {
+                        primaryHarmDamage.put(group, amount);
+                        primaryHarmIndex.put(group, i);
+                    }
+                }
+                if (hit.swingId > 0L && !hit.harmCharge && hit.victim.getUUID().equals(hit.swingTarget)) {
+                    exemptSwings.add(hit.swingId);
+                }
+            }
+
+            boolean detection = dev.otectus.mcacrime.config.CrimeWorldSettings.resolve(server).crimeDetection()
+                    && ServerMutationGate.allows(server);
+            for (int i = 0; i < batch.size(); i++) {
+                Pending hit = batch.get(i);
+                var outcome = outcomes.get(i);
                 if (outcome == DamageFinality.Outcome.NONE) continue;
                 if (outcome == DamageFinality.Outcome.KILL && runtime.confirmedDeaths.putIfAbsent(hit.victim, true) != null) continue;
+                Pair pair = new Pair(hit.actor.getUUID(), hit.victim.getUUID());
+                if (outcome == DamageFinality.Outcome.HARM) {
+                    // Coalesce multi-part swings in the same tick: a wound + kill in the same tick is a kill,
+                    // and multiple wound sub-hits in the same tick count at most once for the highest-damage part.
+                    HitGroup group = new HitGroup(pair, hit.swingId, hit.swingId == 0L ? hit.source : null);
+                    if (lethalGroups.contains(group) || (hit.swingId > 0L
+                            && !Integer.valueOf(i).equals(primaryHarmIndex.get(group)))) {
+                        dev.otectus.mcacrime.compat.mca.NativeCombatContext.settleHurtHearts(hit.victim, hit.source, true);
+                        continue;
+                    }
+                    // Multi-hit animations across adjacent ticks under the same attack swing do not double-charge.
+                    if (hit.swingId > 0L) {
+                        Long priorSwing = runtime.reconciledSwingHarm.get(pair);
+                        if (priorSwing != null && priorSwing == hit.swingId) {
+                            dev.otectus.mcacrime.compat.mca.NativeCombatContext.settleHurtHearts(hit.victim, hit.source, true);
+                            continue;
+                        }
+                    }
+                    // Direct melee sweep clipping an innocent bystander while lawfully striking a Thief/Outlaw/exempt foe.
+                    if (hit.harmCharge && hit.swingId > 0L && exemptSwings.contains(hit.swingId)
+                            && !hit.victim.getUUID().equals(hit.swingTarget)) {
+                        runtime.reconciledSwingHarm.put(pair, hit.swingId);
+                        dev.otectus.mcacrime.compat.mca.NativeCombatContext.settleHurtHearts(hit.victim, hit.source, true);
+                        warnForgiven(hit);
+                        continue;
+                    }
+                }
                 boolean[] forgiven = {false};
-                if (dev.otectus.mcacrime.config.CrimeWorldSettings.resolve(server).crimeDetection() && ServerMutationGate.allows(server)) {
-                    dev.otectus.mcacrime.incident.IncidentNotifications.safely(() ->
-                            forgiven[0] = reconcile(runtime, hit, outcome, cooldown, grace) == CombatIncidentProcessor.Completion.FORGIVEN);
+                if (detection) {
+                    final CombatIncidentProcessor.Completion[] completion = {CombatIncidentProcessor.Completion.NONE};
+                    dev.otectus.mcacrime.incident.IncidentNotifications.safely(() -> {
+                        completion[0] = reconcile(runtime, hit, outcome, cooldown, grace);
+                        forgiven[0] = completion[0] == CombatIncidentProcessor.Completion.FORGIVEN;
+                    });
+                    if (hit.swingId > 0L && outcome == DamageFinality.Outcome.HARM
+                            && (completion[0] == CombatIncidentProcessor.Completion.COMMITTED
+                            || completion[0] == CombatIncidentProcessor.Completion.FORGIVEN)) {
+                        runtime.reconciledSwingHarm.put(pair, hit.swingId);
+                    }
                 }
                 // MCA's own hurt hearts for this hit were held back or applied when it landed; now that the
                 // hit is decided, a forgiven hit costs none and any other hit costs exactly MCA's amount.

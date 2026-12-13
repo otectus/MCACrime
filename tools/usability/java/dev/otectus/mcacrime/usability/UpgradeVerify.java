@@ -76,7 +76,7 @@ final class UpgradeVerify {
         out.check("upgrade: keys, the ring and both molds kept their bindings and data exactly", this::keysKept);
         out.check("upgrade: old keys, ring entries and molds still work the locks under 0.8.0's recipes", this::keysWork);
         out.check("upgrade: every stored mask kept its data and reads as the colour it was dyed", this::masks);
-        out.check("upgrade: the 0.8.0 review's schema step keeps an upgraded world on its temporary cells", this::reviewMigration);
+        out.check("upgrade: the previous release's jail provisioning policy was preserved or migrated", this::reviewMigration);
         device();
         stand();
     }
@@ -95,9 +95,10 @@ final class UpgradeVerify {
         }
         var jails = data.store(dev.otectus.mcacrime.facility.PermanentJailStore.class);
         require(jails.initialised(), "the jail policy was never decided");
-        require(jails.policy() == dev.otectus.mcacrime.facility.JailProvisioning.LEGACY_TEMPORARY,
-                "an upgraded world was switched to " + jails.policy());
-        require(!jails.autoCommission(), "an upgraded world was given automatic commissioning");
+        require(jails.policy().name().equals(state.getProperty("jail.policy", "LEGACY_TEMPORARY")),
+                "the jail policy changed to " + jails.policy());
+        require(jails.autoCommission() == Boolean.parseBoolean(state.getProperty("jail.autoCommission", "false")),
+                "the automatic commissioning policy changed");
         require(jails.jails().isEmpty(), "permanent jails appeared in an upgraded world: " + jails.jails().size());
         require(data.store(dev.otectus.mcacrime.guard.GuardStore.class).commissions().isEmpty(), "guard commissions appeared");
         require(data.store(dev.otectus.mcacrime.npccrime.NpcCrimeStore.class).episodes().isEmpty(), "NPC crime episodes appeared");

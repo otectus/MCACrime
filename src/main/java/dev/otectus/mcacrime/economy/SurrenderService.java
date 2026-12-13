@@ -13,6 +13,7 @@ import dev.otectus.mcacrime.jail.JailRegistry;
 import dev.otectus.mcacrime.jail.JailState;
 import dev.otectus.mcacrime.network.CrimeNetwork;
 import dev.otectus.mcacrime.state.CrimeCapabilities;
+import dev.otectus.mcacrime.state.world.CrimeWorldData;
 import dev.otectus.mcacrime.state.world.ServerMutationGate;
 import dev.otectus.mcacrime.state.PlayerCrimeData;
 import net.minecraft.network.chat.Component;
@@ -266,6 +267,26 @@ public final class SurrenderService {
             for (JailAnchor anchor : JailRegistry.all(player.getServer())) {
                 int r = Math.max(anchor.radius(), (int) Math.ceil(radius));
                 if (JailRegion.contains(anchor.pos(), r, anchor.dim(), player.blockPosition(), dim)) {
+                    return new Authority(null, true);
+                }
+            }
+            var store = CrimeWorldData.get(player.getServer())
+                    .store(dev.otectus.mcacrime.facility.PermanentJailStore.class);
+            for (var pj : store.jailsIn(dim)) {
+                if (!pj.active()) {
+                    continue;
+                }
+                int r = (int) Math.ceil(radius);
+                if (pj.entrance().distSqr(player.blockPosition()) <= (double) r * r
+                        || pj.contains(dim, player.blockPosition())) {
+                    return new Authority(null, true);
+                }
+            }
+            for (var fac : CrimeWorldData.get(player.getServer())
+                    .facilities(dev.otectus.mcacrime.facility.FacilityRole.JAIL_CELL)) {
+                if (fac.ref().dimension().equals(dim)
+                        && fac.anchor().distSqr(player.blockPosition()) <= radius * radius
+                        && dev.otectus.mcacrime.facility.CrimeFacilityService.validate(level, fac).usable()) {
                     return new Authority(null, true);
                 }
             }

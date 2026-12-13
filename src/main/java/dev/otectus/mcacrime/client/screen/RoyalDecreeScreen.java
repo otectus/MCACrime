@@ -28,7 +28,7 @@ import java.util.UUID;
 public final class RoyalDecreeScreen extends Screen {
 
     private static final int PANEL_W = 320;
-    private static final int PANEL_H = 228;
+    private static final int PANEL_H = 236;
     private static final int PAGE_SIZE = 4;
 
     private final DecreeMenuS2CPacket packet;
@@ -159,28 +159,28 @@ public final class RoyalDecreeScreen extends Screen {
         int left = (width - PANEL_W) / 2;
         int top = (height - PANEL_H) / 2;
         CrimeSprites.panel(graphics, left, top, PANEL_W, PANEL_H);
-        graphics.drawString(font, title, left + (PANEL_W - font.width(title)) / 2, top + 8, PanelColours.TEXT, false);
-        String village = font.plainSubstrByWidth(menu().village().getString(), PANEL_W - 20);
-        graphics.drawString(font, village, left + (PANEL_W - font.width(village)) / 2, top + 20,
-                PanelColours.TEXT_MUTED, false);
-        graphics.drawString(font, Component.translatable("gui.mcacrime.decree.present"), left + 10, top + 34,
-                PanelColours.TEXT, false);
-        graphics.drawString(font, Component.translatable("gui.mcacrime.decree.open"), left + 170, top + 34,
-                PanelColours.TEXT, false);
+        ScreenText.drawFittedCentered(graphics, font, title, left + PANEL_W / 2, top + 8,
+                PANEL_W - 20, PanelColours.TEXT, false);
+        ScreenText.drawFittedCentered(graphics, font, menu().village(), left + PANEL_W / 2, top + 20,
+                PANEL_W - 20, PanelColours.TEXT_MUTED, false);
+        ScreenText.drawFitted(graphics, font, Component.translatable("gui.mcacrime.decree.present"),
+                left + 10, top + 34, 150, PanelColours.TEXT);
+        ScreenText.drawFitted(graphics, font, Component.translatable("gui.mcacrime.decree.open"),
+                left + 170, top + 34, 140, PanelColours.TEXT);
         if (menu().candidates().isEmpty()) {
-            graphics.drawString(font, Component.translatable("gui.mcacrime.decree.nobody"), left + 12, top + 52,
-                    PanelColours.TEXT_MUTED, false);
+            ScreenText.drawWrapped(graphics, font, Component.translatable("gui.mcacrime.decree.nobody"),
+                    left + 12, top + 52, 146, 80, font.lineHeight + 2, PanelColours.TEXT_MUTED, false);
         }
         if (menu().open().isEmpty()) {
-            graphics.drawString(font, Component.translatable("gui.mcacrime.decree.none_open"), left + 172, top + 52,
-                    PanelColours.TEXT_MUTED, false);
+            ScreenText.drawWrapped(graphics, font, Component.translatable("gui.mcacrime.decree.none_open"),
+                    left + 172, top + 52, 136, 80, font.lineHeight + 2, PanelColours.TEXT_MUTED, false);
         }
         Component terms = menu().payable()
                 ? Component.translatable("gui.mcacrime.decree.terms", TickFormat.compact(menu().durationTicks()),
                         menu().fine())
                 : Component.translatable("gui.mcacrime.decree.terms_unpayable", TickFormat.compact(menu().durationTicks()));
-        graphics.drawString(font, font.plainSubstrByWidth(terms.getString(), PANEL_W - 20), left + 10, top + 186,
-                PanelColours.TEXT_MUTED, false);
+        ScreenText.drawWrapped(graphics, font, terms, left + 10, top + 185, PANEL_W - 20, 21,
+                font.lineHeight + 1, PanelColours.TEXT_MUTED, false);
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 

@@ -37,7 +37,7 @@ public final class SelfApplicationService {
     public static ApplicationTransaction.Result apply(@Nullable ServerPlayer subject,
                                                       @Nullable RestraintSlot slot,
                                                       @Nullable InteractionHand hand) {
-        if (subject == null || slot == null) {
+        if (subject == null || slot == null || !dev.otectus.mcacrime.network.ActionValidation.actionable(subject)) {
             return ApplicationTransaction.Result.refused(ApplicationTransaction.Refusal.NO_SUBJECT);
         }
         InteractionHand using = hand == null ? holdingHand(subject) : hand;

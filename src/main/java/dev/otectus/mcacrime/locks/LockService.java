@@ -107,7 +107,7 @@ public final class LockService {
 
     /** The lock on an already-canonical target. */
     public static Optional<LockRecord> at(@Nullable CrimeWorldData data, @Nullable LockTarget target) {
-        if (data == null || target == null || !target.present()) {
+        if (data == null || target == null || !target.present() || !data.hasLocks()) {
             return Optional.empty();
         }
         String key = key(target);

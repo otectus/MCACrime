@@ -24,6 +24,10 @@ public final class GuardChallengeText {
                     "The guards want a look at the face under that mask.";
             case "mcacrime.challenge.reason.decree" ->
                     "You are wanted here by royal decree. Surrender to answer it.";
+            case "mcacrime.msg.guardaggro.red" ->
+                    "Guards are pursuing you for being a known Outlaw.";
+            case "mcacrime.msg.guardaggro.masked" ->
+                    "Guards are hunting the masked figure they saw commit a crime.";
             case "mcacrime.challenge.no_charges" ->
                     "The guard checks, and finds nothing against you.";
             default -> "The law demands your surrender.";

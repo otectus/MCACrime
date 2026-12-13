@@ -144,7 +144,7 @@ public final class IncidentService {
                 heat, karma, 0, context, incidentContext);
         boolean hideIdentity = dev.otectus.mcacrime.mask.MaskReactionPolicy.hidesAttribution(masked,
                 c.maskHidesIdentityFromWitnesses.get());
-        return commitPrepared(CrimeWorldData.get(level.getServer()), record,
+        var view = commitPrepared(CrimeWorldData.get(level.getServer()), record,
                 () -> {
                     CrimeState.applyIncident(offender, karma, deferred ? 0L : heat, crimeId,
                             incidentId.toString());
@@ -172,6 +172,11 @@ public final class IncidentService {
                     IncidentNotifications.post(new CrimeCommittedEvent(offender, crimeId, record.victim(),
                             effective.witnessed(), karma, heat, incidentId, record.view()));
                 });
+        if (view.isPresent()) {
+            dev.otectus.mcacrime.ledger.CaseAttributionService.ensureOnCommit(
+                    level.getServer(), record, offender, victim, null, null);
+        }
+        return view;
     }
 
     public static Optional<CrimeRecordView> commitNpc(LivingEntity offender, ResourceLocation crimeId,
@@ -227,11 +232,17 @@ public final class IncidentService {
                 : OptionalInt.of(authority.villageId());
         CrimeRecord record = new CrimeRecord(incidentId, offenderId, victimId, crimeId, village, authority,
                 true, witnesses, observedAt, 0, 0, 0, 0, Resolution.UNRESOLVED, 0, List.of(), null, context);
-        return commitPrepared(CrimeWorldData.get(level.getServer()), record, () -> {}, () -> {}, () -> {
+        var view = commitPrepared(CrimeWorldData.get(level.getServer()), record, () -> {}, () -> {}, () -> {
             IncidentNotifications.safely(() -> CrimeIntegrationHooks.onCommitted(level.getServer(), record.view()));
             IncidentNotifications.post(new NpcCrimeCommittedEvent(offenderId, victimId,
                     crimeId, incidentId, incidentId));
         });
+        if (view.isPresent()) {
+            dev.otectus.mcacrime.ledger.CaseAttributionService.ensureOnCommit(
+                    level.getServer(), record, level.getEntity(offenderId), level.getEntity(victimId),
+                    null, dev.otectus.mcacrime.ledger.CaseMetadata.Attribution.PUBLICLY_IDENTIFIED);
+        }
+        return view;
     }
 
     /**
@@ -252,6 +263,21 @@ public final class IncidentService {
                 () -> CrimeIntegrationHooks.onCommitted(level.getServer(), record.view()));
     }
 
+    /** Audit fact for a paid NPC-captor ransom (freed first; NPC offender flagged). */
+    public static Optional<CrimeRecordView> commitNpcRansom(UUID demandId, LivingEntity captor,
+            LivingEntity victim, ServerLevel level, long amount) {
+        if (!available(level) || captor == null) return Optional.empty();
+        var context = context(victim, WitnessResult.none(), "ransom");
+        context.put(CrimeContext.RANSOM_ID, demandId.toString());
+        context.put(dev.otectus.mcacrime.ledger.CrimeFlag.CONTEXT_KEY,
+                dev.otectus.mcacrime.ledger.CrimeFlag.encode(
+                        java.util.EnumSet.of(dev.otectus.mcacrime.ledger.CrimeFlag.NPC_OFFENDER)));
+        CrimeRecord record = record(demandId, captor, victim, CrimeIds.EXTORTION, level,
+                WitnessResult.none(), 0, 0, amount, context);
+        return commitPrepared(CrimeWorldData.get(level.getServer()), record, () -> {}, () -> {},
+                () -> CrimeIntegrationHooks.onCommitted(level.getServer(), record.view()));
+    }
+
     /**
      * Insert before consequences; reject replay/frozen stores before executing any callback.
      * Consequences are internal, nonthrowing state writes. Evidence preflights may veto evidence,
@@ -261,6 +287,13 @@ public final class IncidentService {
     public static Optional<CrimeRecordView> commitPrepared(CrimeWorldData data, CrimeRecord record,
             Runnable consequences, Runnable evidence, Runnable notifications) {
         if (!ServerMutationGate.allows(data) || !data.tryAddRecord(record)) return Optional.empty();
+        data.store(dev.otectus.mcacrime.ledger.CaseManagementStore.class).ensureMetadata(
+                record,
+                "",
+                record.context().getOrDefault(CrimeContext.VICTIM_NAME, ""),
+                "",
+                dev.otectus.mcacrime.ledger.CaseAttributionService.initialAttributionForCommit(record),
+                record.timeCommitted());
         try (var scope = new IncidentNotifications()) {
             consequences.run();
             IncidentNotifications.safely(evidence);
@@ -301,6 +334,7 @@ public final class IncidentService {
                 var witness = level.getEntity(witnessId);
                 if (witness != null && dev.otectus.mcacrime.detect.EntitySelectors.isResponder(witness)) {
                     data.setMaskedPursuitUntilTick(data.getOnlineTicksLived() + pursuit);
+                    data.setMaskedPursuitDimension(level.dimension().location());
                     break;
                 }
             }
@@ -342,6 +376,11 @@ public final class IncidentService {
                 community = selected;
                 village = OptionalInt.of(selected.villageId());
             }
+        }
+        if (victim != null) {
+            dev.otectus.mcacrime.compat.MobCompatibilityBridge.character(victim)
+                    .filter(character -> character.activeBody(victim))
+                    .ifPresent(character -> context.put("character", character.identity().toString()));
         }
         return new CrimeRecord(id, offender.getUUID(), victim == null ? null : victim.getUUID(), crimeId,
                 village, community, witnesses.witnessed(), witnesses.witnessIds(), level.getGameTime(),

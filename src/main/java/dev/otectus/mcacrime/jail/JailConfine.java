@@ -83,7 +83,8 @@ public final class JailConfine {
         if (jail == null || !jail.hasValidAnchor()) {
             return;
         }
-        if (dev.otectus.mcacrime.enforcement.ArrestPhases.isRestrained(data.arrestPhase())) {
+        if (dev.otectus.mcacrime.enforcement.ArrestPhases.isRestrained(data.arrestPhase())
+                || dev.otectus.mcacrime.enforcement.CondemnedEscortService.escorting(player.getUUID())) {
             return;
         }
         MinecraftServer server = player.getServer();
@@ -114,17 +115,13 @@ public final class JailConfine {
                 player.blockPosition(), posDim);
         if (inRegion) {
             if (jail.isEscaped()) {
-                boolean permanentAnchor = dev.otectus.mcacrime.facility.PermanentJails.isPermanentAnchor(
-                        server, jail.getJailDim(), jail.getJailAnchor());
-                if (permanentAnchor && !dev.otectus.mcacrime.facility.PermanentJails.holds(server, player.getUUID())) {
+                if (dev.otectus.mcacrime.facility.PermanentJails.isPermanentAnchor(
+                        server, jail.getJailDim(), jail.getJailAnchor())) {
+                    if (!dev.otectus.mcacrime.facility.PermanentJails.resumeOnReturn(player, jail)) return;
+                } else if (!JailService.ensureJailCustody(player, jail)) {
                     return;
                 }
                 jail.setEscaped(false);
-                if (server != null) {
-                    dev.otectus.mcacrime.captivity.CustodyService.transferLawfulCustody(server, player.getUUID(),
-                            dev.otectus.mcacrime.captivity.CustodyOwner.jail(-1,
-                                    jail.getJailAnchor(), jail.getJailDim()));
-                }
                 dev.otectus.mcacrime.enforcement.ArrestStates.transition(
                         player, dev.otectus.mcacrime.enforcement.ArrestPhase.JAILED);
                 CrimeNetwork.sendSelfStatus(player);
@@ -132,13 +129,17 @@ public final class JailConfine {
             return;
         }
         // Player is OUTSIDE the jail region.
-        boolean breached = cell != null && server != null && cell.breached(CrimeWorldData.get(server));
+        boolean breached = server != null
+                && ((cell != null && cell.breached(CrimeWorldData.get(server)))
+                || dev.otectus.mcacrime.facility.PermanentJails.isPlayerSlotBreached(
+                        server, player.level() instanceof ServerLevel sl ? sl : null, player.getUUID()));
         Outside found = outside(mode(jail), breached, jail.isEscaped());
         if (found == Outside.ESCAPE) {
             jail.setEscaped(true); // becomes a Legal Target (escaped prisoner)
             // The permanent cell they walked out of is free for the next prisoner (0.8.0 review E4) without teleporting them.
             dev.otectus.mcacrime.facility.PermanentJails.vacateOnEscape(server, player.getUUID());
             dev.otectus.mcacrime.captivity.CustodyService.releaseLawfulEscape(server, player.getUUID());
+            dev.otectus.mcacrime.detention.BunkRespawnPolicy.releaseOnEscape(player);
             if (player.level() instanceof ServerLevel here) {
                 // Mark the cases this sentence was being served for as ESCAPED. That is a status,
                 // not a resolution: an escaped case stays fully actionable and can still be fined
@@ -149,7 +150,7 @@ public final class JailConfine {
                 // the brand-new jailbreak charge as escaped by its own escape.
                 if (here.getServer() != null) {
                     SentenceResolutionService.markEscaped(here.getServer(), player.getUUID(),
-                            jail.getSentenceId());
+                            jail.getSentenceId(), jail.getJailAnchor(), jail.getJailDim());
                 }
                 // Witnessed by the authority itself, with no villager named: nobody has to have
                 // seen a prisoner leave for the jail to know they are gone.

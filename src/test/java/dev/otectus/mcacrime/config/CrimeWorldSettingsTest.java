@@ -32,6 +32,7 @@ class CrimeWorldSettingsTest {
         assertEquals(2, defaults.maxMuggingsPerDay());
         assertEquals(12_000, defaults.thiefJailTicks());
         assertTrue(defaults.thiefProtectHotbar());
+        assertEquals(7, defaults.caseExpiryDays());
         assertEquals(CrimeWorldSettings.OVERRIDABLE_VALUE_COUNT, defaults.settings().size());
     }
 

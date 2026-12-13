@@ -142,6 +142,8 @@ public final class CrimeGate {
         Entity actor = source.getEntity();
         if (actor instanceof net.minecraft.world.entity.TamableAnimal pet
                 && pet.getOwner() instanceof ServerPlayer owner) return owner;
+        ServerPlayer owner = dev.otectus.mcacrime.compat.MobCompatibilityBridge.animalOwner(actor);
+        if (owner != null) return owner;
         return actor;
     }
 }

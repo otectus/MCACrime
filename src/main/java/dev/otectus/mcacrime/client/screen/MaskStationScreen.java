@@ -326,13 +326,8 @@ public class MaskStationScreen extends AbstractContainerScreen<MaskStationMenu> 
     /** Keep long names/translations inside their region; hovering reveals the complete text. */
     private void drawFitted(GuiGraphics graphics, Component text, int x, int y, int width,
                             int colour, int mouseX, int mouseY) {
-        if (font.width(text) <= width) {
-            graphics.drawString(font, text, x, y, colour, false);
-            return;
-        }
-        String shortened = font.plainSubstrByWidth(text.getString(), width - font.width("...")) + "...";
-        graphics.drawString(font, shortened, x, y, colour, false);
-        if (isHovering(x, y, width, font.lineHeight, mouseX, mouseY)) {
+        if (ScreenText.drawFitted(graphics, font, text, x, y, width, colour)
+                && isHovering(x, y, width, font.lineHeight, mouseX, mouseY)) {
             setTooltipForNextRenderPass(font.split(text, 220));
         }
     }

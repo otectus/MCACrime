@@ -82,9 +82,10 @@ public final class GuardEvents {
         }
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.LOWEST)
     public static void onOfficerDeath(LivingDeathEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player) {
+        if (event.getEntity() instanceof ServerPlayer player
+                && !dev.otectus.mcacrime.compat.ReviveCompat.downed(player)) {
             GuardService.onOfficerDeath(player);
         }
     }

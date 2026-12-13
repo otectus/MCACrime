@@ -318,6 +318,16 @@ public class SafeBlockEntity extends RandomizableContainerBlockEntity
         return LockAutomationPolicy.configured().permits(locked(), operation);
     }
 
+    @Override
+    public boolean canPlaceItem(int slot, ItemStack stack) {
+        return automationPermits(LockAutomationPolicy.Operation.INSERT) && super.canPlaceItem(slot, stack);
+    }
+
+    @Override
+    public boolean canTakeItem(net.minecraft.world.Container target, int slot, ItemStack stack) {
+        return automationPermits(LockAutomationPolicy.Operation.EXTRACT) && super.canTakeItem(target, slot, stack);
+    }
+
     // --- persistence --------------------------------------------------------------------------------
 
     @Override

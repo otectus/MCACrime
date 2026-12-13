@@ -21,6 +21,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
 import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -371,25 +374,39 @@ public final class RestraintService {
         return result;
     }
 
+    /** Outcome of a system-issued application attempt (0.9.7). */
+    public enum SystemApplyStatus { APPLIED, ALREADY_WORN, INCOMPATIBLE_RIG, INVALID, STORE_REFUSED }
+
     public static boolean applySystemIssued(@Nullable LivingEntity subject,
                                             @Nullable ResourceLocation definitionId,
                                             @Nullable RestraintSlot slot,
                                             AppliedRestraint.ApplicationContext context,
                                             @Nullable UUID custodyId) {
+        return applySystemIssuedResult(subject, definitionId, slot, context, custodyId) == SystemApplyStatus.APPLIED;
+    }
+
+    public static SystemApplyStatus applySystemIssuedResult(@Nullable LivingEntity subject,
+                                                            @Nullable ResourceLocation definitionId,
+                                                            @Nullable RestraintSlot slot,
+                                                            AppliedRestraint.ApplicationContext context,
+                                                            @Nullable UUID custodyId) {
         if (subject == null || definitionId == null || slot == null || !restrainable(subject)) {
-            return false;
+            return SystemApplyStatus.INVALID;
         }
         CrimeWorldData data = data(subject);
         if (data == null) {
-            return false;
+            return SystemApplyStatus.STORE_REFUSED;
         }
         RestraintDefinition definition = RestraintDefinitions.get(definitionId).orElse(null);
-        if (definition == null) {
-            return false;
+        if (definition == null || !definition.slot().map(slot::equals).orElse(false)) {
+            return SystemApplyStatus.INVALID;
+        }
+        if (!definition.fits(rig(subject))) {
+            return SystemApplyStatus.INCOMPATIBLE_RIG;
         }
         PhysicalRestraintState state = data.physicalRestraint(subject.getUUID());
         if (state != null && state.occupied(slot)) {
-            return false;
+            return SystemApplyStatus.ALREADY_WORN;
         }
         PhysicalRestraintState base = state != null ? state
                 : PhysicalRestraintState.empty(subject.getUUID(), subject instanceof Player,
@@ -402,12 +419,67 @@ public final class RestraintService {
                 AppliedRestraint.ReturnPolicy.NONE,
                 custodyId, subject.level().getGameTime(), 1L);
         if (!data.putPhysicalRestraint(base.with(slot, applied))) {
-            return false;
+            return SystemApplyStatus.STORE_REFUSED;
         }
         publish(subject, data);
         CrimeSounds.restrainApplied(subject, definition.applySound().orElse(null));
         awardRestrained(subject, definition.id());
-        return true;
+        return SystemApplyStatus.APPLIED;
+    }
+
+    /**
+     * Atomically applies a set of system-issued slots against {@code subject} when at least one required slot must
+     * take hold; rolls back only slots applied by this call if a required slot cannot be applied or custody rolls back.
+     */
+    public static List<RestraintSlot> applySystemIssuedBatchOrRollback(
+            @Nullable LivingEntity subject,
+            Map<RestraintSlot, ResourceLocation> desired,
+            boolean requireAtLeastOneApplied,
+            AppliedRestraint.ApplicationContext context,
+            @Nullable UUID custodyId) {
+        if (subject == null || desired == null || desired.isEmpty()) {
+            return List.of();
+        }
+        List<RestraintSlot> newlyApplied = new ArrayList<>();
+        for (Map.Entry<RestraintSlot, ResourceLocation> entry : desired.entrySet()) {
+            SystemApplyStatus res = applySystemIssuedResult(
+                    subject, entry.getValue(), entry.getKey(), context, custodyId);
+            if (res == SystemApplyStatus.APPLIED) {
+                newlyApplied.add(entry.getKey());
+            } else if (res == SystemApplyStatus.STORE_REFUSED || res == SystemApplyStatus.INVALID) {
+                rollbackSlots(subject, newlyApplied);
+                return List.of();
+            }
+        }
+        if (requireAtLeastOneApplied && newlyApplied.isEmpty()) {
+            PhysicalRestraintState existing = state(subject);
+            boolean hasAny = existing != null && existing.restrained();
+            if (!hasAny) {
+                return List.of();
+            }
+        }
+        return List.copyOf(newlyApplied);
+    }
+
+    public static void rollbackSlots(@Nullable LivingEntity subject, @Nullable List<RestraintSlot> slots) {
+        if (subject == null || slots == null || slots.isEmpty()) {
+            return;
+        }
+        CrimeWorldData data = data(subject);
+        if (data == null) {
+            return;
+        }
+        PhysicalRestraintState state = data.physicalRestraint(subject.getUUID());
+        if (state == null) {
+            return;
+        }
+        PhysicalRestraintState updated = state;
+        for (RestraintSlot slot : slots) {
+            updated = updated.without(slot);
+        }
+        if (updated != state && data.putPhysicalRestraint(updated)) {
+            publish(subject, data);
+        }
     }
 
     /**
@@ -503,9 +575,15 @@ public final class RestraintService {
         }
         CrimeNetwork.broadcastRestraintRig(subject, RigResolver.humanoid(subject), RigResolver.rigId(subject));
         RestraintSyncService.broadcastDelta(subject, data);
-        // The display badge follows the state it is drawn from, never the other way round (§3.10).
+        // The display badge and physical attributes follow the state they are drawn from, never the other way round.
         PhysicalRestraintState published = data.physicalRestraint(subject.getUUID());
         dev.otectus.mcacrime.effect.RestrainedBadge.refresh(subject, published);
+        if (subject instanceof ServerPlayer sp) {
+            dev.otectus.mcacrime.enforcement.RestraintHandlers.refresh(sp);
+            if (sp.isPassenger() && !policy(sp).dismount()) {
+                sp.stopRiding();
+            }
+        }
         // An enchanted restraint coming off takes its effects with it, and only its own (M6.1). Here
         // rather than in the removal path because every commit publishes, including a device's.
         if (published == null || published.vacant()) {

@@ -221,6 +221,8 @@ public final class ReportService {
             return Optional.empty();
         }
         data.replaceObservation(observation.withReportState(ReportState.FILED));
+        dev.otectus.mcacrime.ledger.CaseAttributionService.promoteFromReport(
+                server, report, McaCrimeConfig.COMMON.reportConfidenceThreshold.get());
         propagate(server, report);
 
         dev.otectus.mcacrime.incident.IncidentNotifications.post(new CrimeReportEvent.Post(report.reportId(), report.incidentId(),
@@ -325,9 +327,12 @@ public final class ReportService {
             return List.of();
         }
         boolean global = McaCrimeConfig.COMMON.globalCrimePropagation.get();
-        return CrimeWorldData.get(server).reportsAgainst(suspect).stream()
-                .filter(report -> !report.expired(now))
-                .filter(report -> hasActionableCase(CrimeWorldData.get(server), report))
+        long maxRetention = McaCrimeConfig.COMMON.casesReportRetentionDays.get() * 24_000L;
+        CrimeWorldData world = CrimeWorldData.get(server);
+        return world.reportsAgainst(suspect).stream()
+                .filter(report -> !report.expired(now)
+                        || (hasActionableCase(world, report) && (now - report.filedAt()) < maxRetention))
+                .filter(report -> hasActionableCase(world, report))
                 .filter(report -> global || Objects.equals(jurisdiction, report.jurisdiction()))
                 .toList();
     }
@@ -362,8 +367,13 @@ public final class ReportService {
     /** The community a guard is enforcing for, from its own home village. */
     @Nullable
     public static CrimeCommunityKey jurisdictionOf(ServerLevel level, LivingEntity responder) {
-        if (responder == null || !McaCompat.isMcaVillager(responder)) {
-            return null;
+        if (responder == null) return null;
+        if (!McaCompat.isMcaVillager(responder)) {
+            var character = dev.otectus.mcacrime.compat.MobCompatibilityBridge.character(responder);
+            if (character.isEmpty() || !character.get().activeBody(responder) || !character.get().lawEnforcement()) return null;
+            var identity = level.getEntity(character.get().identity());
+            if (!(identity instanceof LivingEntity person) || !McaCompat.isMcaVillager(person)) return null;
+            return CrimeCommunityResolver.resolve(person, level).orElse(null);
         }
         return CrimeCommunityResolver.resolve(responder, level).orElse(null);
     }
@@ -376,7 +386,8 @@ public final class ReportService {
         if (server == null) {
             return;
         }
-        int changed = CrimeWorldData.get(server).pruneObservations(now);
+        long retention = McaCrimeConfig.COMMON.casesReportRetentionDays.get() * 24_000L;
+        int changed = CrimeWorldData.get(server).pruneObservations(now, retention);
         if (changed > 0) {
             McaCrime.LOGGER.debug("MCA: Crime aged out {} observation(s)/report(s).", changed);
         }

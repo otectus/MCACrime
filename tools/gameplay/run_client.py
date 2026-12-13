@@ -58,6 +58,8 @@ def main():
         source = getattr(args, key + '_config')
         if source:
             shutil.copy2(source.resolve(strict=True), work / 'config' / ('mcacrime-' + key + '.toml'))
+    if not args.server and args.role == 'recapture' and not args.common_config:
+        (work / 'config/mcacrime-common.toml').write_text('[jail]\njailContainmentMode = "PHYSICAL"\n')
     (work / 'config/mca.json').write_text(json.dumps({'version': 1 if args.minecraft == '1.20.1' else 2, 'launchIntoDestiny': False, 'enableVillagerPlayerModel': False, 'enablePlayerShaders': False}))
     artifact_names = {
         'crime': 'mcacrime-under-test.jar',

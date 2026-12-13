@@ -462,15 +462,15 @@ tasks.named('processResources', ProcessResources).configure {
     ]
     inputs.properties replaceProperties
 
+    exclude '.cache/**'
+
     filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
         expand replaceProperties + [project: project]
     }
 }
 
-// The mod ships exactly one mixin, it is client-only, and it does nothing but pose a restrained
-// player's arms. Everything else in this mod reaches Minecraft through Forge events on purpose; the
-// pose is the one thing no event can express, because PlayerRenderer.setModelProperties and
-// HumanoidModel.setupAnim both run after RenderPlayerEvent.Pre and overwrite whatever it set.
+// Mixin configs shipped by the mod: common hooks (locks, AI, restraints, gameplay), optional
+// companion hooks (Townstead, MCA Justice, Locks Reforged), and client-only pose/screen hooks.
 mixin {
     add sourceSets.main, "${mod_id}.refmap.json"
     config "${mod_id}.mixins.json"
@@ -757,17 +757,20 @@ tasks.named('check').configure {
 tasks.register('checkJarContents') {
     dependsOn tasks.named('jar')
     doLast {
-        def forbidden = ['dev/otectus/mcareputation/', 'dev/otectus/mcaquests/',
-                         'dev/otectus/mcaconversations/', 'dev/architectury/',
-                         'me/shedaniel/', 'forge/net/mca/', 'net/mca/',
-                         'forge/net/conczin/mca/', 'net/conczin/mca/',
-                         'com/aetherianartificer/townstead/',
-                         'locks/', 'melonslise/locks/']
+        def forbiddenPrefixes = ['dev/otectus/mcareputation/', 'dev/otectus/mcaquests/',
+                                 'dev/otectus/mcaconversations/', 'dev/architectury/',
+                                 'me/shedaniel/', 'forge/net/mca/', 'net/mca/',
+                                 'forge/net/conczin/mca/', 'net/conczin/mca/',
+                                 'com/aetherianartificer/townstead/',
+                                 'locks/', 'melonslise/locks/',
+                                 '.staging_review/', 'output/', 'masks.zip', 'project-icon-']
+        def forbiddenAnywhere = ['.staging_review/', 'masks.zip', 'project-icon-']
         def jarFile = tasks.named('jar').get().archiveFile.get().asFile
         def offenders = []
         new java.util.zip.ZipFile(jarFile).withCloseable { zip ->
             zip.entries().each { entry ->
-                if (forbidden.any { entry.name.startsWith(it) }) {
+                if (forbiddenPrefixes.any { entry.name.startsWith(it) }
+                        || forbiddenAnywhere.any { entry.name.contains(it) }) {
                     offenders << entry.name
                 }
             }

@@ -70,7 +70,7 @@ public final class ServerRules {
         put(out, "lockpicking.enabled", () -> c.enableLockpicking.get());
         put(out, "lockpicking.destructive", () -> c.lockpickDestructiveOutcome.get());
         put(out, "mask.enabled", () -> c.maskEnabled.get());
-        put(out, "mask.defers_heat", () -> c.maskSuppressesHeat.get());
+        put(out, "mask.defers_heat", () -> c.maskSuppressesHeat.get() && c.maskDefersHeat.get());
         put(out, "jail.build_cells", () -> c.buildHoldingCell.get());
         if (server != null) {
             out.put("jail.provisioning", safely(() -> dev.otectus.mcacrime.facility.JailProvisioning.effective(server).name(),

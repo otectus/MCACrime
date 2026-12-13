@@ -70,7 +70,7 @@ public final class WitnessChecker {
         double r = McaCrimeConfig.COMMON.witnessRadius.get() * lookoutMultiplier(level, offender);
         AABB box = victim.getBoundingBox().inflate(r);
         List<LivingEntity> nearby = level.getEntitiesOfClass(LivingEntity.class, box,
-                e -> e != victim && dev.otectus.mcacrime.ai.NpcAwareness.canObserveAct(e) && !e.isSpectator() && McaCompat.isMcaVillager(e));
+                e -> e != victim && dev.otectus.mcacrime.ai.NpcAwareness.canObserveAct(e) && !e.isSpectator() && EntitySelectors.isCivicWitness(e));
 
         List<WitnessSelection.Candidate> candidates = new ArrayList<>(nearby.size());
         for (LivingEntity witness : nearby) {
@@ -92,7 +92,7 @@ public final class WitnessChecker {
                 * lookoutMultiplier(level, actor);
         List<WitnessSelection.Candidate> candidates = new ArrayList<>();
         List<LivingEntity> nearby = level.getEntitiesOfClass(LivingEntity.class, center.getBoundingBox().inflate(radius),
-                e -> e != actor && e != victim && dev.otectus.mcacrime.ai.NpcAwareness.canObserveAct(e) && !e.isSpectator() && McaCompat.isMcaVillager(e));
+                e -> e != actor && e != victim && dev.otectus.mcacrime.ai.NpcAwareness.canObserveAct(e) && !e.isSpectator() && EntitySelectors.isCivicWitness(e));
         for (LivingEntity witness : nearby) {
             if (perceive(witness, actor, center, awareness).sawAct()) {
                 candidates.add(new WitnessSelection.Candidate(witness.getUUID(), witness.distanceToSqr(center)));

@@ -60,6 +60,20 @@ public final class GameplayClientChecks {
     }
 
     @SubscribeEvent
+    public void anyChat(net.minecraftforge.client.event.ClientChatReceivedEvent event) {
+        if (!event.isSystem()) {
+            V097GameplayChecks.onChatText(event.getMessage().getString());
+        }
+    }
+
+    @SubscribeEvent
+    public void onRenderTick(TickEvent.RenderTickEvent event) {
+        if (event.phase == TickEvent.Phase.END) {
+            V097GameplayChecks.onRenderTick();
+        }
+    }
+
+    @SubscribeEvent
     public void tick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END || finished) return;
         ticks++;
@@ -69,7 +83,7 @@ public final class GameplayClientChecks {
             if (!opening && (mc.screen instanceof TitleScreen || mc.screen instanceof AccessibilityOnboardingScreen)) {
                 opening = true;
                 mc.options.pauseOnLostFocus = false;
-                mc.options.renderDistance().set(2);
+                mc.options.renderDistance().set(role.equals("v097-jail-screenshots") ? 4 : 2);
                 mc.getTutorial().setStep(net.minecraft.client.tutorial.TutorialSteps.NONE);
                 if (!server.isEmpty()) {
                     ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(server),

@@ -53,6 +53,14 @@ public interface Currency {
     }
 
     /**
+     * Whether this currency supports NPC-backed household savings and escrow settlement for NPC
+     * kidnapping ransoms. Providers that cannot settle off-player accounts override this to false.
+     */
+    default boolean supportsNpcTransactions() {
+        return true;
+    }
+
+    /**
      * How many stacks {@link #toStacks} would produce for {@code amount}, <b>without producing them</b>.
      *
      * <p>Asked by anything that has a slot budget to spend — a merchant offer has two cost slots and

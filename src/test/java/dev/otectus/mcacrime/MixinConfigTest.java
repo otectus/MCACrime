@@ -76,6 +76,10 @@ class MixinConfigTest {
     @Test
     void everyOccupationMixinIsCommonAndOnlyRenderingIsClient() {
         assertEquals(List.of(
+                "BaseContainerLockMixin",
+                "BrewingStandCapabilityLockMixin",
+                "ChestCapabilityLockMixin",
+                "FurnaceCapabilityLockMixin",
                 "GameRuleTypeAccessor",
                 "HopperLockMixin",
                 "MaskStationAcquisitionMixin",
@@ -85,6 +89,7 @@ class MixinConfigTest {
                 "RestraintContainerClickMixin",
                 "RestraintJumpMixin",
                 "RestraintPlayerActionMixin",
+                "RestraintTradeSelectMixin",
                 "SandSensingMixin",
                 "ThiefBrainMixin",
                 "ThiefPoiValidationMixin",

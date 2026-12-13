@@ -226,7 +226,8 @@ public final class RelationshipConsequences {
             return;
         }
         if (McaCrimeConfig.COMMON.enableReputation.get()
-                && dev.otectus.mcacrime.compat.ReputationBridge.isAvailable()) {
+                && dev.otectus.mcacrime.compat.ReputationBridge.isAvailable()
+                && dev.otectus.mcacrime.compat.ReputationBridge.acceptsWrites()) {
             return;
         }
         dev.otectus.mcacrime.detect.CrimeCommunityResolver.resolve(rescued, level).ifPresent(community ->

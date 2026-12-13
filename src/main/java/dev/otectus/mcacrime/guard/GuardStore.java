@@ -89,7 +89,14 @@ public final class GuardStore {
         return true;
     }
 
-    /** Drops ended tasks older than a day and lapsed open ones. Accepted tasks lapse to ENDED first. */
+    public boolean removeTask(@Nullable UUID id) {
+        if (id == null || !tasks.containsKey(id) || !write()) {
+            return false;
+        }
+        return tasks.remove(id) != null;
+    }
+
+    /** Drops ended tasks older than a day, lapsed open ones, and settled rewards older than a day. */
     public void prune(long now) {
         List<UUID> stale = new ArrayList<>();
         for (GuardTask task : tasks.values()) {
@@ -100,6 +107,15 @@ public final class GuardStore {
         }
         if (!stale.isEmpty() && write()) {
             stale.forEach(tasks::remove);
+        }
+        List<UUID> settledRewards = new ArrayList<>();
+        for (GuardReward reward : rewards.values()) {
+            if (reward.settled() && now >= reward.at() && now - reward.at() > 24_000L) {
+                settledRewards.add(reward.taskId());
+            }
+        }
+        if (!settledRewards.isEmpty() && write()) {
+            settledRewards.forEach(rewards::remove);
         }
     }
 

@@ -13,7 +13,7 @@ Version numbers live only in `gradle.properties`; `processResources` expands the
 and `pack.mcmeta`. Never hard-code one elsewhere, this file included.
 
 ## Build
-Use `.mcmod-tools/gradlew-quiet.ps1 -Project . -Task <task>` rather than a bare `./gradlew`.
+Use `.mcmod-tools/gradlew-quiet.ps1 -Project . -Task <task>` (or `bash ../.mcmod-tools/gradlew-quiet.sh . <task>`) rather than a bare `./gradlew`.
 - `compileJava` - the normal iteration loop; `check` - the JUnit 5 suite (no GameTests exist)
 - `build` - also runs `checkJarContents`, which fails if a companion, Architectury, or MCA class
   was shaded into the jar
@@ -73,6 +73,7 @@ checked by `ApiJarClosureTest` and `verifyApiJar`).
 ## Key Dependencies
 - **MCA Reborn** - mandatory at runtime, but `runtimeOnly` in Gradle; no MCA type may appear
   anywhere in `src/main/java`.
+- **GeckoLib** - mandatory (`[4.8.3,5)`), used for shaped 3D disguise mask armor models on the client.
 - **MCA: Reputation** - optional companion, resolved by name at runtime; compiled against its api jar.
 - **MCA: Quests** - optional companion (bounty contracts), resolved by name at runtime; compiled against
   its api jar. This mod's `api/CrimeDialogueHooks` is what MCA: Conversations voices guard lines through.
@@ -107,9 +108,14 @@ checked by `ApiJarClosureTest` and `verifyApiJar`).
   `TownsteadMixinTargetTest` enforce that. Common: `mixin/MobDeathEquipmentMixin`
   (equipment capture before MCA clears dying villagers' gear), `MaskStationAcquisitionMixin` and
   `NativeJobAssignmentMixin` (route Mask Station job-site acquisition through the occupation
-  transaction), `ThiefPoiValidationMixin` and `ThiefBrainMixin` (defer unloaded-site validation; make
-  Thief WORK behaviours yield to custody/panic/crime control), `MerchantOffersAccessor` (nullable offer
-  snapshot for rollback), `SandSensingMixin` (sand-blinded `Sensing.hasLineOfSight`). Client-only:
+  transaction), `ThiefPoiValidationMixin`, `ThiefBrainMixin`, and `ThiefGossipMixin` (defer
+  unloaded-site validation; yield WORK behaviours to custody/panic/crime control; guard thief gossip),
+  `HopperLockMixin`, `BaseContainerLockMixin`, `BrewingStandCapabilityLockMixin`,
+  `ChestCapabilityLockMixin`, and `FurnaceCapabilityLockMixin` (enforce `mcacrime` padlocks across
+  dropper insertions and vanilla container Forge `IItemHandler` capabilities), `RestraintContainerClickMixin`,
+  `RestraintJumpMixin`, and `RestraintPlayerActionMixin` (enforce server/client restraint movement &
+  menu locks), `MerchantOffersAccessor` (nullable offer snapshot for rollback), `GameRuleTypeAccessor`,
+  and `SandSensingMixin` (sand-blinded `Sensing.hasLineOfSight`). Client-only:
   `mixin/client/RestraintPoseMixin`. `MixinConfigTest` verifies side separation and registration. No
   MixinExtras, no access transformer.
 - All MCA access is `MethodHandle` lookups in `compat/mca/McaBinding` behind the `compat/McaCompat`
@@ -120,9 +126,9 @@ checked by `ApiJarClosureTest` and `verifyApiJar`).
   isolated adapter (`compat/ReputationBridge` -> `compat/reputation/`) with an API-version
   handshake, never a `mods.toml` range that would gate the game load.
 - `compat/EpicFightCompat` detects Epic Fight, efmca and mcaefcompat by id only - no such type is
-  named anywhere in the mod. Client-only `client/EpicFightInteractShim` forwards an armed or
-  restraint right-click that Epic Fight's battle mode cancelled at the use key, so MCA: Crime's
-  menu still opens; MCA's own screen is left to Epic Fight.
+  named anywhere in the mod. Client-only `client/EpicFightInteractShim` forwards restraint/key/lockpick/chain/cutting-tool
+  right-clicks (and armed villager trigger when `weaponTrigger.enabled` is explicitly enabled) that Epic
+  Fight's battle mode cancelled at the use key, so MCA: Crime's actions still trigger cleanly while leaving MCA's own screen to Epic Fight.
 - MCA Capitals is reached only through `compat/CapitalsBridge` -> `compat/capitals/` (`CapitalsBinding`
   manifest, one capability per member group, `ReflectiveCapitalsBridge`); every query returns a
   `CapitalsQueryResult` and anything unconfirmed denies. `NoCapitalsStaticLinkTest` and

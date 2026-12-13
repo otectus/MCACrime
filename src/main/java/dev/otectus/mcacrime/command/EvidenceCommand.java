@@ -109,6 +109,10 @@ public final class EvidenceCommand {
                               BiFunction<ServerPlayer, CrimeRecord, EvidenceService.Outcome> action)
             throws CommandSyntaxException {
         ServerPlayer player = ctx.getSource().getPlayerOrException();
+        if (!dev.otectus.mcacrime.network.ActionValidation.actionable(player)) {
+            ctx.getSource().sendFailure(Component.translatable("mcacrime.action.invalid_target"));
+            return 0;
+        }
         Optional<CrimeRecord> record = EvidenceService.resolve(player, StringArgumentType.getString(ctx, "case"));
         if (record.isEmpty()) {
             ctx.getSource().sendFailure(Component.translatable("mcacrime.evidence.outcome.no_case"));

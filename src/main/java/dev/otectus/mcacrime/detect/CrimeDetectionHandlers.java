@@ -11,10 +11,12 @@ import dev.otectus.mcacrime.captivity.CustodyReleaseReason;
 import dev.otectus.mcacrime.captivity.CustodyService;
 import dev.otectus.mcacrime.mug.MuggingService;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
+import net.minecraftforge.event.entity.player.AttackEntityEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
@@ -67,8 +69,19 @@ public final class CrimeDetectionHandlers {
         }
     }
 
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onAttackEntity(AttackEntityEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player && !player.level().isClientSide()
+                && event.getTarget() != null) {
+            guarded("attack swing tracking", () -> DamageIncidentService.onAttackEntity(player, event.getTarget()));
+        }
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
     public static void onLivingDamage(LivingDamageEvent event) {
+        float amount = event.getAmount();
+        float capped = dev.otectus.mcacrime.npccrime.NonlethalNpcHit.clamp(event.getEntity(), event.getSource(), amount);
+        if (capped < amount) event.setAmount(capped);
         if (event.getEntity().level() instanceof ServerLevel level
                 && dev.otectus.mcacrime.config.CrimeWorldSettings.resolve(level).crimeDetection()) {
             guarded("damage sampling", () -> DamageIncidentService.damage(event, level));
@@ -114,8 +127,18 @@ public final class CrimeDetectionHandlers {
             SessionRegistry.server().cancelForActor(dead, SessionCancelCause.DEATH);
             SessionRegistry.server().cancelForTarget(dead, SessionCancelCause.DEATH);
             ActionSessionManager.clearFor(dead, CancelReason.DEATH);
-            if (CustodyRegistry.isCaptive(server, dead)) {
+            dev.otectus.mcacrime.enforcement.RestraintHandlers.onConfirmedDeath(victim, level);
+            boolean jailedPlayer = victim instanceof ServerPlayer sp
+                    && dev.otectus.mcacrime.jail.JailService.isJailed(sp);
+            if (!jailedPlayer && CustodyRegistry.isCaptive(server, dead)) {
                 CustodyService.release(server, dead, CustodyReleaseReason.CAPTIVE_DIED);
+            }
+            if (!jailedPlayer && victim instanceof ServerPlayer sp) {
+                dev.otectus.mcacrime.enforcement.EscortService.forget(dead);
+                dev.otectus.mcacrime.enforcement.ArrestStates.clear(sp);
+                dev.otectus.mcacrime.facility.CrimeFacilityService.releaseFor(server, dead);
+                dev.otectus.mcacrime.facility.PermanentJails.vacateOnEscape(server, dead);
+                dev.otectus.mcacrime.jail.HoldingCellService.dismantle(server, dead);
             }
             for (CustodyRecord held : CustodyRegistry.byOwner(server, dead)) {
                 CustodyService.release(server, held.getCaptive(), CustodyReleaseReason.CAPTOR_GONE);
@@ -137,6 +160,7 @@ public final class CrimeDetectionHandlers {
     public static void onServerStopped(ServerStoppedEvent event) {
         DamageIncidentService.clear(event.getServer());
         dev.otectus.mcacrime.memory.ApologyClaimLedger.clear();
+        dev.otectus.mcacrime.action.handler.CallForHelpActionHandler.clearCooldowns();
         detectionDisabled = false;
     }
 

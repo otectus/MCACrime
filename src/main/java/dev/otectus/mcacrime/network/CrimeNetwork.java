@@ -40,8 +40,10 @@ public final class CrimeNetwork {
     // the paused-sentence flag to the self status; 20 (0.7.8) appends the royal decree menu and its answer;
     // 21 (0.8.0) appends the server-rules sync the key ring tooltip quotes its capacity from; 22 (the 0.8.0
     // review) carries the device descriptor and rig in every physical-state view, batches scoped snapshots
-    // 23 (0.8.1) adds guard duty/patrol sync; 24 (0.9.0) adds server-formatted currency text to ledger & bail packets.
-    private static final String PROTOCOL_VERSION = "24";
+    // 23 (0.8.1) adds guard duty/patrol sync; 24 (0.9.0) adds server-formatted currency text to ledger & bail packets;
+    // 25 (0.9.7) appends paginated Case Registry, Case Detail, news category preferences, and live invalidation;
+    // 26 (0.9.7) extends CaptiveStatusS2CPacket with real NPC/guard captor name and open family ransom summary.
+    private static final String PROTOCOL_VERSION = "26";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(McaCrime.MOD_ID, "main"),
@@ -175,6 +177,49 @@ public final class CrimeNetwork {
         // 0.8.1, protocol 23: guard commission & patrol waypoint sync.
         toClient(GuardStatusS2CPacket.class,
                 GuardStatusS2CPacket::encode, GuardStatusS2CPacket::decode, GuardStatusS2CPacket::handle);
+        // 0.9.7, protocol 25: case registry pagination, details, news category preferences, invalidation.
+        toServer(RequestCaseRegistryPageC2SPacket.class,
+                RequestCaseRegistryPageC2SPacket::encode, RequestCaseRegistryPageC2SPacket::decode,
+                RequestCaseRegistryPageC2SPacket::handle);
+        toClient(CaseRegistryPageS2CPacket.class,
+                CaseRegistryPageS2CPacket::encode, CaseRegistryPageS2CPacket::decode,
+                CaseRegistryPageS2CPacket::handle);
+        toServer(RequestCaseDetailC2SPacket.class,
+                RequestCaseDetailC2SPacket::encode, RequestCaseDetailC2SPacket::decode,
+                RequestCaseDetailC2SPacket::handle);
+        toClient(CaseDetailS2CPacket.class,
+                CaseDetailS2CPacket::encode, CaseDetailS2CPacket::decode,
+                CaseDetailS2CPacket::handle);
+        toServer(UpdateNewsPreferenceC2SPacket.class,
+                UpdateNewsPreferenceC2SPacket::encode, UpdateNewsPreferenceC2SPacket::decode,
+                UpdateNewsPreferenceC2SPacket::handle);
+        toClient(CaseViewInvalidatedS2CPacket.class,
+                CaseViewInvalidatedS2CPacket::encode, CaseViewInvalidatedS2CPacket::decode,
+                CaseViewInvalidatedS2CPacket::handle);
+    }
+
+    public static void sendCaseRegistryPage(ServerPlayer player, CaseRegistryPageS2CPacket packet) {
+        if (player != null && packet != null) {
+            CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+        }
+    }
+
+    public static void sendCaseDetail(ServerPlayer player, CaseDetailS2CPacket packet) {
+        if (player != null && packet != null) {
+            CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+        }
+    }
+
+    public static void sendCaseInvalidated(ServerPlayer player, long revision) {
+        if (player != null) {
+            CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new CaseViewInvalidatedS2CPacket(revision));
+        }
+    }
+
+    public static void broadcastCaseInvalidated(MinecraftServer server, long revision) {
+        if (server != null) {
+            CHANNEL.send(PacketDistributor.ALL.noArg(), new CaseViewInvalidatedS2CPacket(revision));
+        }
     }
 
     /** Syncs the officer's current guard commission and active patrol/task state (0.8.1). */
@@ -399,29 +444,87 @@ public final class CrimeNetwork {
                 OutlawResolver.resolve(player).lawfulCombatTarget()));
     }
 
-    /** Pushes the player's own captivity status (held? lawful? captor? cap remaining?) to their client. */
+    /** Pushes the player's own captivity status (held? lawful? captor? cap? ransom?) to their client. */
     public static void sendCaptiveStatus(ServerPlayer player) {
         MinecraftServer server = player.getServer();
         boolean captive = false;
         boolean lawful = false;
         String captor = "";
         long capRemaining = 0L;
+        long ransomAmount = 0L;
+        String ransomCurrency = "";
+        String ransomContact = "";
+        long ransomExpires = 0L;
+        String ransomStatus = "";
         if (server != null) {
-            CustodyRecord record = CrimeWorldData.get(server).getCustody(player.getUUID());
+            CrimeWorldData data = CrimeWorldData.get(server);
+            CustodyRecord record = data.getCustody(player.getUUID());
+            long now = server.overworld().getGameTime();
             if (record != null) {
                 captive = true;
                 lawful = record.isLawful();
                 long capTicks = (long) McaCrimeConfig.COMMON.maxCaptivityRealMinutes.get() * 1200L;
                 capRemaining = Math.max(0L, capTicks - record.getRealTicksHeld());
-                UUID owner = record.getOwner().ownerUuid().orElse(null);
-                ServerPlayer captorPlayer = owner == null ? null : server.getPlayerList().getPlayer(owner);
-                if (captorPlayer != null) {
-                    captor = captorPlayer.getGameProfile().getName();
+                if (record.getOwner().type() == dev.otectus.mcacrime.captivity.CustodyOwnerType.NPC_CAPTOR) {
+                    var ep = data.store(dev.otectus.mcacrime.npccrime.NpcCrimeStore.class)
+                            .involving(player.getUUID());
+                    if (ep != null && ep.captivityDeadline() > 0L) {
+                        long epRem = Math.max(0L, ep.captivityDeadline() - now);
+                        capRemaining = capRemaining > 0L ? Math.min(capRemaining, epRem) : epRem;
+                    }
                 }
+                captor = resolveCaptorName(server, record);
+            }
+            var ransom = data.getRansomForVictim(player.getUUID());
+            if (ransom != null && !ransom.getStatus().isTerminal()) {
+                ransomAmount = ransom.getAmount();
+                ransomCurrency = dev.otectus.mcacrime.economy.Currencies.active().format(ransomAmount).getString();
+                if (ransom.getPayerName() != null && !ransom.getPayerName().isBlank()) {
+                    ransomContact = ransom.getPayerName();
+                } else if (ransom.getPayer() != null) {
+                    ServerPlayer human = server.getPlayerList().getPlayer(ransom.getPayer());
+                    if (human != null) {
+                        ransomContact = human.getGameProfile().getName();
+                    } else {
+                        for (var lvl : server.getAllLevels()) {
+                            Entity e = lvl.getEntity(ransom.getPayer());
+                            if (e != null) {
+                                ransomContact = e.getDisplayName().getString();
+                                break;
+                            }
+                        }
+                    }
+                } else if (ransom.getTier() == dev.otectus.mcacrime.ransom.PayerTier.VILLAGE_AUTHORITY) {
+                    ransomContact = net.minecraft.network.chat.Component.translatable("mcacrime.ransom.village_payer").getString();
+                }
+                ransomExpires = Math.max(0L, ransom.getExpiresAtGameTime() - now);
+                ransomStatus = ransom.getStatus().name().toLowerCase(java.util.Locale.ROOT);
             }
         }
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
-                new CaptiveStatusS2CPacket(captive, lawful, captor, capRemaining));
+                new CaptiveStatusS2CPacket(captive, lawful, captor, capRemaining,
+                        ransomAmount, ransomCurrency, ransomContact, ransomExpires, ransomStatus));
+    }
+
+    private static String resolveCaptorName(MinecraftServer server, CustodyRecord record) {
+        UUID owner = record.getOwner().ownerUuid().orElse(null);
+        if (owner != null) {
+            ServerPlayer captorPlayer = server.getPlayerList().getPlayer(owner);
+            if (captorPlayer != null) {
+                return captorPlayer.getGameProfile().getName();
+            }
+            for (var lvl : server.getAllLevels()) {
+                Entity entity = lvl.getEntity(owner);
+                if (entity != null) {
+                    return entity.getDisplayName().getString();
+                }
+            }
+        }
+        if (record.isLawful()) {
+            return "Village Guard";
+        }
+        return record.getOwner().type() == dev.otectus.mcacrime.captivity.CustodyOwnerType.NPC_CAPTOR
+                ? "Kidnapper" : "";
     }
 
     /** Broadcasts one player's band to every client (for nameplate coloring). */

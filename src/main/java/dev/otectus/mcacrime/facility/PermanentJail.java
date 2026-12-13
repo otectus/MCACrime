@@ -41,7 +41,8 @@ import java.util.UUID;
  */
 public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, Origin origin, BlockPos min,
                             BlockPos max, BlockPos entrance, List<Slot> slots, int revision, State state, String name,
-                            long createdAt, List<Placement> journal) {
+                            long createdAt, List<Placement> journal, String settlementId, String styleId,
+                            String templateId, boolean abandoned, boolean intakeDeferred) {
 
     /** How a jail came to exist. Decides nothing about demolition: none is ever demolished. */
     public enum Origin {
@@ -136,17 +137,32 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
 
     /** A ceiling on cells per jail, enforced on load and on registration. */
     public static final int MAX_SLOTS = 16;
-    /** A ceiling on a construction journal. */
-    public static final int MAX_JOURNAL = 1024;
+    /** A ceiling on a construction journal; validated before commit so entries are never truncated silently. */
+    public static final int MAX_JOURNAL = 4096;
 
     public PermanentJail {
         min = min.immutable();
         max = max.immutable();
         entrance = entrance.immutable();
         slots = List.copyOf(slots.size() > MAX_SLOTS ? slots.subList(0, MAX_SLOTS) : slots);
-        journal = List.copyOf(journal.size() > MAX_JOURNAL ? journal.subList(0, MAX_JOURNAL) : journal);
+        if (journal.size() > MAX_JOURNAL) {
+            throw new IllegalArgumentException("PermanentJail construction journal exceeds MAX_JOURNAL ("
+                    + journal.size() + " > " + MAX_JOURNAL + ")");
+        }
+        journal = List.copyOf(journal);
         name = name == null ? "" : name.length() > 48 ? name.substring(0, 48) : name;
         revision = Math.max(0, revision);
+        settlementId = settlementId == null ? "" : settlementId;
+        styleId = styleId == null ? "" : styleId;
+        templateId = templateId == null ? "" : templateId;
+    }
+
+    /** Compatibility constructor preserving pre-0.9.7 13-argument callers. */
+    public PermanentJail(UUID id, ResourceLocation dimension, int villageId, Origin origin, BlockPos min,
+                         BlockPos max, BlockPos entrance, List<Slot> slots, int revision, State state, String name,
+                         long createdAt, List<Placement> journal) {
+        this(id, dimension, villageId, origin, min, max, entrance, slots, revision, state, name, createdAt, journal,
+                "", "", "", false, false);
     }
 
     public boolean active() {
@@ -171,17 +187,29 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
 
     public PermanentJail withSlots(List<Slot> next) {
         return new PermanentJail(id, dimension, villageId, origin, min, max, entrance, next, revision + 1, state, name,
-                createdAt, journal);
+                createdAt, journal, settlementId, styleId, templateId, abandoned, intakeDeferred);
     }
 
     public PermanentJail withState(State next) {
         return new PermanentJail(id, dimension, villageId, origin, min, max, entrance, slots, revision + 1, next, name,
-                createdAt, next == State.BUILDING ? journal : List.of());
+                createdAt, next == State.BUILDING ? journal : List.of(), settlementId, styleId, templateId,
+                abandoned, intakeDeferred);
     }
 
     public PermanentJail withJournal(List<Placement> next) {
         return new PermanentJail(id, dimension, villageId, origin, min, max, entrance, slots, revision, state, name,
-                createdAt, next);
+                createdAt, next, settlementId, styleId, templateId, abandoned, intakeDeferred);
+    }
+
+    public PermanentJail withVillageId(int nextVillageId) {
+        return new PermanentJail(id, dimension, nextVillageId, origin, min, max, entrance, slots, revision, state, name,
+                createdAt, journal, settlementId, styleId, templateId, abandoned, intakeDeferred);
+    }
+
+    public PermanentJail withSettlementMetadata(String nextSettlementId, String nextStyleId, String nextTemplateId,
+                                                boolean nextAbandoned, boolean nextIntakeDeferred) {
+        return new PermanentJail(id, dimension, villageId, origin, min, max, entrance, slots, revision, state, name,
+                createdAt, journal, nextSettlementId, nextStyleId, nextTemplateId, nextAbandoned, nextIntakeDeferred);
     }
 
     public CompoundTag save() {
@@ -205,10 +233,25 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
             journal.forEach(placement -> journalList.add(placement.save()));
             tag.put("journal", journalList);
         }
+        if (!settlementId.isEmpty()) {
+            tag.putString("settlementId", settlementId);
+        }
+        if (!styleId.isEmpty()) {
+            tag.putString("styleId", styleId);
+        }
+        if (!templateId.isEmpty()) {
+            tag.putString("templateId", templateId);
+        }
+        if (abandoned) {
+            tag.putBoolean("abandoned", true);
+        }
+        if (intakeDeferred) {
+            tag.putBoolean("intakeDeferred", true);
+        }
         return tag;
     }
 
-    /** A row from NBT, or null when it is malformed (the caller quarantines it). */
+    /** A row from NBT, or null when it is malformed or exceeds storage ceilings (the caller quarantines it). */
     @Nullable
     public static PermanentJail load(@Nullable CompoundTag tag) {
         if (tag == null || !tag.hasUUID("id") || !tag.contains("dimension") || !tag.contains("min")
@@ -222,11 +265,17 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
         List<Slot> slots = new ArrayList<>();
         ListTag slotList = tag.getList("slots", Tag.TAG_COMPOUND);
         for (int i = 0; i < slotList.size() && slots.size() < MAX_SLOTS; i++) {
-            slots.add(Slot.load(slotList.getCompound(i)));
+            Slot loaded = Slot.load(slotList.getCompound(i));
+            if (loaded != null) {
+                slots.add(loaded);
+            }
         }
         List<Placement> journal = new ArrayList<>();
         ListTag journalList = tag.getList("journal", Tag.TAG_COMPOUND);
-        for (int i = 0; i < journalList.size() && journal.size() < MAX_JOURNAL; i++) {
+        if (journalList.size() > MAX_JOURNAL) {
+            return null;
+        }
+        for (int i = 0; i < journalList.size(); i++) {
             journal.add(Placement.load(journalList.getCompound(i)));
         }
         BlockPos min = NbtUtils.readBlockPos(tag.getCompound("min"));
@@ -234,6 +283,8 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
                 Origin.parse(tag.getString("origin")), min, NbtUtils.readBlockPos(tag.getCompound("max")),
                 tag.contains("entrance") ? NbtUtils.readBlockPos(tag.getCompound("entrance")) : min, slots,
                 tag.getInt("revision"), State.parse(tag.getString("state")), tag.getString("name"),
-                tag.getLong("created"), journal);
+                tag.getLong("created"), journal,
+                tag.getString("settlementId"), tag.getString("styleId"), tag.getString("templateId"),
+                tag.getBoolean("abandoned"), tag.getBoolean("intakeDeferred"));
     }
 }

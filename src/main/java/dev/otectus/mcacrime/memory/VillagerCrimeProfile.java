@@ -16,6 +16,8 @@ public final class VillagerCrimeProfile {
     private final VillagerPurse purse;
     private final Map<UUID, OffenderMemory> offenders = new LinkedHashMap<>();
     private long recoveryUntil;
+    @javax.annotation.Nullable
+    private VillagerPurse householdSavings;
     private final Map<String, VictimCrimeMemory> crimeMemories = new LinkedHashMap<>();
 
     public java.util.List<VictimCrimeMemory> crimeMemories() { return java.util.List.copyOf(crimeMemories.values()); }
@@ -41,6 +43,15 @@ public final class VillagerCrimeProfile {
 
     public UUID villager() { return villager; }
     public VillagerPurse purse() { return purse; }
+    public java.util.Optional<VillagerPurse> householdSavings() { return java.util.Optional.ofNullable(householdSavings); }
+
+    public VillagerPurse householdSavings(java.util.function.Supplier<VillagerPurse> factory) {
+        if (householdSavings == null) {
+            householdSavings = factory.get();
+        }
+        return householdSavings;
+    }
+
     public long recoveryUntil() { return recoveryUntil; }
     public void setRecoveryUntil(long value) { recoveryUntil = Math.max(recoveryUntil, value); }
 
@@ -64,6 +75,9 @@ public final class VillagerCrimeProfile {
         CompoundTag tag = new CompoundTag();
         tag.putUUID("villager", villager);
         tag.put("purse", purse.save());
+        if (householdSavings != null) {
+            tag.put("householdSavings", householdSavings.save());
+        }
         tag.putLong("recoveryUntil", recoveryUntil);
         CompoundTag memoryTag = new CompoundTag();
         offenders.forEach((uuid, memory) -> memoryTag.put(uuid.toString(), memory.save()));
@@ -80,6 +94,9 @@ public final class VillagerCrimeProfile {
         }
         VillagerCrimeProfile profile = new VillagerCrimeProfile(tag.getUUID("villager"),
                 VillagerPurse.load(tag.getCompound("purse")));
+        if (tag.contains("householdSavings", Tag.TAG_COMPOUND)) {
+            profile.householdSavings = VillagerPurse.load(tag.getCompound("householdSavings"));
+        }
         profile.recoveryUntil = Math.max(0L, tag.getLong("recoveryUntil"));
         CompoundTag memories = tag.getCompound("offenders");
         for (String key : memories.getAllKeys()) {

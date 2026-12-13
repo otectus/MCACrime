@@ -2,17 +2,17 @@
 
 MCA: Crime splits configuration cleanly into server-authoritative common rules and client-side presentation preferences:
 
-- **Common (Server / Authoritative):** `<instance>/config/mcacrime-common.toml` (`527` keys on 1.20.1 Forge `0.9.0`; `526` on 1.21.1 NeoForge `0.8.1`). Controls detection, Karma, Heat, fines, jails, masks, restraints, locks, traps, serious NPC crime, and all mod integrations.
+- **Common (Server / Authoritative):** `<instance>/config/mcacrime-common.toml` (`549` keys in `0.9.7` across Forge 1.20.1 and NeoForge 1.21.1; `573` total keys including `24` client keys). Controls detection, Karma, Heat, fines, jails, masks, restraints, locks, traps, serious NPC crime, village news, case management, and all mod integrations.
 - **Client (Visual / HUD only):** `<instance>/config/mcacrime-client.toml` (`24` keys). Controls HUD anchoring, colors, nameplate hiding on clients, particle density, and MCA button placement. Clients can never override server enforcement or legal outcomes.
 
-For modpacks distributed across many servers or single-player worlds, place your curated `mcacrime-common.toml` inside `<instance>/defaultconfigs/` so newly generated worlds inherit your pack defaults automatically.
+Because `mcacrime-common.toml` is registered as `ModConfig.Type.COMMON` (not `SERVER`), Forge and NeoForge do **not** copy it from `defaultconfigs/` on world creation—place your curated `mcacrime-common.toml` directly in `<instance>/config/mcacrime-common.toml` for modpacks and servers.
 
 ---
 
 ## Live Reloading & Persistence
 
-- **Safe hot-reload:** Editing `mcacrime-common.toml` (or running `/crime reload` at permission level `3`) reloads tuning rules on the next reload pass (`ModConfigEvent.Reloading`). Active timed channeling sessions cleanly revalidate against new limits without corrupting saved players.
-- **Per-world Game Rules precedence:** When `/gamerule mcaCrimeUseWorldRules` is **`true`**, the 17 world-owned game rules below override the matching entries in `mcacrime-common.toml` for that save only! Run `/crime rules status` to see which source (`config` vs `world`) is active.
+- **Safe hot-reload:** Editing `mcacrime-common.toml` (or running `/crime reload` at permission level `3`, vanilla `/reload`, or changing `/gamerule mcaCrime*`) reloads tuning rules on the next reload pass (`ModConfigEvent.Reloading`), invalidates `CrimeWorldSettings`, and rebroadcasts synced `ServerRules` to online clients. Active timed channeling sessions cleanly revalidate against new limits without corrupting saved players.
+- **Per-world Game Rules precedence:** When `/gamerule mcaCrimeUseWorldRules` is **`true`**, the 18 world-owned game rules below override the matching entries in `mcacrime-common.toml` for that save only! Run `/crime rules status` to see which source (`config` vs `world`) is active.
 - **World-state policies:** Permanent jail provisioning (`LEGACY_TEMPORARY`, `PREFER_PERMANENT`, `PERMANENT_ONLY`) and auto-commissioning live in SavedData (`CrimeWorldData`), controlled via `/crime facility policy` and `/crime facility autocommission`, not TOML.
 
 ---
@@ -33,7 +33,7 @@ Changing `[restraints].preset` between `CUFFED_PARITY` and `BALANCED_VILLAGE` wr
 
 ## Per-World Game Rules (`/gamerule` & `/crime rules`)
 
-Set `mcaCrimeUseWorldRules = true` (or run `/crime rules import` as level `2+`) to manage these `17` justice rules per save independently of global server TOML files:
+Set `mcaCrimeUseWorldRules = true` (or run `/crime rules import` as level `2+`) to manage these `19` registered game rules (`mcaCrimeUseWorldRules` master toggle + `18` per-world justice rules) per save independently of global server TOML files:
 
 | Game Rule | Type / Range | Default | Corresponding Config Key |
 |---|---|---|---|
@@ -55,6 +55,7 @@ Set `mcaCrimeUseWorldRules = true` (or run `/crime rules import` as level `2+`) 
 | `mcaCrimeMaxMuggingsPerDay` | Integer `0–64` | `2` | `criminalJobs.thief.maxMuggingsPerDay` |
 | `mcaCrimeThiefJailTicks` | Integer `200–240000` | `12000` | `criminalJobs.thief.thiefJailTicks` |
 | `mcaCrimeThiefProtectHotbar` | Boolean | `true` | `criminalJobs.thief.protectHotbar` |
+| `mcaCrimeCaseExpiryDays` | Integer `1–365` | `7` | `cases.investigationExpiryDays` |
 
 ---
 
@@ -70,7 +71,7 @@ Every section below lists keys verbatim as they appear in `mcacrime-common.toml`
 | `enablePlayerReports` | Boolean | Default: `true` | Players may report server-recorded robbery evidence to nearby guards. |
 | `enableCrimeNews` | Boolean | Default: `true` | Deliver relevant factual village news through MCA mail; MCA mailing and personal preference still apply. |
 | `crimeNewsIntervalDays` | Integer | Default: `1` (Range: `1` .. `30`) | Monotonic Minecraft days between nonempty combined editions. |
-| `crimeNewsMaxStories` | Integer | Default: `4` (Range: `1` .. `8`) | Stories per edition, also bounded by four pages and 2,000 serialized text characters. |
+| `crimeNewsMaxStories` | Integer | Default: `4` (Range: `1` .. `8`) | Stories per edition, also bounded by four pages and 3,600 serialized text characters. |
 | `thiefDefenseGraceTicks` | Integer | Default: `1200` (Range: `0` .. `240000`) | How long, in ticks, being held up by a thief keeps justifying the victim's force after the mugging ends -- a mugger running off with the purse is still the aggressor to the player chasing them. Also the window in which, under EVIDENCE_REQUIRED, a robbery the player witnessed counts as evidence. 0 ends it with the mugging. Custody ends eligibility immediately. |
 | `thiefCombatPolicy` | Enum | Default: `ALL_THIEVES` | Combat blame policy. All-Thieves includes free Thieves after serving a sentence; children, guards, unresolved roles and restrained prisoners remain protected. It creates neither report evidence nor rewards. Under every policy the victim of a mugging may fight the mugger off, from the moment it starts and for `thiefDefenseGraceTicks` after it ends; under `NORMAL_LAW` killing the mugger is still charged, as excessive defensive force (0.7.7). |
 
@@ -95,12 +96,12 @@ Every section below lists keys verbatim as they appear in `mcacrime-common.toml`
 
 | Key | Type | Default & Bounds | Effect / Notes |
 |---|---|---|---|
-| `tradeKarma` | Integer | Default: `1` (Range: `-1000` .. `1000`) | See config group summary. |
-| `giftKarma` | Integer | Default: `1` (Range: `-1000` .. `1000`) | See config group summary. |
-| `questCompleteKarma` | Integer | Default: `5` (Range: `-1000` .. `1000`) | See config group summary. |
-| `defendVillageKarma` | Integer | Default: `5` (Range: `-1000` .. `1000`) | See config group summary. |
-| `protectVillagerKarma` | Integer | Default: `10` (Range: `-1000` .. `1000`) | See config group summary. |
-| `failQuestKarma` | Integer | Default: `-2` (Range: `-1000` .. `1000`) | See config group summary. |
+| `tradeKarma` | Integer | Default: `1` (Range: `-1000` .. `1000`) | Reserved. Existing values are accepted for config compatibility. |
+| `giftKarma` | Integer | Default: `1` (Range: `-1000` .. `1000`) | Reserved. Existing values are accepted for config compatibility. |
+| `questCompleteKarma` | Integer | Default: `5` (Range: `-1000` .. `1000`) | Reserved. Existing values are accepted for config compatibility. |
+| `defendVillageKarma` | Integer | Default: `5` (Range: `-1000` .. `1000`) | Reserved. Existing values are accepted for config compatibility. |
+| `protectVillagerKarma` | Integer | Default: `10` (Range: `-1000` .. `1000`) | Reserved. Existing values are accepted for config compatibility. |
+| `failQuestKarma` | Integer | Default: `-2` (Range: `-1000` .. `1000`) | Reserved. Existing values are accepted for config compatibility. |
 
 ### `COMMON` — `[heat]`
 
@@ -243,10 +244,10 @@ Every section below lists keys verbatim as they appear in `mcacrime-common.toml`
 
 | Key | Type | Default & Bounds | Effect / Notes |
 |---|---|---|---|
-| `perVillagerDailyKarmaCap` | Integer | Default: `20` (Range: `0` .. `1_000_000`) | See config group summary. |
-| `perVillageDailyKarmaCap` | Integer | Default: `50` (Range: `0` .. `1_000_000`) | See config group summary. |
-| `perPlayerDailyKarmaCap` | Integer | Default: `100` (Range: `0` .. `1_000_000`) | See config group summary. |
-| `diminishingReturnsFactor` | Double | Default: `0.5` (Range: `0.0` .. `1.0`) | See config group summary. |
+| `perVillagerDailyKarmaCap` | Integer | Default: `20` (Range: `0` .. `1_000_000`) | Reserved. Existing values are accepted for config compatibility. |
+| `perVillageDailyKarmaCap` | Integer | Default: `50` (Range: `0` .. `1_000_000`) | Reserved. Existing values are accepted for config compatibility. |
+| `perPlayerDailyKarmaCap` | Integer | Default: `100` (Range: `0` .. `1_000_000`) | Reserved. Existing values are accepted for config compatibility. |
+| `diminishingReturnsFactor` | Double | Default: `0.5` (Range: `0.0` .. `1.0`) | Reserved. Existing values are accepted for config compatibility. |
 
 ### `COMMON` — `[enforcement]`
 
@@ -468,6 +469,10 @@ Every section below lists keys verbatim as they appear in `mcacrime-common.toml`
 | `kidnappers` | Boolean | Default: `true` | With serious NPC crime on: whether kidnappers restrain and carry off villagers. Players are taken only with kidnapPlayers on as well. |
 | `lethalAttacks` | Boolean | Default: `false` | Whether a violent offender's attack may kill. Off (default): it stops at injury, still with a report and consequences. |
 | `kidnapPlayers` | Boolean | Default: `false` | Whether kidnappers may take players. Off (default). A player's captivity is capped by playerCaptivityMaxTicks and ends at logout, restart or the captor's unload. |
+| `npcKidnapApplyHeadTape` | Boolean | Default: `true` | Within opted-in player kidnappings, whether NPC kidnappers also apply head/mouth tape (`mcacrime:duck_tape_head`). |
+| `npcKidnapApplyLegTape` | Boolean | Default: `false` | Within opted-in player kidnappings, whether NPC kidnappers also apply leg tape (`mcacrime:duck_tape_legs`). |
+| `captiveCallForHelpCooldownTicks` | Integer | Default: `120` (Range: `20` .. `2400`) | Minimum ticks between captive 'Call for help' shouts or muffled cries. |
+| `captiveCallForHelpRadius` | Double | Default: `32.0` (Range: `8.0` .. `96.0`) | Radius (blocks) within which nearby players and eligible responders hear a captive's 'Call for help' cry. |
 | `playerCaptivityMaxTicks` | Integer | Default: `6000` (Range: `600` .. `72000`) | Longest an NPC kidnapper may hold a player, in ticks. The captive is released once, with the crime case kept. |
 | `villagerCaptivityMaxTicks` | Integer | Default: `24000` (Range: `1200` .. `240000`) | Longest an NPC kidnapper may hold a villager, in ticks, before the captive is released. |
 | `victimCooldownTicks` | Integer | Default: `24000` (Range: `0` .. `1_000_000`) | Minimum ticks before the same victim may be chosen for another serious NPC crime. |
@@ -634,10 +639,10 @@ Every section below lists keys verbatim as they appear in `mcacrime-common.toml`
 | `holdingCellSearchRadius` | Integer | Default: `24` (Range: `4` .. `96`) | How far (blocks) from the arrest to look for ground clear enough to build a cell on. |
 | `holdingCellLifetimeTicks` | Integer | Default: `1_728_000` (Range: `1200` .. `100_000_000`) | Hard ceiling on how long a built holding cell may stand, in game ticks (24000 = one Minecraft day). This is the leak guard: a player who is arrested and never logs in again would otherwise leave a cage in somebody's village for the life of the save. |
 | `holdingCellOfflineRetentionTicks` | Integer | Default: `3_456_000` (Range: `0` .. `100_000_000`) | How long past holdingCellLifetimeTicks a cell still holding an offline prisoner's live sentence is kept (0.8.0 review R07). A cell whose sentence is being served by somebody online or loaded is never taken down by the lifetime sweep. After this, the sentence is moved to administrative recovery: the prisoner is released at their next login with their cases still open, never charged with an escape the server caused. 0 recovers at the lifetime. |
-| `autoCommissionVillageJails` | Boolean | Default: `true` | Whether a village in a world whose jail provisioning prefers permanent jails gets one small Crime-built jail in a bounded commissioning pass before anybody is arrested there (0.8.0). Villages that existed when the policy was switched on are never filled in retroactively; an operator commissions those with `/crime facility commission`. `buildHoldingCell = false` forbids this too. A world upgraded from an earlier version keeps the legacy temporary-cell policy, with this pass off, until an operator changes it with `/crime facility policy`. |
-| `commissionSearchRadius` | Integer | Default: `40` (Range: `8` .. `96`) | How far (blocks) from a village's centre the commissioning pass looks for clear, loaded, level ground for its jail. |
-| `permanentCellsPerJail` | Integer | Default: `2` (Range: `1` .. `2`) | How many independently reservable cells a Crime-built jail has: 1 or 2. |
-| `emergencyTemporaryFallback` | Boolean | Default: `true` | Under PREFER_PERMANENT, whether an arrest with no free permanent cell may still build a temporary holding cell (subject to buildHoldingCell). PERMANENT_ONLY never builds one. |
+| `autoCommissionVillageJails` | Boolean | Default: `true` | Enables automatic commissioning of one native permanent jail per newly discovered settlement before any arrest occurs (bounded per-tick scan). **Both** this key and the per-world switch (`/crime facility autocommission on \| off`) must be `true`; turning either off halts automatic builds including queued work while leaving existing jails, manual facilities, and active sentences intact. Upgraded saves keep `LEGACY_TEMPORARY` until policy is switched and optional `/crime facility backfill start` is run. `buildHoldingCell = false` globally forbids all automatic block placement. |
+| `commissionSearchRadius` | Integer | Default: `40` (Range: `8` .. `128`) | Base radius (blocks) from a settlement's center searched by the deterministic resumable plot finder (widened automatically for larger settlement bounds). |
+| `permanentCellsPerJail` | Integer | Default: `2` (Range: `1` .. `2`) | How many independently reservable cells a Crime-built permanent jail has (`1` or `2`). |
+| `emergencyTemporaryFallback` | Boolean | Default: `true` | Under `PREFER_PERMANENT`, whether an arrest with no usable local permanent cell may still build an emergency temporary holding cell (subject to `buildHoldingCell`). Turning this off leaves permanent village commissioning working while refusing temporary cages. `PERMANENT_ONLY` never builds temporary cells. |
 | `sentenceBaseTicks` | Integer | Default: `1200` (Range: `0` .. `100_000_000`) | Fixed part of a sentence, in online ticks (1200 = one online minute). |
 | `sentenceTicksPerHeat` | Integer | Default: `30` (Range: `0` .. `1_000_000`) | Added sentence length per point of Heat at the time of arrest. |
 | `sentenceTicksPerCharge` | Integer | Default: `200` (Range: `0` .. `1_000_000`) | Added sentence length per outstanding charge being answered for. |
@@ -721,6 +726,13 @@ Every section below lists keys verbatim as they appear in `mcacrime-common.toml`
 | `enableCloseFriendTier` | Boolean | Default: `false` | MCA has no NPC-to-NPC friendship edge, so this tier is off and degrades to the village fallback. |
 | `ransomDemandTtlTicks` | Integer | Default: `12000` (Range: `0` .. `10_000_000`) | How long an open ransom demand stands before it expires. |
 | `villageTreasuryInitialBalance` | Integer | Default: `64` (Range: `0` .. `1_000_000`) | Finite initial balance, in currency units, for a newly observed village treasury. |
+| `enableNpcKidnapRansom` | Boolean | Default: `true` | When an NPC kidnapper holds a player captive, whether it issues a ransom demand to eligible relatives. |
+| `enableNpcFamilyAutoPay` | Boolean | Default: `true` | Whether an eligible, funded, loyal NPC relative can autonomously pay an NPC kidnapping ransom after a short response window. |
+| `npcFamilyRansomResponseTicks` | Integer | Default: `200` (Range: `20` .. `24000`) | Response window in ticks before an eligible NPC family payer decides whether to pay. |
+| `npcRansomLoyaltyThreshold` | Integer | Default: `20` (Range: `-500` .. `500`) | Minimum loyalty/affinity score required for an NPC relative to pay an NPC kidnapping ransom. |
+| `villagerHouseholdSavingsInitial` | Integer | Default: `48` (Range: `0` .. `1_000_000`) | Initial currency balance seeded in a villager's real funded household savings purse. |
+| `villagerHouseholdSavingsMax` | Integer | Default: `160` (Range: `0` .. `1_000_000`) | Maximum balance allowed in a villager's household savings purse. |
+| `villagerHouseholdSavingsDailyIncome` | Integer | Default: `8` (Range: `0` .. `100_000`) | Currency accrued per Minecraft day into a villager's household savings purse. |
 
 ### `COMMON` — `[loot]`
 
@@ -837,9 +849,9 @@ Every section below lists keys verbatim as they appear in `mcacrime-common.toml`
 | `currencyItem` | String | Default: `"minecraft:emerald"` | The item `mcacrime:item` pays in, as a registry id. Only paid in when `currencyId` is `mcacrime:item`; validated regardless. An unknown or absent item falls back to emeralds with one warning. |
 | `locksReforgedFenceTrades` | Boolean | Default: `true` | Let fences stock Locks Reforged locks, picks and keys when that mod is installed. A no-op without it: nothing here names a Locks class, and the goods are looked up by registry id. |
 | `mcaQuestsBounties` | Boolean | Default: `true` | Publish open bounties as MCA: Quests contracts when that mod is installed. A bounty is paid once whichever route claims it. |
-| `enableReputation` | Boolean | Default: `true` | Record community standing through MCA: Reputation when it is installed, instead of the built-in per-village store. With this off, MCA: Crime keeps its own standing and MCA: Reputation keeps detecting villager assault and killing itself -- there is never a state where both record the same deed, or neither does. |
+| `enableReputation` | Boolean | Default: `true` | Record community standing through MCA: Reputation when it is installed, instead of the built-in per-village store. With this off — or if MCA: Reputation sets `enableCrimeIntegration = false` and refuses `mcacrime:*` writes — MCA: Crime withdraws single-producer detection ownership and keeps recording standing in its own store while MCA: Reputation detects villager assault and killing itself, so there is never a state where both record the same deed or neither does. |
 | `mirrorReputationFallback` | Boolean | Default: `true` | After MCA: Reputation commits a standing change, copy the resulting score into the built-in store. Costs nothing and means uninstalling Reputation later does not reset every player to a stranger. |
-| `suppressLocalVillagePenalty` | Boolean | Default: `true` | Skip the built-in village standing penalty for crimes MCA: Reputation is recording canonically. Turning this off applies both, which double-counts every witnessed crime. |
+| `suppressLocalVillagePenalty` | Boolean | Default: `true` | Skip the built-in village standing penalty for crimes MCA: Reputation is canonically recording (`willRecordCanonically`). Turning this off applies both, which double-counts every witnessed crime; if Reputation refuses Crime writes, local penalties apply automatically. |
 | `replayPendingOperations` | Boolean | Default: `true` | Retry cross-mod writes that were queued but not delivered -- after a crash, or while a companion mod was uninstalled. Turning this off strands pending work indefinitely. |
 | `pumpIntervalTicks` | Integer | Default: `100` (Range: `20` .. `12000`) | How often the delivery queue is checked, in ticks. |
 | `pumpBudgetPerTick` | Integer | Default: `8` (Range: `1` .. `128`) | How many queued writes may be delivered in one pass. |
@@ -891,7 +903,7 @@ Every section below lists keys verbatim as they appear in `mcacrime-common.toml`
 | Key | Type | Default & Bounds | Effect / Notes |
 |---|---|---|---|
 | `enabled` | Boolean | Default: `true` | Whether a ruler may issue royal decrees at all. |
-| `externalWarrants` | Boolean | Default: `true` | **[1.20.1 only]** Whether a registered civil authority (MCA: Kingdoms' fiscal-enforcement contract) may ask the guards to bring in a debtor (0.8.2). Independent of MCA Capitals and of royal decrees. Off: no new external warrant is accepted and every existing one is kept but not enforced. |
+| `externalWarrants` | Boolean | Default: `true` | Whether a registered civil authority (MCA: Kingdoms' fiscal-enforcement contract) may ask the guards to bring in a debtor (`0.8.2`; config & API parity on `1.21.1 NeoForge`, verified with `mcakingdoms 0.4.0+` on `1.20.1 Forge`). Independent of MCA Capitals and of royal decrees. Off: no new external warrant is accepted and every existing one is kept but not enforced. |
 | `durationTicks` | Integer | Default: `72000` (Range: `1200` .. `2_400_000`) | How long a decree stands, in overworld game ticks, counted whether or not the target is online. 72000 is three in-game days. A decree bound to a running sentence does not lapse while that sentence runs. |
 | `cooldownTicks` | Integer | Default: `24000` (Range: `0` .. `2_400_000`) | How long after a decree against one player in one village ends (withdrawn, paid, served, lapsed or voided) before another may be issued against them there. 0 allows it at once. |
 | `maxOpenPerCapital` | Integer | Default: `8` (Range: `1` .. `64`) | How many decrees one capital may hold open at the same time. |
@@ -899,6 +911,27 @@ Every section below lists keys verbatim as they appear in `mcacrime-common.toml`
 | `fineAmount` | Integer | Default: `32` (Range: `0` .. `1_000_000`) | The fine, in the active currency's units, that settles a decree at the guard's challenge or with /crime decree pay. 0 means a decree can only be served, never paid. |
 | `chronicle` | Boolean | Default: `false` | Write one line into the capital's chronicle when a decree is issued or withdrawn. The line names the ruler, the target, the village and the reason, and nothing else. |
 | `chronicleHerald` | Boolean | Default: `false` | Let the capital's herald announce that chronicle line to players in the capital. Only used while chronicle is on. |
+
+### `COMMON` — `[news]`
+
+| Key | Type | Default & Bounds | Effect / Notes |
+|---|---|---|---|
+| `suspectDisclosure` | Enum | Default: `PUBLICLY_IDENTIFIED` | When a publicly identified suspect may be named in village news correspondence (`PUBLICLY_IDENTIFIED`, `WARRANT_ONLY`, `SENTENCED_ONLY`). Unidentified, lead-only, and internal-lead cases never disclose suspect identity in news. |
+| `publicNameAnonymization` | Enum | Default: `NONE` | Whether publicly identified offender names are anonymized in village news and public case listings (`NONE`, `PLAYERS`, `ALL`). |
+| `victimDisclosure` | Boolean | Default: `true` | Include the victim display name snapshot in village news notices when known. |
+| `showJailLocation` | Boolean | Default: `true` | Include the publicly commissioned holding facility name once a prisoner reaches a jail. |
+| `urgentEscapeBypass` | Boolean | Default: `true` | Deliver prisoner escape alerts immediately instead of waiting for the next digest cycle. |
+
+### `COMMON` — `[cases]`
+
+| Key | Type | Default & Bounds | Effect / Notes |
+|---|---|---|---|
+| `publicRegistryAccess` | Enum | Default: `ALL` | Who may browse village public case registries without an officer commission or operator privileges (`ALL`, `RESIDENTS`, `OFFICERS_ONLY`). |
+| `investigationExpiryDays` | Integer | Default: `7` (Range: `1` .. `365`) | In-game days before an unresolved, unidentified lead closes as an inactive investigation. |
+| `archiveAfterDays` | Integer | Default: `30` (Range: `1` .. `3650`) | In-game days after closure before a terminal case is marked archived. |
+| `reportRetentionDays` | Integer | Default: `30` (Range: `1` .. `365`) | Maximum in-game days filed reports linked to actionable cases are retained before cleanup. |
+| `adminConfirmationSeconds` | Integer | Default: `60` (Range: `10` .. `600`) | Seconds a bulk or high-risk administrative case confirmation token remains valid. |
+| `postSceneNpcGuardArrests` | Boolean | Default: `true` | Allow loaded village guards to pursue and arrest publicly identified NPC suspects on reported cases even after the live crime scene expires. |
 
 ### `CLIENT` — `[client]`
 

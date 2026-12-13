@@ -12,7 +12,9 @@ import dev.otectus.mcacrime.restraint.RestrictionPolicy;
 import dev.otectus.mcacrime.restraint.RestrictionResolver;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.event.entity.EntityMountEvent;
 import net.minecraftforge.event.entity.EntityTeleportEvent;
 import net.minecraftforge.event.entity.item.ItemTossEvent;
@@ -56,14 +58,31 @@ public final class RestraintHandlers {
     /** Last tick each player was told they cannot do something, so a denial is explained, not repeated. */
     private static final Map<UUID, Long> LAST_DENIAL = new ConcurrentHashMap<>();
     private static final long DENIAL_INTERVAL_TICKS = 40L;
+    private static final ThreadLocal<Boolean> RECONCILING_DROP = new ThreadLocal<>();
 
     private RestraintHandlers() {
+    }
+
+    /** Executes capture/reconcile inventory return so overflow drops never trigger {@code onItemToss} recursion. */
+    public static void runReconcilingDrop(Runnable action) {
+        Boolean prev = RECONCILING_DROP.get();
+        RECONCILING_DROP.set(Boolean.TRUE);
+        try {
+            action.run();
+        } finally {
+            if (prev == null) {
+                RECONCILING_DROP.remove();
+            } else {
+                RECONCILING_DROP.set(prev);
+            }
+        }
     }
 
     // ------------------------------------------------------------------ state changes
 
     /** Applies the physical consequences: attribute penalties on, anything in flight cancelled. */
     public static void onRestrained(ServerPlayer player) {
+        dev.otectus.mcacrime.restraint.ContainerReconciler.reconcileOnCapture(player);
         refresh(player);
         player.stopUsingItem();
         if (player.isPassenger() && !policy(player).dismount()) {
@@ -95,6 +114,42 @@ public final class RestraintHandlers {
     /** Drops a player's denial stamp on logout, so the map cannot grow for the life of the server. */
     public static void forget(UUID player) {
         LAST_DENIAL.remove(player);
+    }
+
+    /** Strips unattributed system-issued restraints (e.g. traps/legacy states without a custody id) on confirmed death. */
+    public static void onConfirmedDeath(@Nullable net.minecraft.world.entity.LivingEntity victim,
+                                        @Nullable net.minecraft.server.level.ServerLevel level) {
+        if (victim == null || level == null) {
+            return;
+        }
+        var data = dev.otectus.mcacrime.state.world.CrimeWorldData.get(level.getServer());
+        if (data == null || !dev.otectus.mcacrime.state.world.ServerMutationGate.allows(data)) {
+            return;
+        }
+        var state = data.physicalRestraint(victim.getUUID());
+        if (state == null) {
+            return;
+        }
+        var updated = state;
+        boolean changed = false;
+        for (dev.otectus.mcacrime.restraint.RestraintSlot slot : dev.otectus.mcacrime.restraint.RestraintSlot.values()) {
+            var worn = state.slot(slot).orElse(null);
+            if (worn != null && worn.custodyId() == null
+                    && worn.provenance() == dev.otectus.mcacrime.restraint.AppliedRestraint.Provenance.SYSTEM_ISSUED) {
+                updated = updated.without(slot);
+                changed = true;
+            }
+        }
+        if (changed && data.putPhysicalRestraint(updated)) {
+            RestraintService.publish(victim, data);
+            if (victim instanceof ServerPlayer sp) {
+                if (policy(sp).unrestrictedPolicy()) {
+                    onReleased(sp);
+                } else {
+                    refresh(sp);
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ suppression
@@ -204,15 +259,32 @@ public final class RestraintHandlers {
      */
     @SubscribeEvent
     public static void onItemToss(ItemTossEvent event) {
+        if (Boolean.TRUE.equals(RECONCILING_DROP.get())) {
+            return;
+        }
         if (!(event.getPlayer() instanceof ServerPlayer player) || !restrictionsEnabled()) {
             return;
         }
         if (policy(player).permits(RestraintAction.DROP_ITEM)) {
             return;
         }
+        ItemStack stack = event.getEntity().getItem();
+        if (!hasInventoryRoom(player.getInventory(), stack)) {
+            return; // Full inventory overflow must never call placeItemBackInInventory -> recursive ItemTossEvent
+        }
         event.setCanceled(true);
-        player.getInventory().placeItemBackInInventory(event.getEntity().getItem());
+        runReconcilingDrop(() -> player.getInventory().placeItemBackInInventory(stack));
         explain(player);
+    }
+
+    private static boolean hasInventoryRoom(Inventory inv, ItemStack stack) {
+        if (stack.isEmpty()) {
+            return true;
+        }
+        if (inv.getFreeSlot() >= 0) {
+            return true;
+        }
+        return inv.getSlotWithRemainingSpace(stack) >= 0;
     }
 
     /** Mounting and dismounting are two different permissions, and the event carries which. */

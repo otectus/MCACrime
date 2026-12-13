@@ -7,7 +7,7 @@ that gives a village law. Hurt someone where a guard can see it and you are purs
 jailed. Do it where nobody is looking and the world still records what happened — the law simply
 never hears about it.
 
-- **Minecraft** 1.20.1 · **Forge** 47.4.10+ · **Java** 17 (`0.9.0`)
+- **Minecraft** 1.20.1 · **Forge** 47.4.10+ · **Java** 17 (`0.9.4`)
 - **Requires** MCA Reborn `[7.6,8)` — one jar covers every build in that range, including the
   7.7.1 package rename
 - **Requires** GeckoLib (compatible version declared in `gradle.properties`) for the shaped mask models
@@ -206,7 +206,9 @@ action. See [Compatibility & Integrations](docs/COMPATIBILITY.md).
 
 **Blueprint prisons.** MCA's Blueprint counts Crime's reinforced bars, the gapped bars and the cell door
 toward its prison exactly like iron bars and an iron door, with or without any companion: eight bars,
-a door and a vanilla bed (a bunk is not a bed). On MCA 7.7.1 the Blueprint asks whether such a room is a
+a door and a vanilla bed (a bunk is not a bed). `/crime facility register`, `inspect <id>`, and
+`validate` warn builders when a prison includes `mcacrime:bunk` without a vanilla bed or has bars
+only in the outer wall ring (for MCA `7.7.36+` floor-footprint scanning). On MCA 7.7.1 the Blueprint asks whether such a room is a
 prison or a house, as it does for a vanilla cell. See
 [Restraints, Jail & Custody](docs/CUSTODY_JAIL_AND_DEVICES.md#permanent-jails--blueprint-prisons).
 
@@ -442,8 +444,8 @@ inventories. See **[API.md](API.md)**.
 ## Upgrading an existing world
 
 Older saves are migrated on load, up to schema 18 (from 0.7.9, which was never published on its own and
-first ships in 0.8.0; 0.8.0–0.9.0 add only additive NBT fields), without a server or a config being consulted. `0.9.0`
-uses **network protocol 24**, so client and server must be updated together; `0.7.5` also retired
+first ships in 0.8.0; 0.8.0–0.9.4 add only additive NBT fields), without a server or a config being consulted. `0.9.4`
+uses **network protocol 24** and **world schema 19**, so client and server must be updated together; `0.7.5` also retired
 twenty-one config keys whose replacements are named one for one in [CONFIG.md](CONFIG.md). The migration
 is **not reversible** — take a copy of your world first. The policy, what changes about village identity,
 and what an old jar does with a new save are in **[docs/MIGRATION.md](docs/MIGRATION.md)**.
@@ -457,7 +459,7 @@ Start with the **[Documentation Hub](docs/README.md)** or jump straight into **[
 | Guide | What is in it |
 |---|---|
 | [docs/README.md](docs/README.md) | Documentation hub organized for players, server owners, and pack makers |
-| [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) | Supported MC 1.20.1 Forge (`0.9.0`) & 1.21.1 NeoForge versions, controls, Field Guide, and first 10 minutes |
+| [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) | Supported MC 1.20.1 Forge (`0.9.4`) & 1.21.1 NeoForge versions, controls, Field Guide, and first 10 minutes |
 | [docs/LAW_AND_ENFORCEMENT.md](docs/LAW_AND_ENFORCEMENT.md) | Karma bands, Heat, all 16 crimes, witnesses, victim memory, apologies, combat rules, news & bounties |
 | [docs/CUSTODY_JAIL_AND_DEVICES.md](docs/CUSTODY_JAIL_AND_DEVICES.md) | Restraints, keys, chains, pillories, gallows, guillotines, kidnapping, ransoms, permanent jails & recipes |
 | [docs/LOCKS_AND_MASKS.md](docs/LOCKS_AND_MASKS.md) | Padlocks, safes, key molds, lockpicks, Mask Station, 16 dyeable masks, sand bottles, thieves, fences & guard duty |

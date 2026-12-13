@@ -10,7 +10,7 @@ Protect your own chests against thieving villagers—or risk cracking locked blo
 
 ### Securable Blocks (`#mcacrime:lockable_blocks`)
 
-Out of the box, padlocks protect **Safes**, **Cell Doors**, chests, barrels, fence gates, doors, trapdoors, anvils, storage blocks, furnaces/blast furnaces/smokers, crafting tables, enchanting tables, hoppers, dispensers, and droppers.
+Out of the box, padlocks protect **Safes**, **Cell Doors**, chests, barrels, fence gates, doors, trapdoors, anvils, storage blocks, furnaces/blast furnaces/smokers, crafting tables, enchanting tables, hoppers, dispensers, droppers, shulker boxes, and brewing stands. Locked vanilla containers and **Safes** enforce lock rules on Forge and NeoForge `IItemHandler` capabilities (including brewing stands, base containers, and NeoForge cached block inventory handlers) as well as hopper transfers and explosions, blocking pipes, automation, and unauthorized extraction while shut.
 
 ### Keys, Key Rings & Counterfeit Molds
 
@@ -74,7 +74,7 @@ Two full criminal villager roles operate inside MCA settlements:
 ### Street Thieves (`mcacrime:thief`)
 - Spawn naturally in settlements (`villageThiefChance = 0.01`, `enableThieves = true`, POIs tied to `mask_station`) or can be assigned/cleared by operators via `/crime job assign thief`.
 - **Daytime Mugging & Pickpocketing:** Street Thieves stalk distracted players, demand coin/items via mugging encounters (respond via `/crime mug` or dialogue options), and steal unguarded drops (`#mcacrime:thief_theft_immune` items stay safe; `mugCooldownTicks = 24000` = 1 day per villager).
-- **Fair Play & Reputation Exemption:** Striking a Thief caught red-handed or attacking you follows `thiefCombatPolicy` (`DEFEND_OWN_LIFE` by default) so lawful self-defense doesn't turn the whole town against you!
+- **Fair Play & Reputation Exemption:** Striking a Thief follows `[villageJustice].thiefCombatPolicy` (`ALL_THIEVES` by default, alongside `NORMAL_LAW` and `EVIDENCE_REQUIRED`) so lawful self-defense or bounty engagement against thieves doesn't turn the whole town against you!
 
 ### Fences (`mcacrime:fence`)
 - Assignable via `/crime job assign fence` (or found in criminal networks).
@@ -85,8 +85,8 @@ Two full criminal villager roles operate inside MCA settlements:
 
 ## Serious NPC Crime & Family Accomplices
 
-When `seriousNpcCrime` is enabled:
-- Villages periodically generate hidden-propensity **Serious NPC Crime Episodes** (`assault`, `break-in`, `murder`) investigated by players and Town Guards (`/crime npccrime status` for operators—propensities remain hidden from normal players!).
+When `npccrime.enableNpcCrime` (world gamerule `mcaCrimeSeriousNpcCrime`, default `false`) is enabled:
+- Villages periodically generate hidden-propensity **Serious NPC Crime Episodes** (`NpcCrimeEpisode.Kind`: `THEFT`, `ASSAULT`, and `KIDNAP`, driven by `OPPORTUNIST`, `VIOLENT`, and `KIDNAPPER` villager archetypes) investigated by players and Town Guards (`/crime npccrime status` for operators—propensities remain hidden from normal players!).
 - Villagers caught committing serious NPC offenses face arrest, jail, or player-filed `/crime report` investigations.
 - **Family Accomplices (`enableFamilyAccomplices`):** Loyal relatives can help hide witnesses, pass contraband, or post family bail (`enableFamilyBail`) instead of turning you in.
 

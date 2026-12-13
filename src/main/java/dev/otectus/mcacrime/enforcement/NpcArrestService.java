@@ -134,6 +134,8 @@ public final class NpcArrestService {
         StolenGoodsReturn.onArrest(server, level, thiefId, thief.position());
         ActiveIncidentRegistry.close(thiefId);
         NpcCustodyService.beginEscort(level, thief, guard);
+        dev.otectus.mcacrime.news.CrimeNewsService.onSuspectApprehended(
+                server, List.of(charge.id()), level.getGameTime());
         CrimeDebug.crime("guard intervention against thief {} by guard {}", thiefId, guardId);
         announce(level, thief);
         if (asAccomplice) {

@@ -40,6 +40,16 @@ public class RestraintItem extends Item {
         return family;
     }
 
+    @Override
+    public boolean isEnchantable(ItemStack stack) {
+        return stack.getCount() == 1;
+    }
+
+    @Override
+    public int getEnchantmentValue() {
+        return 10;
+    }
+
     /**
      * What this restraint actually does, in one line (0.7.5 M6.3, dispositions D07 and D08).
      *

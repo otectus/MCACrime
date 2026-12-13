@@ -935,7 +935,7 @@ public final class ConfigValidator {
             problems.add("detention.guillotineEnabled is false: the guillotine detains but never takes a "
                     + "life, whatever the capital sentencing settings say.");
         }
-        if (guillotineDelayTicks > 100) {
+        if (guillotineEnabled && guillotineDelayTicks > 100) {
             problems.add("detention.guillotineActivationDelayTicks (" + guillotineDelayTicks + ") is over "
                     + "five seconds between releasing the blade and the blow landing.");
         }
@@ -1116,7 +1116,7 @@ public final class ConfigValidator {
     }
 
     /**
-     * The six restraint enchantments (0.7.5 §3.10, M6.1).
+     * The five restraint enchantments (0.7.5 §3.10, M6.1).
      *
      * <p>The Imbue numbers are the ones worth checking: a per-level share above the cap is simply
      * capped, and a cap of 1.0 with a live enchantment means a captor can take no damage at all while
@@ -1133,12 +1133,12 @@ public final class ConfigValidator {
             for (String name : allowed) {
                 if (dev.otectus.mcacrime.enchantment.CrimeEnchantKind.parse(name).isEmpty()) {
                     problems.add("enchantments.allowed names '" + name + "', which is not one of this "
-                            + "mod's six enchantments; it is ignored.");
+                            + "mod's five enchantments; it is ignored.");
                 }
             }
         }
         if (parsed.isEmpty()) {
-            problems.add("enchantments.allowed is empty: none of the six may be applied, and any already "
+            problems.add("enchantments.allowed is empty: none of the five may be applied, and any already "
                     + "on an item has no effect. Existing items still load and can still be removed.");
         }
         if (parsed.contains(dev.otectus.mcacrime.enchantment.CrimeEnchantKind.IMBUE)) {
@@ -1855,8 +1855,13 @@ public final class ConfigValidator {
                 c.guardKillingIsCapital.get(), c.npcOffendersEligible.get(),
                 c.condemnedEscortTimeoutTicks.get(), c.executionSiteSearchRadius.get()));
         problems.addAll(validateExecutionTiming(c.capitalPunishmentEnabled.get(),
-                c.executionDelayTicks.get(), c.guillotineActivationDelayTicks.get(),
+                c.executionDelayTicks.get(),
+                c.guillotineEnabled.get() ? c.guillotineActivationDelayTicks.get() : 0,
                 c.gallowsEnabled.get() ? c.gallowsWindupTicks.get() : 0));
+        if (c.capitalPunishmentEnabled.get() && !c.guillotineEnabled.get() && !c.gallowsEnabled.get()) {
+            problems.add("sentencing.capitalPunishment.enabled is true while both detention.guillotineEnabled "
+                    + "and detention.gallowsEnabled are false: capital sentences cannot be executed by any device.");
+        }
         problems.addAll(validateEnchantments(
                 c.allowedEnchantments.get(), c.imbueTransferPerLevel.get(),
                 c.imbueMaxTransferFraction.get(), c.imbueMaxRecipients.get(),
@@ -2044,6 +2049,30 @@ public final class ConfigValidator {
         }
         if (c.maxUnlawfulCaptivesPerCaptor.get() < 1) {
             problems.add("maxUnlawfulCaptivesPerCaptor must be at least 1.");
+        }
+        String standing = c.guardRequiredStanding.get();
+        if (standing == null || (!"NEUTRAL".equalsIgnoreCase(standing.trim())
+                && !"LAWFUL".equalsIgnoreCase(standing.trim()))) {
+            problems.add("guard.requiredStanding ('" + standing + "') is unrecognized; expected NEUTRAL or LAWFUL.");
+        }
+        String msgFormat = c.dialogueMessageFormat.get();
+        if (msgFormat == null || !msgFormat.contains("%1$s") || !msgFormat.contains("%2$s")) {
+            problems.add("dialogue.dialogueMessageFormat ('" + msgFormat + "') does not contain both %1$s and %2$s; "
+                    + "falling back to '%1$s: %2$s'.");
+        }
+        String nameColor = c.dialogueNameColor.get();
+        if (nameColor != null && !nameColor.isBlank()
+                && dev.otectus.mcacrime.dialogue.DialogueLineFormat.parseRgb(nameColor) == null) {
+            problems.add("dialogue.dialogueNameColor ('" + nameColor + "') is not valid '#RRGGBB' hex; "
+                    + "custom name tint is ignored.");
+        }
+        if (c.weaponTriggerEnabled.get()) {
+            problems.add("actions.weaponTrigger.enabled is true: legacy right-click weapon menu hijack is active "
+                    + "instead of MCA's Crime button / keybind.");
+        }
+        if (c.autoCommissionVillageJails.get() && !c.buildHoldingCell.get()) {
+            problems.add("jail.autoCommissionVillageJails is true while jail.buildHoldingCell is false: "
+                    + "new permanent village jails will not auto-commission.");
         }
 
         problems.addAll(validateTownstead(

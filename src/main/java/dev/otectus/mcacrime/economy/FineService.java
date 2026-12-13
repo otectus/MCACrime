@@ -103,6 +103,9 @@ public final class FineService {
         CrimeState.setHeat(player, payment.newHeat(), McaCrime.id("fine"), "fine:" + payment.transactionId());
         RelationshipConsequences.applyRestitution(player, payment.amount()); // §11.3: a fine repairs some community standing
         announce(notifications, CrimeCaseService.ResolutionSink.forServer(server));
+        for (UUID settledId : payment.settledCaseIds()) {
+            dev.otectus.mcacrime.news.CrimeNewsService.onFinePaid(server, settledId, payment.amount(), now);
+        }
 
         MinecraftForge.EVENT_BUS.post(new FinePaidEvent(player, payment.transactionId(),
                 payment.settledCaseIds(), payment.amount(), payment.oldHeat(), payment.newHeat()));

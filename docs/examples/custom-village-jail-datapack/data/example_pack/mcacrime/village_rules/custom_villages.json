@@ -1,0 +1,30 @@
+{
+  "entries": [
+    {
+      "priority": 65,
+      "exclude": true,
+      "provider": "example_pack_excluded",
+      "structure_ids": [
+        "example_pack:abandoned_watchtower"
+      ],
+      "exclude_dimensions": [
+        "minecraft:the_nether"
+      ]
+    },
+    {
+      "priority": 60,
+      "provider": "example_pack",
+      "style": "plains",
+      "template": "example_pack:custom_watchpost",
+      "compact_template": "example_pack:custom_watchpost",
+      "elevation_mode": "surface",
+      "search_radius": 84,
+      "structure_ids": [
+        "example_pack:frontier_village"
+      ],
+      "id_prefixes": [
+        "example_pack:settlement_"
+      ]
+    }
+  ]
+}

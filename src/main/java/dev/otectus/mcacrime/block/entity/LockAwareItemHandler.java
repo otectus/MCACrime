@@ -51,7 +51,7 @@ public final class LockAwareItemHandler extends InvWrapper implements IItemHandl
 
     @Override
     public void setStackInSlot(int slot, @Nonnull ItemStack stack) {
-        if (!safe.automationPermits(LockAutomationPolicy.Operation.INSERT)) {
+        if (safe.locked() || !safe.automationPermits(LockAutomationPolicy.Operation.INSERT)) {
             return;
         }
         super.setStackInSlot(slot, stack);

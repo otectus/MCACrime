@@ -77,6 +77,20 @@ public final class McaQuestsBridge {
             status = "ready";
             McaCrime.LOGGER.info("MCA: Crime - MCA: Quests detected; open bounties will be offered as "
                     + "contracts. The principal reward is still paid by MCA: Crime, once.");
+        } catch (java.lang.reflect.InvocationTargetException ite) {
+            Throwable cause = ite.getCause() != null ? ite.getCause() : ite;
+            implementation = BountyQuestBridge.NOOP;
+            if (cause instanceof NoClassDefFoundError | cause instanceof NoSuchMethodError) {
+                status = "incompatible MCA: Quests";
+                McaCrime.LOGGER.error("MCA: Crime - the installed MCA: Quests does not carry the add-on API this "
+                        + "integration is built on, so bounty contracts are off. Bounties are still posted, "
+                        + "claimed and paid normally; update MCA: Quests to offer them as quests. ({})",
+                        cause.toString());
+            } else {
+                status = "failed: " + cause.getClass().getSimpleName();
+                McaCrime.LOGGER.error("MCA: Crime - MCA: Quests is installed but the bounty-contract integration "
+                        + "could not start; bounties are still paid, just not offered as quests.", cause);
+            }
         } catch (NoClassDefFoundError | NoSuchMethodError e) {
             // The presence handshake failing: an installed MCA: Quests whose API is not the one this
             // adapter was written against. Nothing to version-check against, so the call itself is the

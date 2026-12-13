@@ -222,8 +222,13 @@ public class CrimeInteractionScreen extends Screen {
             return;
         }
         dispatchFromMenu(entry);
-        if (minecraft != null && (minecraft.screen == this || minecraft.screen instanceof CrimeConfirmationScreen)) {
+        boolean keepOpen = this instanceof CaptiveActionScreen
+                && (dev.otectus.mcacrime.action.CrimeActionIds.ESCAPE.equals(entry.actionId())
+                || dev.otectus.mcacrime.action.CrimeActionIds.CALL_FOR_HELP.equals(entry.actionId()));
+        if (!keepOpen && minecraft != null
+                && (minecraft.screen == this || minecraft.screen instanceof CrimeConfirmationScreen)) {
             minecraft.setScreen(null);
+            net.minecraft.client.KeyMapping.releaseAll();
         }
     }
 
@@ -252,10 +257,10 @@ public class CrimeInteractionScreen extends Screen {
         renderBackground(graphics);
         CrimeSprites.panel(graphics, panelLeft, panelTop, PANEL_W, panelHeight);
 
-        graphics.drawString(font, title, panelLeft + 8, panelTop + 8, PanelColours.TEXT, false);
+        ScreenText.drawFitted(graphics, font, title, panelLeft + 8, panelTop + 8, PANEL_W - 16, PanelColours.TEXT);
         if (menu.targetName() != null) {
-            graphics.drawString(font, menu.targetName(), panelLeft + 8, panelTop + 20,
-                    PanelColours.TEXT_MUTED, false);
+            ScreenText.drawFitted(graphics, font, menu.targetName(), panelLeft + 8, panelTop + 20,
+                    PANEL_W - 16, PanelColours.TEXT_MUTED);
         }
         if (extraHeader > 0) {
             renderExtraHeader(graphics, panelLeft + 8, panelTop + HEADER_H - 2, PANEL_W - 16);
