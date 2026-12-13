@@ -138,6 +138,20 @@ public final class StolenGoodsInventoryProvider implements InventoryProvider {
         return record == null ? null : record.owner();
     }
 
+    /** How many recoverable, displayable stolen-goods records {@code subject} currently holds. */
+    public static int countRecoverableDisplayable(@Nullable LivingEntity subject) {
+        if (subject == null) {
+            return 0;
+        }
+        int count = 0;
+        for (StolenGoodsRecord record : held(subject)) {
+            if (!display(subject, record).isEmpty()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     /** What the screen shows for a record: the stolen stack or a labelled purse, with its provenance. */
     static ItemStack display(@Nullable LivingEntity subject, StolenGoodsRecord record) {
         if (subject == null) {
@@ -204,6 +218,18 @@ public final class StolenGoodsInventoryProvider implements InventoryProvider {
                 var profile = cache.get(owner);
                 if (profile.isPresent()) {
                     return Component.literal(profile.get().getName());
+                }
+            }
+            if (subject.level() instanceof ServerLevel subjectLevel) {
+                var localEntity = subjectLevel.getEntity(owner);
+                if (localEntity != null) {
+                    return localEntity.getDisplayName();
+                }
+            }
+            for (ServerLevel otherLevel : server.getAllLevels()) {
+                var entity = otherLevel.getEntity(owner);
+                if (entity != null) {
+                    return entity.getDisplayName();
                 }
             }
         }

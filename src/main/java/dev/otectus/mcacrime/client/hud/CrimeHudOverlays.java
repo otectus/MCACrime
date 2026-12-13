@@ -15,6 +15,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
@@ -325,12 +326,22 @@ public final class CrimeHudOverlays {
                 ? Component.translatable("gui.mcacrime.hud.patrol.expires", TickFormat.clock(rem))
                 : null;
 
-        int boxW = Math.max(mc.font.width(header), mc.font.width(line2));
+        java.util.List<FormattedCharSequence> line2Wrapped = mc.font.split(line2, 220);
+        if (line2Wrapped.isEmpty()) {
+            line2Wrapped = java.util.List.of(line2.getVisualOrderText());
+        } else if (line2Wrapped.size() > 2) {
+            line2Wrapped = line2Wrapped.subList(0, 2);
+        }
+
+        int boxW = mc.font.width(header);
+        for (FormattedCharSequence seq : line2Wrapped) {
+            boxW = Math.max(boxW, mc.font.width(seq));
+        }
         if (line3 != null) {
             boxW = Math.max(boxW, mc.font.width(line3));
         }
         boxW += PAD * 2 + 2;
-        int lines = line3 != null ? 3 : 2;
+        int lines = 1 + line2Wrapped.size() + (line3 != null ? 1 : 0);
         int boxH = lines * 10 + PAD * 2;
 
         int yOffset = topRightStackOffset(mc, width, height);
@@ -343,9 +354,13 @@ public final class CrimeHudOverlays {
         CrimeSprites.hudPlate(graphics, 0, 0, boxW, boxH);
         CrimeSprites.rule(graphics, 0, 0, boxW, 0xFFFFC845);
         graphics.drawString(mc.font, header, PAD, PAD, 0xFFFFE082, false);
-        graphics.drawString(mc.font, line2, PAD, PAD + 10, 0xFFE6EDF3, false);
+        int drawY = PAD + 10;
+        for (FormattedCharSequence seq : line2Wrapped) {
+            graphics.drawString(mc.font, seq, PAD, drawY, 0xFFE6EDF3, false);
+            drawY += 10;
+        }
         if (line3 != null) {
-            graphics.drawString(mc.font, line3, PAD, PAD + 20, 0xFFFFA85C, false);
+            graphics.drawString(mc.font, line3, PAD, drawY, 0xFFFFA85C, false);
         }
         graphics.pose().popPose();
     }

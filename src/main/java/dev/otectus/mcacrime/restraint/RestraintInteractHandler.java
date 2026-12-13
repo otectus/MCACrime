@@ -273,16 +273,19 @@ public final class RestraintInteractHandler {
                                           net.minecraft.world.InteractionHand hand,
                                           @Nullable RestraintSlot slot, ItemStack stack) {
         boolean self = actor.getUUID().equals(subject.getUUID());
+        AppliedRestraint.ApplicationContext context = !self
+                && dev.otectus.mcacrime.guard.GuardAuthority.mayDetain(actor, subject)
+                ? AppliedRestraint.ApplicationContext.LAWFUL
+                : AppliedRestraint.ApplicationContext.UNLAWFUL;
         if (self || dev.otectus.mcacrime.action.handler.RestrainActionHandler.channelTicks() <= 0) {
-            return RestraintService.apply(actor, subject, hand, slot,
-                    AppliedRestraint.ApplicationContext.UNLAWFUL).applied();
+            return RestraintService.apply(actor, subject, hand, slot, context).applied();
         }
         if (slot == null
                 || RestraintService.evaluate(actor, subject, stack, slot) != ApplicationTransaction.Refusal.NONE) {
             return false;
         }
         return dev.otectus.mcacrime.action.handler.RestrainActionHandler.beginChannel(actor, subject, hand,
-                slot, AppliedRestraint.ApplicationContext.UNLAWFUL, UUID.randomUUID());
+                slot, context, UUID.randomUUID());
     }
 
     /**

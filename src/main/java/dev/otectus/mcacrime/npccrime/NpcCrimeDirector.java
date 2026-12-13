@@ -586,16 +586,9 @@ public final class NpcCrimeDirector {
             return;
         }
         ItemStack taken = from.getItem(slot).copy();
-        int room = roomFor(into, taken);
-        if (room <= 0) {
-            flee(store, episode, actor, victim, now, "full");
-            return;
-        }
-        taken.setCount(Math.min(room, taken.getCount()));
+        taken.setCount(Math.min(taken.getCount(), taken.getMaxStackSize()));
         from.removeItem(slot, taken.getCount());
-        insert(into, taken.copy());
         from.setChanged();
-        into.setChanged();
         actor.swing(InteractionHand.MAIN_HAND);
         UUID incident = episode.incident("theft");
         CrimeWorldData data = CrimeWorldData.get(server);

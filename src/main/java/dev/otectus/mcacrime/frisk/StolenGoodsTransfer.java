@@ -134,6 +134,9 @@ public final class StolenGoodsTransfer {
                 if (!moveToEscrow(data, registries, record, lot, remainder)) {
                     return FriskTransaction.Result.refused(FriskRefusal.LEDGER_FULL);
                 }
+                if (data.stolenGoods(record.transactionId()) == null) {
+                    onRecordCleared(server, subject, searcher, record);
+                }
                 feedback = deliver(server, record.owner(), lot, disposition);
             }
         } else {
@@ -149,6 +152,9 @@ public final class StolenGoodsTransfer {
                     record.providerId(), record.transactionId(), now);
             if (!moveToEscrow(data, registries, record, lot, null)) {
                 return FriskTransaction.Result.refused(FriskRefusal.LEDGER_FULL);
+            }
+            if (data.stolenGoods(record.transactionId()) == null) {
+                onRecordCleared(server, subject, searcher, record);
             }
             moved = shown;
             feedback = deliver(server, record.owner(), lot, disposition);
@@ -232,11 +238,24 @@ public final class StolenGoodsTransfer {
         return FriskRefusal.NONE;
     }
 
+    private static void onRecordCleared(@Nullable MinecraftServer server, LivingEntity subject,
+                                        ServerPlayer searcher, StolenGoodsRecord record) {
+        if (subject.level() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+            dev.otectus.mcacrime.evidence.EvidenceService.attachRecoveredGoods(serverLevel, record, searcher.getUUID());
+        }
+        if (server != null) {
+            dev.otectus.mcacrime.news.CrimeNewsService.recovered(server, record.transactionId(),
+                    subject.getUUID(), record.owner());
+        }
+    }
+
     /** Hands the lot to its owner if they are here, and says what happened. */
     private static String deliver(@Nullable MinecraftServer server, UUID owner, PropertyLot lot, Disposition disposition) {
         ServerPlayer player = server == null ? null : server.getPlayerList().getPlayer(owner);
         if (player != null && player.isAlive()) {
             CrimeReconciler.deliverEscrow(player, server);
+        } else if (server != null && disposition != Disposition.THEFT) {
+            dev.otectus.mcacrime.npccrime.NpcEscrowDelivery.deliverForOwner(server, owner);
         }
         boolean held = server != null && CrimeWorldData.get(server).propertyLot(lot.lotId()) != null;
         if (disposition == Disposition.RECOVERY) {

@@ -182,6 +182,7 @@ public final class RemovalService {
         // cannot break a restraint that has already come off.
         SessionRegistry.server().cancelForTarget(subject.getUUID(), SessionCancelCause.TARGET_REMOVED);
 
+        dev.otectus.mcacrime.captivity.CustodyRecord custodyBefore = data.getCustody(subject.getUUID());
         ItemStack returned = resolveItem(subject, worn, reason, recipient);
         if (reason == Reason.BROKEN) {
             CrimeSounds.restraintBroken(subject);
@@ -194,7 +195,19 @@ public final class RemovalService {
         // operator removal is an authorised equipment change and never an escape.
         boolean authorised = reason == Reason.ADMINISTRATIVE || reason == Reason.CREATIVE
                 || CustodyTransitionService.isLawfulCustodySteward(subject.getServer(), subject.getUUID(), recipient);
-        CustodyTransitionService.onRestraintRemoved(subject.getServer(), subject, authorised);
+        if (recipient != null && custodyBefore != null && custodyBefore.isLawful()
+                && custodyBefore.getOwner() != null
+                && custodyBefore.getOwner().type() == dev.otectus.mcacrime.captivity.CustodyOwnerType.OFFICER
+                && custodyBefore.getOwner().ownerUuid().map(recipient.getUUID()::equals).orElse(false)
+                && !next.restrained()
+                && !dev.otectus.mcacrime.guard.GuardAuthority.mayDetain(recipient, subject)) {
+            dev.otectus.mcacrime.captivity.CustodyService.releaseQuiet(subject.getServer(), subject.getUUID(),
+                    dev.otectus.mcacrime.captivity.CustodyReleaseReason.ADMIN);
+            dev.otectus.mcacrime.tether.TetherService.detachHeldBy(subject.getServer(), recipient.getUUID(),
+                    dev.otectus.mcacrime.tether.TetherService.DetachReason.RELEASED);
+            authorised = true;
+        }
+        CustodyTransitionService.onRestraintRemoved(subject.getServer(), subject, authorised, recipient);
         // Post-commit (M6.4). The cause is the physical one; whether this was also a legal release is
         // the bridge's answer above and is deliberately not restated here.
         PhysicalApiEvents.removed(subject, recipient == null ? null : recipient.getUUID(),

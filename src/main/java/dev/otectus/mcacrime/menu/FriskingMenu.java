@@ -124,7 +124,7 @@ public class FriskingMenu extends AbstractContainerMenu {
     public void removed(Player player) {
         super.removed(player);
         if (player instanceof net.minecraft.server.level.ServerPlayer searcher && session != null) {
-            FriskingService.close(null, session,
+            FriskingService.closeFromMenu(searcher, session,
                     dev.otectus.mcacrime.restraint.SessionCancelCause.MENU_CLOSED);
         }
     }

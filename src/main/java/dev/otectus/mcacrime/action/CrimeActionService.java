@@ -331,7 +331,8 @@ public final class CrimeActionService {
         CrimeActor crimeActor = new PlayerActor(actor);
         List<ActionMenuEntry> actions = new ArrayList<>(actionIds.size());
         for (ResourceLocation actionId : actionIds) {
-            if (nonCoerciveOnly && isCoercive(actionId)) continue;
+            CrimeActionHandler handler = ActionHandlerRegistry.get(actionId);
+            if (nonCoerciveOnly && handler != null && handler.coerciveFor(crimeActor, target, level)) continue;
             ActionMenuEntry entry = buildEntry(actionId, crimeActor, target, level, now);
             if (entry != null) actions.add(entry);
         }
@@ -360,7 +361,7 @@ public final class CrimeActionService {
         if (handler == null) return null;
         ActionAvailability availability = handler.evaluate(actor, target, level, now);
         if (availability.status() == ActionAvailability.Status.HIDDEN) return null;
-        ActionDescriptor descriptor = handler.descriptor();
+        ActionDescriptor descriptor = handler.descriptorFor(actor, target, level);
         return new ActionMenuEntry(actionId, descriptor.labelKey(), descriptor.descriptionKey(),
                 descriptor.category(), descriptor.legality(), descriptor.duration(),
                 descriptor.requirementKeys(), descriptor.hostile(),
@@ -413,7 +414,12 @@ public final class CrimeActionService {
         }
         // The weapon gate again, on the action rather than on the menu: a menu opened with a sword out
         // and started after it was put away is exactly the sequence a stale panel produces on its own.
-        if (isCoercive(request.actionId()) && McaCrimeConfig.COMMON.requireWeaponForCrimeMenu.get()
+        Entity targetEntity = level.getEntity(request.targetId());
+        CrimeActionHandler requested = ActionHandlerRegistry.get(request.actionId());
+        boolean coercive = targetEntity instanceof LivingEntity livingTarget && requested != null
+                ? requested.coerciveFor(new PlayerActor(actor), livingTarget, level)
+                : isCoercive(request.actionId());
+        if (coercive && McaCrimeConfig.COMMON.requireWeaponForCrimeMenu.get()
                 && WeaponDetector.drawnWeapon(actor).isEmpty()) {
             CrimeDebug.crime("Coercive action {} from {} refused: no weapon drawn",
                     request.actionId(), actor.getGameProfile().getName());

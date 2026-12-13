@@ -220,10 +220,17 @@ public final class CustodyTransitionService {
     public static Removal onRestraintRemoved(@Nullable MinecraftServer server,
                                              @Nullable LivingEntity subject,
                                              boolean authorisedActor) {
+        return onRestraintRemoved(server, subject, authorisedActor, null);
+    }
+
+    public static Removal onRestraintRemoved(@Nullable MinecraftServer server,
+                                             @Nullable LivingEntity subject,
+                                             boolean authorisedActor,
+                                             @Nullable ServerPlayer actor) {
         if (server == null || subject == null) {
             return Removal.PHYSICAL_ONLY;
         }
-        return settle(server, subject, authorisedActor, CustodyReleaseReason.ESCAPED);
+        return settle(server, subject, authorisedActor, CustodyReleaseReason.ESCAPED, actor);
     }
 
     /**
@@ -246,6 +253,11 @@ public final class CustodyTransitionService {
      */
     private static Removal settle(MinecraftServer server, LivingEntity subject, boolean authorisedActor,
                                   CustodyReleaseReason reason) {
+        return settle(server, subject, authorisedActor, reason, null);
+    }
+
+    private static Removal settle(MinecraftServer server, LivingEntity subject, boolean authorisedActor,
+                                  CustodyReleaseReason reason, @Nullable ServerPlayer actor) {
         if (Boolean.TRUE.equals(SETTLING.get())) {
             // Releasing a custody takes that custody's gear off, which arrives back here. The outer
             // call has already decided; the inner one has nothing left to decide and must not decide
@@ -254,7 +266,7 @@ public final class CustodyTransitionService {
         }
         SETTLING.set(Boolean.TRUE);
         try {
-            return settleOnce(server, subject, authorisedActor, reason);
+            return settleOnce(server, subject, authorisedActor, reason, actor);
         } finally {
             SETTLING.remove();
         }
@@ -264,7 +276,8 @@ public final class CustodyTransitionService {
     private static final ThreadLocal<Boolean> SETTLING = new ThreadLocal<>();
 
     private static Removal settleOnce(MinecraftServer server, LivingEntity subject,
-                                      boolean authorisedActor, CustodyReleaseReason reason) {
+                                      boolean authorisedActor, CustodyReleaseReason reason,
+                                      @Nullable ServerPlayer actor) {
         CrimeWorldData data = CrimeWorldData.get(server);
         UUID subjectId = subject.getUUID();
         PhysicalRestraintState state = data.physicalRestraint(subjectId);
@@ -291,8 +304,13 @@ public final class CustodyTransitionService {
                 return row;
             }
             case ESCAPE_FROM_UNLAWFUL_CUSTODY -> {
+                UUID captor = custody.getOwner() == null ? null : custody.getOwner().ownerUuid().orElse(null);
                 // Escaping a kidnapper costs the victim nothing: no charge, no Heat, no jailbreak.
                 CustodyService.release(server, subjectId, CustodyReleaseReason.ESCAPED);
+                if (actor != null && !actor.getUUID().equals(subjectId)
+                        && (captor == null || !actor.getUUID().equals(captor))) {
+                    dev.otectus.mcacrime.guard.GuardService.onRescued(actor, subjectId, captor);
+                }
                 // Post-commit, and it says plainly that no jailbreak was filed, so a companion mod
                 // cannot treat a kidnapping victim's escape as a crime (M6.4).
                 PhysicalApiEvents.escaped(subject, false, false);
@@ -360,8 +378,18 @@ public final class CustodyTransitionService {
         if (dev.otectus.mcacrime.detect.EntitySelectors.isResponder(actor)) {
             return true;
         }
-        return actor instanceof ServerPlayer officer
-                && dev.otectus.mcacrime.guard.GuardService.onDuty(officer) != null;
+        if (actor instanceof ServerPlayer officer
+                && dev.otectus.mcacrime.guard.GuardService.onDuty(officer) != null) {
+            if (custody.getOwner() != null && custody.getOwner().type() == CustodyOwnerType.OFFICER) {
+                return dev.otectus.mcacrime.guard.GuardService.currentTask(officer)
+                        .filter(task -> (task.kind() == dev.otectus.mcacrime.guard.GuardTask.Kind.ARREST
+                                || task.kind() == dev.otectus.mcacrime.guard.GuardTask.Kind.RECOVER)
+                                && subjectId.equals(task.subject()))
+                        .isPresent();
+            }
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -483,7 +511,8 @@ public final class CustodyTransitionService {
                 && ((actor instanceof ServerPlayer sp && RemovalService.operatorAuthorised(sp))
                 || isLawfulCustodySteward(server, record.subject(), actor));
         boolean authorised = isAuthorisedDetentionEnd(reason, lawfulCustody, selfActor, stewardOrOperator);
-        return settle(server, living, authorised, CustodyReleaseReason.ESCAPED);
+        return settle(server, living, authorised, CustodyReleaseReason.ESCAPED,
+                actor instanceof ServerPlayer sp ? sp : null);
     }
 
     /**

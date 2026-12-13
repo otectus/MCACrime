@@ -35,6 +35,8 @@ public final class RequestBudget {
         ACTION(0.4D, 8),
         /** Rebuilding the dossier: one per ten ticks, and no burst — it is a screen, not an input. */
         DOSSIER(0.1D, 1),
+        /** Browsing, filtering, and opening rows in the case registry: burst four, five per second. */
+        CASE_REGISTRY(0.25D, 4),
         /** Answering a guard: 8/s. */
         CHALLENGE(0.4D, 8),
         /** Challenge UI visibility acknowledgment: independent bucket so acks cannot starve choices. */

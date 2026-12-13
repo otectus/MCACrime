@@ -19,6 +19,8 @@ public final class ClientGuardData {
     private static volatile int celebrationTicks = 0;
     @Nullable
     private static volatile BlockPos celebrationPos = null;
+    @Nullable
+    private static volatile ResourceLocation celebrationDimension = null;
 
     private ClientGuardData() {
     }
@@ -34,6 +36,7 @@ public final class ClientGuardData {
         }
         if (safe.lastReachedPos() != null) {
             celebrationPos = safe.lastReachedPos();
+            celebrationDimension = safe.taskDimension();
             celebrationTicks = 40;
         }
     }
@@ -44,6 +47,7 @@ public final class ClientGuardData {
         localPingTicks = 0;
         celebrationTicks = 0;
         celebrationPos = null;
+        celebrationDimension = null;
     }
 
     public static void tick() {
@@ -57,6 +61,7 @@ public final class ClientGuardData {
             celebrationTicks--;
             if (celebrationTicks == 0) {
                 celebrationPos = null;
+                celebrationDimension = null;
             }
         }
     }
@@ -144,5 +149,10 @@ public final class ClientGuardData {
     @Nullable
     public static BlockPos celebrationPos() {
         return celebrationTicks > 0 ? celebrationPos : null;
+    }
+
+    @Nullable
+    public static ResourceLocation celebrationDimension() {
+        return celebrationTicks > 0 ? celebrationDimension : null;
     }
 }

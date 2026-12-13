@@ -61,7 +61,7 @@ public record RequestCaseRegistryPageC2SPacket(
     }
 
     static void handle(RequestCaseRegistryPageC2SPacket msg, IPayloadContext context) {
-        ServerPacketGuard.accept(context, RequestBudget.Category.DOSSIER, sender -> {
+        ServerPacketGuard.accept(context, RequestBudget.Category.CASE_REGISTRY, sender -> {
             CaseAccessPolicy.RegistryPage result = CaseAccessPolicy.queryPage(
                     sender, msg.tab, msg.filter, msg.scopeKey, msg.searchQuery, msg.page);
             CrimeNetwork.sendCaseRegistryPage(sender, CaseRegistryPageS2CPacket.from(result, false));

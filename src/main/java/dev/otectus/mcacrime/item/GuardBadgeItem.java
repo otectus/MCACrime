@@ -37,7 +37,11 @@ public class GuardBadgeItem extends Item {
         ItemStack stack = player.getItemInHand(hand);
         if (player instanceof ServerPlayer serverPlayer) {
             if (player.isShiftKeyDown()) {
-                GuardService.boardLines(serverPlayer).forEach(serverPlayer::sendSystemMessage);
+                if (GuardService.onDuty(serverPlayer) != null) {
+                    GuardService.boardLines(serverPlayer).forEach(serverPlayer::sendSystemMessage);
+                } else {
+                    GuardService.statusLines(serverPlayer).forEach(serverPlayer::sendSystemMessage);
+                }
             } else if (GuardService.currentTask(serverPlayer).isPresent()) {
                 GuardService.Result ping = GuardService.ping(serverPlayer);
                 serverPlayer.sendSystemMessage(ping.message());

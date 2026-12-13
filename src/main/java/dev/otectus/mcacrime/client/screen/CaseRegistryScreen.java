@@ -62,6 +62,9 @@ public final class CaseRegistryScreen extends Screen {
     private int seenSeq = -1;
     private int refreshCooldownTicks = 0;
     private int updatedBannerTicks = 0;
+    private int pendingPageRequest = -1;
+    @Nullable
+    private UUID pendingDetailCaseId = null;
 
     public CaseRegistryScreen(@Nullable Screen parent) {
         this(parent, CaseAccessPolicy.Tab.VILLAGE_DOCKET, "");
@@ -180,19 +183,36 @@ public final class CaseRegistryScreen extends Screen {
         String typed = searchBox.getValue();
         if (!typed.equals(searchText)) {
             searchText = typed;
-            if (refreshCooldownTicks == 0) {
-                refreshCooldownTicks = 12;
-                requestPage(0);
-            }
+            currentPage = 0;
+            pendingPageRequest = 0;
         }
         if (ClientCaseRegistryData.invalidationPending() && refreshCooldownTicks == 0) {
             ClientCaseRegistryData.clearInvalidation();
-            refreshCooldownTicks = 12;
             updatedBannerTicks = 40;
-            requestPage(currentPage);
+            if (pendingPageRequest < 0) {
+                pendingPageRequest = currentPage;
+            }
             UUID selected = ClientCaseRegistryData.selectedCaseId();
-            if (selected != null) {
-                CrimeNetwork.sendToServer(new RequestCaseDetailC2SPacket(selected));
+            if (selected != null && pendingDetailCaseId == null) {
+                pendingDetailCaseId = selected;
+            }
+        }
+        if (refreshCooldownTicks == 0 && (pendingPageRequest >= 0 || pendingDetailCaseId != null)) {
+            boolean sent = false;
+            if (pendingPageRequest >= 0) {
+                int pageToSend = pendingPageRequest;
+                pendingPageRequest = -1;
+                sendPageRequest(pageToSend);
+                sent = true;
+            }
+            if (pendingDetailCaseId != null) {
+                UUID detailId = pendingDetailCaseId;
+                pendingDetailCaseId = null;
+                CrimeNetwork.sendToServer(new RequestCaseDetailC2SPacket(detailId));
+                sent = true;
+            }
+            if (sent) {
+                refreshCooldownTicks = 6;
             }
         }
         if (seenSeq != ClientCaseRegistryData.seq()) {
@@ -210,7 +230,7 @@ public final class CaseRegistryScreen extends Screen {
                 if (idx >= 0 && idx < page.rows().size()) {
                     CaseAccessPolicy.SummaryRow row = page.rows().get(idx);
                     ClientCaseRegistryData.selectCase(row.caseId());
-                    CrimeNetwork.sendToServer(new RequestCaseDetailC2SPacket(row.caseId()));
+                    pendingDetailCaseId = row.caseId();
                     return true;
                 }
             }
@@ -247,7 +267,11 @@ public final class CaseRegistryScreen extends Screen {
 
     private void requestPage(int page) {
         currentPage = Math.max(0, page);
-        refreshCooldownTicks = 10;
+        pendingPageRequest = currentPage;
+    }
+
+    private void sendPageRequest(int page) {
+        currentPage = Math.max(0, page);
         CrimeNetwork.sendToServer(new RequestCaseRegistryPageC2SPacket(
                 activeTab, activeFilter, scopeKey, searchText, currentPage));
     }

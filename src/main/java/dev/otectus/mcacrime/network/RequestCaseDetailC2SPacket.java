@@ -26,7 +26,7 @@ public record RequestCaseDetailC2SPacket(UUID caseId) implements CustomPacketPay
     }
 
     static void handle(RequestCaseDetailC2SPacket msg, IPayloadContext context) {
-        ServerPacketGuard.accept(context, RequestBudget.Category.DOSSIER, sender -> {
+        ServerPacketGuard.accept(context, RequestBudget.Category.CASE_REGISTRY, sender -> {
             CaseAccessPolicy.DetailResult res = CaseAccessPolicy.queryDetail(sender, msg.caseId);
             CrimeNetwork.sendCaseDetail(sender, new CaseDetailS2CPacket(
                     res.caseId(), res.available(), res.detail(), res.worldCaseRevision()));

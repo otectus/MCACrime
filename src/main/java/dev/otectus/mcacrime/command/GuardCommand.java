@@ -117,7 +117,7 @@ public final class GuardCommand {
             return 0;
         }
         GuardService.Result result = GuardService.appoint(target, target.level().dimension().location(), id);
-        if (result.ok()) {
+        if (result.ok() && ctx.getSource().getEntity() != target) {
             target.sendSystemMessage(result.message());
         }
         return say(ctx, result);
