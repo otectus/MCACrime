@@ -1,6 +1,8 @@
 package dev.otectus.mcacrime.client.screen;
 
 import dev.otectus.mcacrime.client.ClientFriskData;
+import dev.otectus.mcacrime.frisk.SeizureKind;
+import dev.otectus.mcacrime.frisk.StolenGoodsInventoryProvider;
 import dev.otectus.mcacrime.menu.FriskingLayout;
 import dev.otectus.mcacrime.menu.FriskingMenu;
 import dev.otectus.mcacrime.network.CrimeNetwork;
@@ -26,6 +28,8 @@ import net.minecraft.world.item.ItemStack;
  */
 public class FriskingScreen extends AbstractContainerScreen<FriskingMenu> {
 
+    private SeizureKind lastLegendKind;
+
     public FriskingScreen(FriskingMenu menu, Inventory inventory, Component title) {
         super(menu, inventory, title);
         this.imageWidth = FriskingLayout.WIDTH;
@@ -39,20 +43,48 @@ public class FriskingScreen extends AbstractContainerScreen<FriskingMenu> {
 
     @Override
     protected void init() {
-        Component legend = Component.translatable(ClientFriskData.kind().messageKey() + ".legend");
+        updateLegendHeight();
+        super.init();
+    }
+
+    @Override
+    protected void containerTick() {
+        super.containerTick();
+        if (ClientFriskData.kind() != this.lastLegendKind) {
+            updateLegendHeight();
+            this.topPos = (this.height - this.imageHeight) / 2;
+        }
+    }
+
+    private void updateLegendHeight() {
+        SeizureKind kind = ClientFriskData.kind();
+        this.lastLegendKind = kind;
+        Component legend = Component.translatable(kind.messageKey() + ".legend");
         int legendLines = Math.max(1, this.font.split(legend, Math.max(40, this.imageWidth - 16)).size());
         int slotsHeight = FriskingLayout.height(menu.slotCount());
         int preferredHeight = slotsHeight + Math.max(0, (legendLines - 1) * (this.font.lineHeight + 1));
         this.imageHeight = Math.max(slotsHeight, Math.min(height - 8, preferredHeight));
-        super.init();
     }
 
     @Override
     protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
         CrimeSprites.panel(graphics, leftPos, topPos, imageWidth, imageHeight);
         for (Slot slot : this.menu.slots) {
-            CrimeSprites.well(graphics, leftPos + slot.x - 1, topPos + slot.y - 1, 18, 18);
+            int sx = leftPos + slot.x - 1;
+            int sy = topPos + slot.y - 1;
+            CrimeSprites.well(graphics, sx, sy, 18, 18);
+            if (isStolenSlot(slot.getItem())) {
+                int border = 0xDDFFB830;
+                graphics.fill(sx, sy, sx + 18, sy + 1, border);
+                graphics.fill(sx, sy + 17, sx + 18, sy + 18, border);
+                graphics.fill(sx, sy + 1, sx + 1, sy + 17, border);
+                graphics.fill(sx + 17, sy + 1, sx + 18, sy + 17, border);
+            }
         }
+    }
+
+    private static boolean isStolenSlot(ItemStack stack) {
+        return !stack.isEmpty() && stack.hasTag() && stack.getTag().contains(StolenGoodsInventoryProvider.MARKER);
     }
 
     @Override

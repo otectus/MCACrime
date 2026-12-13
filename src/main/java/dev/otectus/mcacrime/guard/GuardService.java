@@ -178,7 +178,8 @@ public final class GuardService {
         }
         String name = McaHandles.villageName(level, villageId).orElse("#" + villageId);
         GuardCommission commission = new GuardCommission(player.getUUID(), level.dimension().location(), villageId,
-                GuardCommission.Status.ACTIVE, existing == null ? 0 : existing.revision() + 1, now, 0L, false, "", name);
+                GuardCommission.Status.ACTIVE, existing == null ? 0 : existing.revision() + 1, now, 0L, false, "", name,
+                existing == null ? 0 : existing.completedTasks());
         if (!store.put(commission)) {
             return Result.no("mcacrime.guard.read_only");
         }
@@ -251,7 +252,7 @@ public final class GuardService {
         }
         boolean next = on == null ? !commission.onDuty() : on;
         if (!next) {
-            abandonTask(player.getServer(), player.getUUID(), false);
+            abandonTask(player.getServer(), player.getUUID(), true);
         }
         store.put(commission.duty(next));
         syncTo(player);
@@ -355,36 +356,31 @@ public final class GuardService {
     /** Posts new tasks for the village from current evidence, up to the board's ceiling. */
     static void refresh(ServerLevel level, GuardStore store, GuardCommission commission, long now) {
         store.prune(now);
+        CrimeWorldData data = CrimeWorldData.get(level.getServer());
         int live = 0;
         List<GuardTask> existing = new ArrayList<>();
         for (GuardTask task : store.tasks()) {
             if (task.live(now) && task.villageId() == commission.villageId()
                     && task.dimension().equals(commission.dimension())) {
+                if (!isTaskValid(level, data, task, now)) {
+                    retireTask(level.getServer(), store, task, "mcacrime.guard.task.stale");
+                    continue;
+                }
                 live++;
                 existing.add(task);
             } else if ((task.state() == GuardTask.State.OPEN || task.state() == GuardTask.State.ACCEPTED)
                     && now >= task.expiresAt()) {
-                boolean wasAccepted = task.state() == GuardTask.State.ACCEPTED;
-                UUID assigneeId = task.assignee();
-                store.put(task.finish(GuardTask.State.ENDED));
-                if (wasAccepted && assigneeId != null) {
-                    ServerPlayer assignee = level.getServer().getPlayerList().getPlayer(assigneeId);
-                    if (assignee != null) {
-                        assignee.sendSystemMessage(Component.translatable("mcacrime.guard.task.expired"));
-                        syncTo(assignee);
-                    }
-                }
+                retireTask(level.getServer(), store, task, "mcacrime.guard.task.expired");
             }
         }
         int ceiling = maxOpenTasks();
         if (live >= ceiling) {
             return;
         }
-        CrimeWorldData data = CrimeWorldData.get(level.getServer());
         CrimeCommunityKey community = new CrimeCommunityKey(commission.dimension(), commission.villageId());
         long expires = now + taskExpiryTicks();
         List<GuardTask> posted = new ArrayList<>();
-        // Arrests: an actionable case the village's guards know about, with a named offender who is not held.
+        // Arrests: an actionable case the village's guards know about, with a named, reachable offender who is not held.
         for (CrimeRecord record : data.recordsInCommunity(community, 64)) {
             if (live + posted.size() >= ceiling) {
                 break;
@@ -394,6 +390,14 @@ public final class GuardService {
                     || data.getCustody(record.offender()) != null
                     || has(existing, posted, GuardTask.Kind.ARREST, record.offender())
                     || !ReportService.knownCase(level.getServer(), record, community, now)) {
+                continue;
+            }
+            Entity target = level.getEntity(record.offender());
+            boolean eligibleTarget = target instanceof ServerPlayer sp
+                    ? sp.isAlive() && !JailService.isJailed(sp) && sp.level() == level
+                    : target instanceof LivingEntity living && living.isAlive() && !living.isRemoved()
+                            && dev.otectus.mcacrime.enforcement.NpcArrestService.arrestableSuspect(level.getServer(), living);
+            if (!eligibleTarget) {
                 continue;
             }
             posted.add(new GuardTask(UUID.randomUUID(), commission.dimension(), commission.villageId(),
@@ -409,7 +413,8 @@ public final class GuardService {
                 continue;
             }
             Entity captive = level.getEntity(custody.getCaptive());
-            if (captive == null || McaHandles.villageAt(level, captive.blockPosition()).orElse(-1) != commission.villageId()
+            if (captive == null || !captive.isAlive() || captive.isRemoved()
+                    || McaHandles.villageAt(level, captive.blockPosition()).orElse(-1) != commission.villageId()
                     || custody.getOwner().ownerUuid().map(commission.officer()::equals).orElse(false)) {
                 continue;
             }
@@ -417,9 +422,12 @@ public final class GuardService {
                     GuardTask.Kind.RESCUE, custody.getCaptive(), null, List.of(), 0, null, GuardTask.State.OPEN, now,
                     expires, 0));
         }
-        // Recoveries: a villager in this village carrying goods stolen from somebody else.
+        // Recoveries: a villager in this village carrying recoverable stolen goods.
         java.util.Set<UUID> thieves = new java.util.LinkedHashSet<>();
         for (var goods : data.stolenGoods()) {
+            if (!goods.recoverable()) {
+                continue;
+            }
             thieves.add(goods.thief());
             if (thieves.size() > 64) {
                 break;
@@ -430,16 +438,18 @@ public final class GuardService {
                 break;
             }
             Entity holder = level.getEntity(thief);
-            if (!(holder instanceof LivingEntity living) || holder instanceof ServerPlayer
+            if (!(holder instanceof LivingEntity living) || !living.isAlive() || living.isRemoved()
+                    || holder instanceof ServerPlayer
                     || McaHandles.villageAt(level, holder.blockPosition()).orElse(-1) != commission.villageId()
                     || has(existing, posted, GuardTask.Kind.RECOVER, thief)
+                    || dev.otectus.mcacrime.frisk.StolenGoodsInventoryProvider.countRecoverableDisplayable(living) <= 0
                     || !dev.otectus.mcacrime.enforcement.NpcArrestService.arrestableSuspect(level.getServer(), living)) {
                 continue;
             }
             posted.add(new GuardTask(UUID.randomUUID(), commission.dimension(), commission.villageId(),
                     GuardTask.Kind.RECOVER, thief, null, List.of(), 0, null, GuardTask.State.OPEN, now, expires, 0));
         }
-        // Interviews: a villager witness who saw an act in this village and has not reported it yet.
+        // Interviews: a capable villager witness who saw an actionable act in this village and has not reported it yet.
         int scanned = 0;
         for (CrimeObservation observation : data.observationsView()) {
             if (live + posted.size() >= ceiling || ++scanned > 256) {
@@ -447,11 +457,14 @@ public final class GuardService {
             }
             if (!observation.pending() || observation.expired(now) || !observation.sawAct()
                     || !observation.dimension().equals(commission.dimension())
-                    || has(existing, posted, GuardTask.Kind.INTERVIEW, observation.observerId())) {
+                    || has(existing, posted, GuardTask.Kind.INTERVIEW, observation.observerId())
+                    || data.recordById(observation.incidentId()).map(r -> !r.actionable()).orElse(false)) {
                 continue;
             }
             Entity witness = level.getEntity(observation.observerId());
-            if (witness == null || witness instanceof ServerPlayer || !McaCompat.isMcaVillager(witness)
+            if (!(witness instanceof LivingEntity living) || witness instanceof ServerPlayer
+                    || !McaCompat.isMcaVillager(witness)
+                    || !ReportService.canInterviewWitness(level.getServer(), living)
                     || McaHandles.villageAt(level, observation.location()).orElse(-1) != commission.villageId()) {
                 continue;
             }
@@ -469,6 +482,137 @@ public final class GuardService {
             }
         }
         posted.forEach(store::put);
+    }
+
+    static boolean isTaskValid(ServerLevel level, CrimeWorldData data, GuardTask task, long now) {
+        if (level == null || data == null || task == null || !task.live(now)) {
+            return false;
+        }
+        MinecraftServer server = level.getServer();
+        if (server == null || !level.dimension().location().equals(task.dimension())) {
+            return false;
+        }
+        boolean accepted = task.state() == GuardTask.State.ACCEPTED;
+        CrimeCommunityKey community = new CrimeCommunityKey(task.dimension(), task.villageId());
+        return switch (task.kind()) {
+            case PATROL -> !task.waypoints().isEmpty();
+            case ARREST -> {
+                if (task.subject() == null || task.caseId() == null) {
+                    yield false;
+                }
+                CrimeRecord record = data.recordById(task.caseId()).orElse(null);
+                if (record == null || !record.actionable() || !task.subject().equals(record.offender())
+                        || !ReportService.knownCase(server, record, community, now)) {
+                    yield false;
+                }
+                CustodyRecord custody = data.getCustody(task.subject());
+                if (custody != null) {
+                    boolean heldByAssignee = accepted && custody.isLawful()
+                            && custody.getOwner().type() == CustodyOwnerType.OFFICER
+                            && custody.getOwner().ownerUuid().map(task.assignee()::equals).orElse(false);
+                    if (!heldByAssignee) {
+                        yield false;
+                    }
+                }
+                ServerPlayer player = server.getPlayerList().getPlayer(task.subject());
+                if (player != null) {
+                    yield player.isAlive() && !JailService.isJailed(player)
+                            && player.level().dimension().location().equals(task.dimension());
+                }
+                Entity entity = level.getEntity(task.subject());
+                if (entity == null) {
+                    yield accepted;
+                }
+                yield entity instanceof LivingEntity living && living.isAlive() && !living.isRemoved()
+                        && dev.otectus.mcacrime.enforcement.NpcArrestService.arrestableSuspect(server, living);
+            }
+            case RESCUE -> {
+                if (task.subject() == null) {
+                    yield false;
+                }
+                CustodyRecord custody = data.getCustody(task.subject());
+                if (custody == null || custody.isLawful()) {
+                    yield false;
+                }
+                Entity captive = level.getEntity(task.subject());
+                if (captive == null) {
+                    yield accepted;
+                }
+                if (!captive.isAlive() || captive.isRemoved()) {
+                    yield false;
+                }
+                yield accepted || McaHandles.villageAt(level, captive.blockPosition()).orElse(-1) == task.villageId();
+            }
+            case RECOVER -> {
+                if (task.subject() == null) {
+                    yield false;
+                }
+                boolean hasRecoverable = false;
+                for (var goods : data.stolenGoodsByThief(task.subject())) {
+                    if (goods.recoverable()) {
+                        hasRecoverable = true;
+                        break;
+                    }
+                }
+                if (!hasRecoverable) {
+                    yield false;
+                }
+                Entity holder = level.getEntity(task.subject());
+                if (holder == null) {
+                    yield accepted;
+                }
+                yield holder instanceof LivingEntity living && living.isAlive() && !living.isRemoved()
+                        && !(holder instanceof ServerPlayer)
+                        && dev.otectus.mcacrime.frisk.StolenGoodsInventoryProvider.countRecoverableDisplayable(living) > 0
+                        && dev.otectus.mcacrime.enforcement.NpcArrestService.arrestableSuspect(server, living);
+            }
+            case INTERVIEW -> {
+                if (task.subject() == null || task.caseId() == null) {
+                    yield false;
+                }
+                boolean hasPending = false;
+                for (CrimeObservation obs : data.observationsBy(task.subject())) {
+                    if (task.caseId().equals(obs.incidentId()) && obs.pending() && !obs.expired(now)) {
+                        hasPending = true;
+                        break;
+                    }
+                }
+                if (!hasPending) {
+                    yield false;
+                }
+                if (data.recordById(task.caseId()).map(r -> !r.actionable()).orElse(false)) {
+                    yield false;
+                }
+                Entity witness = level.getEntity(task.subject());
+                if (witness == null) {
+                    yield accepted;
+                }
+                yield witness instanceof LivingEntity living && living.isAlive() && !living.isRemoved()
+                        && (accepted || ReportService.canInterviewWitness(server, living));
+            }
+        };
+    }
+
+    private static void retireTask(@Nullable MinecraftServer server, GuardStore store, GuardTask task,
+                                   String notifyKey) {
+        if (server == null || store == null || task == null) {
+            return;
+        }
+        boolean wasAccepted = task.state() == GuardTask.State.ACCEPTED;
+        UUID assigneeId = task.assignee();
+        store.put(task.finish(GuardTask.State.ENDED));
+        if (wasAccepted && assigneeId != null && task.subject() != null) {
+            releaseOfficerCustody(server, assigneeId, task.subject());
+        }
+        if (wasAccepted && assigneeId != null) {
+            ServerPlayer assignee = server.getPlayerList().getPlayer(assigneeId);
+            if (assignee != null) {
+                if (!notifyKey.isEmpty()) {
+                    assignee.sendSystemMessage(Component.translatable(notifyKey).withStyle(ChatFormatting.YELLOW));
+                }
+                syncTo(assignee);
+            }
+        }
     }
 
     private static boolean has(List<GuardTask> existing, List<GuardTask> posted, GuardTask.Kind kind, UUID subject) {
@@ -523,6 +667,11 @@ public final class GuardService {
             if (task.shortId().equalsIgnoreCase(shortId) || task.id().toString().equalsIgnoreCase(shortId)) {
                 if (!task.live(now) || task.state() != GuardTask.State.OPEN || task.villageId() != commission.villageId()
                         || !task.dimension().equals(commission.dimension()) || !task.dimension().equals(officerDim)) {
+                    return Result.no("mcacrime.guard.accept.gone");
+                }
+                if (officer.level() instanceof ServerLevel level
+                        && !isTaskValid(level, CrimeWorldData.get(officer.getServer()), task, now)) {
+                    retireTask(officer.getServer(), store, task, "");
                     return Result.no("mcacrime.guard.accept.gone");
                 }
                 GuardTask accepted = task.accept(officer.getUUID());
@@ -591,6 +740,47 @@ public final class GuardService {
             CrimeSounds.toPlayer(officer, SoundEvents.NOTE_BLOCK_CHIME.value(), 0.75F, 1.25F);
             return Result.ok("mcacrime.guard.patrol.ping", task.progress() + 1, task.waypoints().size(),
                     label, next.getX(), next.getY(), next.getZ(), dir, dist);
+        }
+        MinecraftServer server = officer.getServer();
+        if (server != null && task.subject() != null && officer.level() instanceof ServerLevel level
+                && level.dimension().location().equals(task.dimension())) {
+            CrimeWorldData data = CrimeWorldData.get(server);
+            CustodyRecord custody = data.getCustody(task.subject());
+            boolean holding = custody != null && custody.isLawful()
+                    && custody.getOwner().type() == CustodyOwnerType.OFFICER
+                    && custody.getOwner().ownerUuid().map(officer.getUUID()::equals).orElse(false);
+            if (holding && task.kind() == GuardTask.Kind.ARREST) {
+                LivingEntity guard = nearestGuard(level, officer.position(), commission.villageId(), 96.0D);
+                CrimeSounds.toPlayer(officer, SoundEvents.NOTE_BLOCK_CHIME.value(), 0.75F, 1.25F);
+                if (guard != null) {
+                    BlockPos pos = guard.blockPosition();
+                    return Result.ok("mcacrime.guard.ping.handover_guard", guard.getDisplayName(),
+                            PatrolPointFinder.cardinalDirection(officer.blockPosition(), pos),
+                            horizontalDistance(officer.blockPosition(), pos),
+                            pos.getX(), pos.getY(), pos.getZ());
+                }
+                return Result.ok("mcacrime.guard.ping.handover_no_guard", name(server, task.dimension(), task.subject()));
+            }
+            if (holding && task.kind() == GuardTask.Kind.RECOVER) {
+                Entity found = level.getEntity(task.subject());
+                int remaining = found instanceof LivingEntity living
+                        ? dev.otectus.mcacrime.frisk.StolenGoodsInventoryProvider.countRecoverableDisplayable(living)
+                        : 0;
+                CrimeSounds.toPlayer(officer, SoundEvents.NOTE_BLOCK_CHIME.value(), 0.75F, 1.25F);
+                return Result.ok("mcacrime.guard.ping.recover_frisk",
+                        name(server, task.dimension(), task.subject()), remaining);
+            }
+            Entity target = level.getEntity(task.subject());
+            if (target != null && target.isAlive() && !target.isRemoved()) {
+                BlockPos pos = target.blockPosition();
+                CrimeSounds.toPlayer(officer, SoundEvents.NOTE_BLOCK_CHIME.value(), 0.75F, 1.25F);
+                return Result.ok("mcacrime.guard.ping.subject_spotted", target.getDisplayName(),
+                        PatrolPointFinder.cardinalDirection(officer.blockPosition(), pos),
+                        horizontalDistance(officer.blockPosition(), pos),
+                        pos.getX(), pos.getY(), pos.getZ());
+            }
+            return Result.ok("mcacrime.guard.ping.subject_unseen",
+                    name(server, task.dimension(), task.subject()), commission.villageName());
         }
         return Result.ok("mcacrime.guard.status.task", describe(officer.getServer(), task));
     }
@@ -674,7 +864,7 @@ public final class GuardService {
         CustodyRecord custody = CrimeWorldData.get(server).getCustody(subject);
         if (custody != null && custody.getOwner().type() == CustodyOwnerType.OFFICER
                 && custody.getOwner().ownerUuid().map(officer::equals).orElse(false)) {
-            CustodyService.release(server, subject, CustodyReleaseReason.ADMIN);
+            CustodyService.releaseQuiet(server, subject, CustodyReleaseReason.ADMIN);
             TetherService.detachHeldBy(server, officer, TetherService.DetachReason.RELEASED);
         }
     }
@@ -776,11 +966,17 @@ public final class GuardService {
                 : CustodyService.captureNpcLawful(server, subject, CustodyOwner.officer(officer.getUUID()),
                         subject.blockPosition(), subject.level().dimension().location());
         if (result.ok()) {
-            officer.sendSystemMessage(Component.translatable("mcacrime.guard.captured", subject.getDisplayName()));
+            GuardTask task = currentTask(officer).orElse(null);
+            String capturedKey = task != null && task.kind() == GuardTask.Kind.RECOVER
+                    ? "mcacrime.guard.captured.recover" : "mcacrime.guard.captured";
+            officer.sendSystemMessage(Component.translatable(capturedKey, subject.getDisplayName()));
             // The capture is a scene the server saw: it is attached to the case the task serves (0.8.0 review I1).
-            currentTask(officer).map(GuardTask::caseId).ifPresent(caseId -> dev.otectus.mcacrime.evidence.EvidenceService
-                    .attachScene(officer.serverLevel(), caseId, "capture", subject.blockPosition(), officer.getUUID(),
-                            subject));
+            if (task != null && task.caseId() != null) {
+                dev.otectus.mcacrime.evidence.EvidenceService.attachScene(
+                        officer.serverLevel(), task.caseId(), "capture", subject.blockPosition(), officer.getUUID(),
+                        subject);
+            }
+            syncTo(officer);
         }
         return result.ok();
     }
@@ -820,7 +1016,8 @@ public final class GuardService {
         }
         if (subject.distanceToSqr(officer) > HANDOVER_RADIUS * HANDOVER_RADIUS
                 || subject.distanceToSqr(receiving) > HANDOVER_RADIUS * HANDOVER_RADIUS) {
-            return Result.no("mcacrime.guard.handover.not_held");
+            return Result.no("mcacrime.guard.handover.subject_too_far", subject.getDisplayName(),
+                    (int) HANDOVER_RADIUS);
         }
         boolean bounty = custody.getOwner().type() == CustodyOwnerType.BOUNTY_HUNTER;
         boolean delivered;
@@ -831,18 +1028,63 @@ public final class GuardService {
                 return Result.no("mcacrime.guard.handover.refused", Component.translatable("mcacrime.guard.handover.outcome."
                         + outcome.name().toLowerCase(Locale.ROOT)));
             }
+            TetherService.detachHeldBy(server, officer.getUUID(), TetherService.DetachReason.RELEASED);
         } else {
             CrimeRecord charge = task.caseId() == null ? null : data.recordById(task.caseId()).orElse(null);
             if (charge == null && task.kind() == GuardTask.Kind.RECOVER) {
-                // A recovery that found the goods needs no arrest: the villager is let go, the goods are already
-                // on their way back. Completing here is what pays for the search.
-                CustodyService.release(server, subject.getUUID(), CustodyReleaseReason.ADMIN);
+                List<dev.otectus.mcacrime.state.world.StolenGoodsRecord> held = data.stolenGoodsByThief(subject.getUUID());
+                int moved = dev.otectus.mcacrime.mug.npc.StolenGoodsLedger.escrowAll(data, subject.getUUID(),
+                        level.getGameTime());
+                if (moved > 0) {
+                    java.util.Set<UUID> ownersToDeliver = new java.util.LinkedHashSet<>();
+                    for (var entry : held) {
+                        if (data.stolenGoods(entry.transactionId()) == null) {
+                            dev.otectus.mcacrime.evidence.EvidenceService.attachRecoveredGoods(
+                                    level, entry, officer.getUUID());
+                            dev.otectus.mcacrime.news.CrimeNewsService.recovered(
+                                    server, entry.transactionId(), subject.getUUID(), entry.owner());
+                            ownersToDeliver.add(entry.owner());
+                        }
+                    }
+                    for (UUID owner : ownersToDeliver) {
+                        ServerPlayer ownerPlayer = server.getPlayerList().getPlayer(owner);
+                        if (ownerPlayer != null && ownerPlayer.isAlive()) {
+                            dev.otectus.mcacrime.engine.CrimeReconciler.deliverEscrow(ownerPlayer, server);
+                        } else {
+                            dev.otectus.mcacrime.npccrime.NpcEscrowDelivery.deliverForOwner(server, owner);
+                        }
+                    }
+                }
+                CustodyService.releaseQuiet(server, subject.getUUID(), CustodyReleaseReason.ADMIN);
                 TetherService.detachHeldBy(server, officer.getUUID(), TetherService.DetachReason.RELEASED);
-                return complete(officer, task, rewardFor(task), "");
+                if (moved > 0) {
+                    return complete(officer, task, rewardFor(task), "");
+                }
+                GuardStore recoverStore = store(server);
+                if (recoverStore != null) {
+                    recoverStore.put(task.finish(GuardTask.State.ENDED));
+                }
+                syncTo(officer);
+                return Result.no("mcacrime.guard.task.stale");
             }
-            CustodyService.release(server, subject.getUUID(), CustodyReleaseReason.ADMIN);
+            if (charge == null || !charge.actionable()) {
+                GuardStore staleStore = store(server);
+                if (staleStore != null) {
+                    staleStore.put(task.finish(GuardTask.State.ENDED));
+                }
+                CustodyService.releaseQuiet(server, subject.getUUID(), CustodyReleaseReason.ADMIN);
+                TetherService.detachHeldBy(server, officer.getUUID(), TetherService.DetachReason.RELEASED);
+                syncTo(officer);
+                return Result.no("mcacrime.guard.handover.refused",
+                        Component.translatable("mcacrime.guard.handover.outcome.no_sentence"));
+            }
+            if (!dev.otectus.mcacrime.enforcement.NpcArrestService.canArrestFor(level, subject, receiving, charge, true)) {
+                return Result.no("mcacrime.guard.handover.refused",
+                        Component.translatable("mcacrime.guard.handover.outcome.refused"));
+            }
+            CustodyService.releaseQuiet(server, subject.getUUID(), CustodyReleaseReason.ADMIN);
             TetherService.detachHeldBy(server, officer.getUUID(), TetherService.DetachReason.RELEASED);
-            delivered = charge != null && dev.otectus.mcacrime.enforcement.NpcArrestService.arrestFor(level, subject,
+            delivered = dev.otectus.mcacrime.enforcement.NpcArrestService.arrestFor(level, subject,
                     receiving, charge);
             if (!delivered) {
                 // Taken back at once: a refused handover must not set a prisoner free.
@@ -882,8 +1124,9 @@ public final class GuardService {
 
     /** The officer interviewed {@code witness}: their statement reaches the village's guards and the case's evidence. */
     public static Result interview(ServerPlayer officer, LivingEntity witness) {
+        GuardCommission commission = onDuty(officer);
         GuardTask task = currentTask(officer).orElse(null);
-        if (onDuty(officer) == null || task == null || task.kind() != GuardTask.Kind.INTERVIEW
+        if (commission == null || task == null || task.kind() != GuardTask.Kind.INTERVIEW
                 || !witness.getUUID().equals(task.subject())) {
             return Result.no("mcacrime.guard.interview.no_task");
         }
@@ -891,46 +1134,131 @@ public final class GuardService {
                 || !officer.hasLineOfSight(witness)) {
             return Result.no("mcacrime.guard.interview.too_far");
         }
-        CrimeWorldData data = CrimeWorldData.get(level.getServer());
-        CrimeObservation statement = null;
+        MinecraftServer server = level.getServer();
+        if (!ReportService.canInterviewWitness(server, witness)) {
+            return Result.no("mcacrime.guard.interview.unavailable");
+        }
+        long now = level.getGameTime();
+        CrimeWorldData data = CrimeWorldData.get(server);
+        List<CrimeObservation> matching = new ArrayList<>();
         for (CrimeObservation observation : data.observationsBy(witness.getUUID())) {
-            if (observation.incidentId().equals(task.caseId())) {
-                statement = observation;
-                break;
+            if (observation.incidentId().equals(task.caseId()) && observation.pending() && !observation.expired(now)) {
+                matching.add(observation);
             }
         }
-        if (statement == null) {
+        if (matching.isEmpty()) {
+            retireTask(server, store(server), task, "");
+            syncTo(officer);
             return Result.no("mcacrime.guard.interview.nothing");
         }
+        CrimeObservation primary = matching.get(0);
         // The statement is attached to the case either way: what the witness saw, never more.
-        dev.otectus.mcacrime.evidence.EvidenceService.attachWitnessAccount(level, statement, officer.getUUID());
-        if (statement.suspectedActorId() != null && task.caseId() != null) {
-            var attr = statement.confidence() >= McaCrimeConfig.COMMON.reportConfidenceThreshold.get()
+        dev.otectus.mcacrime.evidence.EvidenceService.attachWitnessAccount(level, primary, officer.getUUID());
+        if (primary.suspectedActorId() != null && task.caseId() != null) {
+            var attr = primary.confidence() >= McaCrimeConfig.COMMON.reportConfidenceThreshold.get()
                     ? dev.otectus.mcacrime.ledger.CaseMetadata.Attribution.PUBLICLY_IDENTIFIED
                     : dev.otectus.mcacrime.ledger.CaseMetadata.Attribution.LEAD_ONLY;
             dev.otectus.mcacrime.ledger.CaseAttributionService.promote(
-                    level.getServer(), task.caseId(), attr, null, level.getGameTime());
+                    server, task.caseId(), attr, null, now);
         }
-        // A pending statement also reaches a guard of the village who can act on it, exactly as if the witness
-        // had walked over themselves.
-        GuardCommission commission = onDuty(officer);
-        LivingEntity guard = commission == null || !level.dimension().location().equals(commission.dimension())
-                ? null : nearestGuard(level, witness.position(), commission.villageId(), 32.0D);
-        if (statement.pending() && guard != null) {
-            ReportService.fileDirect(level, guard, statement);
+        // File directly with the witness as reporter so the observation moves out of PENDING and cannot
+        // regenerate endlessly on the guard board (0.9.8).
+        CrimeCommunityKey jurisdiction = new CrimeCommunityKey(commission.dimension(), commission.villageId());
+        Optional<dev.otectus.mcacrime.memory.CrimeReport> filed = Optional.empty();
+        for (CrimeObservation obs : matching) {
+            Optional<dev.otectus.mcacrime.memory.CrimeReport> next = ReportService.fileFromInterview(
+                    level, witness, obs, jurisdiction);
+            if (filed.isEmpty() && next.isPresent()) {
+                filed = next;
+            }
         }
+        boolean stillPending = data.observation(primary.observationId())
+                .map(obs -> obs.pending() && !obs.expired(now))
+                .orElse(false);
+        if (stillPending) {
+            return Result.no("mcacrime.guard.read_only");
+        }
+        if (filed.isPresent() && level.dimension().location().equals(commission.dimension())) {
+            LivingEntity guard = nearestGuard(level, witness.position(), commission.villageId(), 32.0D);
+            if (guard != null) {
+                ReportService.pursueCriminalSuspect(level, guard, filed.get(), primary);
+            }
+        }
+        sendInterviewSummary(officer, server, commission.dimension(), witness, primary);
         return complete(officer, task, rewardFor(task), "");
     }
 
-    /** A lawful search by the officer of their recovery task's subject. */
-    public static void onLawfulSearch(ServerPlayer officer, LivingEntity subject) {
+    private static void sendInterviewSummary(ServerPlayer officer, MinecraftServer server,
+                                             ResourceLocation dimension, LivingEntity witness,
+                                             CrimeObservation statement) {
+        Component crimeName = Component.translatable("crime." + statement.actionId().getNamespace()
+                + "." + statement.actionId().getPath());
+        int confidencePct = (int) Math.round(statement.confidence() * 100.0D);
+        if (statement.suspectedActorId() != null) {
+            Component suspectName = name(server, dimension, statement.suspectedActorId());
+            officer.sendSystemMessage(Component.translatable("mcacrime.guard.interview.summary",
+                    witness.getDisplayName(), crimeName, suspectName, confidencePct)
+                    .withStyle(ChatFormatting.AQUA));
+        } else {
+            officer.sendSystemMessage(Component.translatable("mcacrime.guard.interview.summary_unknown",
+                    witness.getDisplayName(), crimeName, confidencePct)
+                    .withStyle(ChatFormatting.AQUA));
+        }
+    }
+
+    /** Called when an officer opens a lawful frisk screen on their recovery task's subject. */
+    public static void onLawfulSearchOpened(ServerPlayer officer, LivingEntity subject,
+                                            dev.otectus.mcacrime.frisk.FriskSession session) {
         GuardTask task = currentTask(officer).orElse(null);
         if (onDuty(officer) == null || task == null || task.kind() != GuardTask.Kind.RECOVER
                 || !subject.getUUID().equals(task.subject())) {
             return;
         }
+        int stolenCount = dev.otectus.mcacrime.frisk.StolenGoodsInventoryProvider.countRecoverableDisplayable(subject);
+        if (stolenCount > 0) {
+            officer.sendSystemMessage(Component.translatable("mcacrime.guard.recover.search_hint", stolenCount)
+                    .withStyle(ChatFormatting.GOLD));
+            syncTo(officer);
+        } else {
+            retireTask(officer.getServer(), store(officer.getServer()), task, "mcacrime.guard.task.stale");
+            session.markReleaseOfficerCustodyOnClose();
+        }
+    }
+
+    /** Called after an officer confiscates a stolen item during a lawful search; completes only when cleared. */
+    public static void onStolenGoodsSeized(ServerPlayer officer, LivingEntity subject,
+                                           dev.otectus.mcacrime.frisk.FriskSession session) {
+        GuardTask task = currentTask(officer).orElse(null);
+        if (onDuty(officer) == null || task == null || task.kind() != GuardTask.Kind.RECOVER
+                || !subject.getUUID().equals(task.subject())) {
+            return;
+        }
+        int remaining = dev.otectus.mcacrime.frisk.StolenGoodsInventoryProvider.countRecoverableDisplayable(subject);
+        if (remaining > 0) {
+            officer.displayClientMessage(Component.translatable("mcacrime.guard.recover.remaining", remaining), true);
+            syncTo(officer);
+            return;
+        }
         Result result = complete(officer, task, rewardFor(task), "");
         officer.sendSystemMessage(result.message());
+        officer.sendSystemMessage(Component.translatable("mcacrime.guard.recover.release_hint",
+                subject.getDisplayName()).withStyle(ChatFormatting.GREEN));
+        session.markReleaseOfficerCustodyOnClose();
+    }
+
+    /** Releases completed recovery custody once the officer closes the frisk menu. */
+    public static void onFriskMenuClosed(@Nullable ServerPlayer searcher,
+                                         @Nullable dev.otectus.mcacrime.frisk.FriskSession session) {
+        if (searcher == null || session == null || !session.releaseOfficerCustodyOnClose()
+                || searcher.getServer() == null || session.target() == null) {
+            return;
+        }
+        GuardTask current = currentTask(searcher).orElse(null);
+        if (current != null && (current.kind() == GuardTask.Kind.ARREST || current.kind() == GuardTask.Kind.RECOVER)
+                && session.target().equals(current.subject())) {
+            return;
+        }
+        releaseOfficerCustody(searcher.getServer(), searcher.getUUID(), session.target());
     }
 
     /** {@code rescuer} freed {@code captive} from somebody else's unlawful custody. */
@@ -1070,6 +1398,8 @@ public final class GuardService {
         if (++villageCheckCounter >= 5) {
             villageCheckCounter = 0;
             expireTasks(server, store, now);
+            validateAcceptedTasks(server, store, now);
+            sweepOrphanedOfficerCustody(server, store, now);
             if (McaHandles.available()) {
                 for (GuardCommission commission : store.commissions()) {
                     if (!commission.active()) {
@@ -1139,18 +1469,59 @@ public final class GuardService {
     private static void expireTasks(MinecraftServer server, GuardStore store, long now) {
         for (GuardTask task : store.tasks()) {
             if (task.state() == GuardTask.State.ACCEPTED && now >= task.expiresAt()) {
-                store.put(task.finish(GuardTask.State.ENDED));
-                if (task.assignee() != null && task.subject() != null) {
-                    releaseOfficerCustody(server, task.assignee(), task.subject());
-                }
-                if (task.assignee() != null) {
-                    ServerPlayer officer = server.getPlayerList().getPlayer(task.assignee());
-                    if (officer != null) {
-                        officer.sendSystemMessage(Component.translatable("mcacrime.guard.task.expired")
-                                .withStyle(ChatFormatting.YELLOW));
-                        syncTo(officer);
+                retireTask(server, store, task, "mcacrime.guard.task.expired");
+            }
+        }
+    }
+
+    private static void validateAcceptedTasks(MinecraftServer server, GuardStore store, long now) {
+        CrimeWorldData data = CrimeWorldData.get(server);
+        for (GuardTask task : store.tasks()) {
+            if (task.state() != GuardTask.State.ACCEPTED || !task.live(now)) {
+                continue;
+            }
+            ServerLevel level = JailService.resolveLevel(server, task.dimension());
+            if (level != null && !isTaskValid(level, data, task, now)) {
+                retireTask(server, store, task, "mcacrime.guard.task.stale");
+            }
+        }
+    }
+
+    private static void sweepOrphanedOfficerCustody(MinecraftServer server, GuardStore store, long now) {
+        CrimeWorldData data = CrimeWorldData.get(server);
+        var sessions = dev.otectus.mcacrime.restraint.SessionRegistry.server();
+        for (CustodyRecord custody : data.custodyRecords()) {
+            if (!custody.isLawful() || custody.getOwner().type() != CustodyOwnerType.OFFICER) {
+                continue;
+            }
+            UUID officerId = custody.getOwner().ownerUuid().orElse(null);
+            if (officerId == null) {
+                continue;
+            }
+            ServerPlayer officer = server.getPlayerList().getPlayer(officerId);
+            GuardCommission commission = store.commission(officerId);
+            boolean activeHold = officer != null && commission != null && commission.active() && commission.onDuty();
+            if (activeHold) {
+                boolean hasMatchingTask = false;
+                for (GuardTask task : store.tasks()) {
+                    if (task.heldBy(officerId) && task.live(now)
+                            && (task.kind() == GuardTask.Kind.ARREST || task.kind() == GuardTask.Kind.RECOVER)
+                            && custody.getCaptive().equals(task.subject())) {
+                        hasMatchingTask = true;
+                        break;
                     }
                 }
+                if (!hasMatchingTask) {
+                    activeHold = sessions.forActor(officerId)
+                            .filter(dev.otectus.mcacrime.frisk.FriskSession.class::isInstance)
+                            .map(dev.otectus.mcacrime.frisk.FriskSession.class::cast)
+                            .filter(fs -> custody.getCaptive().equals(fs.target()))
+                            .isPresent();
+                }
+            }
+            if (!activeHold) {
+                CustodyService.releaseQuiet(server, custody.getCaptive(), CustodyReleaseReason.ADMIN);
+                TetherService.detachHeldBy(server, officerId, TetherService.DetachReason.RELEASED);
             }
         }
     }
@@ -1190,6 +1561,10 @@ public final class GuardService {
             if (task.heldBy(officer.getUUID())) {
                 line.append(Component.literal(" ")).append(Component.translatable("mcacrime.guard.board.yours")
                         .withStyle(ChatFormatting.GREEN));
+                line.append(Component.literal(" ")).append(clickableCommand(
+                        "mcacrime.guard.board.locate", "/crime guard ping", ChatFormatting.AQUA));
+                line.append(Component.literal(" ")).append(clickableCommand(
+                        "mcacrime.guard.board.abandon", "/crime guard abandon", ChatFormatting.YELLOW));
             } else {
                 String command = "/crime guard accept " + task.shortId();
                 line.append(Component.literal(" ")).append(Component.translatable("mcacrime.guard.board.accept")
@@ -1229,7 +1604,7 @@ public final class GuardService {
         long now = player.level().getGameTime();
         boolean hasTask = task != null && commission.onDuty();
         long remaining = hasTask ? Math.max(0L, task.expiresAt() - now) : 0L;
-        String summary = hasTask ? describe(server, task).getString() : "";
+        String summary = hasTask ? hudSummary(server, player, task) : "";
         return new GuardStatusS2CPacket(
                 true,
                 commission.status().name().toLowerCase(Locale.ROOT),
@@ -1289,13 +1664,63 @@ public final class GuardService {
                 owedByCurrency.merge(cid, reward.owed(), Long::sum);
             }
         }
+        if (commission.active()) {
+            if (!commission.onDuty()) {
+                lines.add(clickableCommand("mcacrime.guard.status.btn_duty_on",
+                        "/crime guard duty on", ChatFormatting.GREEN));
+            } else {
+                lines.add(clickableCommand("mcacrime.guard.status.btn_board",
+                        "/crime guard board", ChatFormatting.AQUA));
+            }
+        }
         owedByCurrency.forEach((cid, amt) -> {
             if (amt > 0L) {
                 Currency c = Currencies.byId(cid).orElse(Currencies.active());
-                lines.add(Component.translatable("mcacrime.guard.owed", c.format(amt)));
+                lines.add(Component.translatable("mcacrime.guard.owed", c.format(amt))
+                        .append(Component.literal(" "))
+                        .append(clickableCommand("mcacrime.guard.status.btn_collect",
+                                "/crime guard collect", ChatFormatting.GOLD)));
             }
         });
         return lines;
+    }
+
+    private static Component clickableCommand(String key, String command, ChatFormatting color) {
+        return Component.translatable(key).withStyle(Style.EMPTY.withColor(color).withUnderlined(true)
+                .withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command))
+                .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(command))));
+    }
+
+    private static String hudSummary(MinecraftServer server, ServerPlayer player, GuardTask task) {
+        if (task.kind() == GuardTask.Kind.PATROL || task.subject() == null) {
+            return describe(server, task).getString();
+        }
+        Component subject = name(server, task.dimension(), task.subject());
+        CrimeWorldData data = CrimeWorldData.get(server);
+        CustodyRecord custody = data.getCustody(task.subject());
+        boolean holding = custody != null && custody.isLawful()
+                && custody.getOwner().type() == CustodyOwnerType.OFFICER
+                && custody.getOwner().ownerUuid().map(player.getUUID()::equals).orElse(false);
+        return switch (task.kind()) {
+            case ARREST -> Component.translatable(holding
+                    ? "mcacrime.guard.hud.arrest.escort" : "mcacrime.guard.hud.arrest.detain", subject).getString();
+            case RECOVER -> {
+                if (holding) {
+                    int remaining = 0;
+                    ServerLevel level = JailService.resolveLevel(server, task.dimension());
+                    Entity found = level == null ? null : level.getEntity(task.subject());
+                    if (found instanceof LivingEntity living) {
+                        remaining = dev.otectus.mcacrime.frisk.StolenGoodsInventoryProvider
+                                .countRecoverableDisplayable(living);
+                    }
+                    yield Component.translatable("mcacrime.guard.hud.recover.search", subject, remaining).getString();
+                }
+                yield Component.translatable("mcacrime.guard.hud.recover.detain", subject).getString();
+            }
+            case INTERVIEW -> Component.translatable("mcacrime.guard.hud.interview", subject).getString();
+            case RESCUE -> Component.translatable("mcacrime.guard.hud.rescue", subject).getString();
+            default -> describe(server, task).getString();
+        };
     }
 
     /** Concise guard duty lines included inside {@code /crime status}. */
@@ -1381,9 +1806,25 @@ public final class GuardService {
         if (player != null) {
             return player.getDisplayName();
         }
+        var cache = server.getProfileCache();
+        if (cache != null) {
+            var profile = cache.get(id);
+            if (profile.isPresent()) {
+                return Component.literal(profile.get().getName());
+            }
+        }
         ServerLevel level = JailService.resolveLevel(server, dimension);
         Entity entity = level == null ? null : level.getEntity(id);
-        return entity != null ? entity.getDisplayName() : Component.translatable("mcacrime.guard.someone");
+        if (entity != null) {
+            return entity.getDisplayName();
+        }
+        for (ServerLevel other : server.getAllLevels()) {
+            Entity otherEntity = other.getEntity(id);
+            if (otherEntity != null) {
+                return otherEntity.getDisplayName();
+            }
+        }
+        return Component.translatable("mcacrime.guard.someone");
     }
 
     static String reasonKey(GuardCommission commission) {
@@ -1395,6 +1836,8 @@ public final class GuardService {
     /** Whether {@code entity} is an available guard who serves {@code villageId}. */
     static boolean recruits(LivingEntity entity, int villageId) {
         return EntitySelectors.isAvailableResponder(entity)
+                && !McaCompat.isVillagerSleeping(entity)
+                && !entity.hasEffect(net.minecraft.world.effect.MobEffects.BLINDNESS)
                 && McaCompat.getHomeVillageId(entity).orElse(-1) == villageId;
     }
 

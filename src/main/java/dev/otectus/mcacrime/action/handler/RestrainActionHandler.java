@@ -42,6 +42,9 @@ public final class RestrainActionHandler implements CrimeActionHandler {
     private static final ActionDescriptor DESCRIPTOR = ActionDescriptor.of(CrimeActionIds.RESTRAIN,
             ActionCategory.RESTRAIN, ActionLegality.CRIMINAL, ActionDuration.SHORT, true,
             ActionRequirement.RESTRAINT, ActionRequirement.TARGET_VULNERABLE);
+    private static final ActionDescriptor LAWFUL_DESCRIPTOR = ActionDescriptor.of(CrimeActionIds.RESTRAIN,
+            ActionCategory.RESTRAIN, ActionLegality.LAWFUL, ActionDuration.SHORT, false,
+            ActionRequirement.RESTRAINT, ActionRequirement.TARGET_VULNERABLE);
 
     /** The menu always asks for the arms. A different region is the interaction router's business. */
     private static final RestraintSlot SLOT = RestraintSlot.ARMS;
@@ -67,6 +70,17 @@ public final class RestrainActionHandler implements CrimeActionHandler {
     @Override
     public boolean coercive() {
         return true;
+    }
+
+    @Override
+    public boolean coerciveFor(CrimeActor actor, LivingEntity target, ServerLevel level) {
+        ServerPlayer player = actor.asPlayer();
+        return player == null || !dev.otectus.mcacrime.guard.GuardAuthority.mayDetain(player, target);
+    }
+
+    @Override
+    public ActionDescriptor descriptorFor(CrimeActor actor, LivingEntity target, ServerLevel level) {
+        return coerciveFor(actor, target, level) ? DESCRIPTOR : LAWFUL_DESCRIPTOR;
     }
 
     @Override
@@ -149,8 +163,11 @@ public final class RestrainActionHandler implements CrimeActionHandler {
             return ActionResult.rejected(availability(result.refusal()).reason());
         }
         boolean held = heldBy(player, target);
-        return held
-                ? ActionResult.accepted("mcacrime.kidnap.holding", McaCompat.getVillagerDisplayName(target))
+        if (held) {
+            return ActionResult.accepted("mcacrime.kidnap.holding", McaCompat.getVillagerDisplayName(target));
+        }
+        return heldLawfullyBy(player, target)
+                ? ActionResult.accepted("mcacrime.action.feedback_sent")
                 : ActionResult.accepted("mcacrime.capture.restrained_only");
     }
 
@@ -199,6 +216,19 @@ public final class RestrainActionHandler implements CrimeActionHandler {
                 .CrimeWorldData.get(player.getServer()).getCustody(target.getUUID());
         return record != null && !record.isLawful()
                 && record.getOwner().isKidnapper(player.getUUID());
+    }
+
+    /** Whether {@code target} is now in {@code player}'s lawful officer custody. */
+    private static boolean heldLawfullyBy(ServerPlayer player, LivingEntity target) {
+        if (player.getServer() == null) {
+            return false;
+        }
+        dev.otectus.mcacrime.captivity.CustodyRecord record = dev.otectus.mcacrime.state.world
+                .CrimeWorldData.get(player.getServer()).getCustody(target.getUUID());
+        return record != null && record.isLawful()
+                && record.getOwner() != null
+                && record.getOwner().type() == dev.otectus.mcacrime.captivity.CustodyOwnerType.OFFICER
+                && record.getOwner().ownerUuid().map(player.getUUID()::equals).orElse(false);
     }
 
     /**

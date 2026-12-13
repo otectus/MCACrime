@@ -218,9 +218,9 @@ public final class FriskingService {
         // finds what somebody is carrying runs here, so opening the screen cannot become a way to see
         // every hidden property fact without the discovery ever happening.
         if (kind == SeizureKind.LAWFUL_SEARCH) {
-            // An officer's recovery task is done by their own lawful search of its subject (0.8.0 review G2); the
-            // stolen goods themselves are sealed for their owners by the ordinary lawful-search path.
-            dev.otectus.mcacrime.guard.GuardService.onLawfulSearch(searcher, subject);
+            // An officer's recovery task is prompted on open and completed only once all stolen goods
+            // on the subject have actually been seized (0.9.8).
+            dev.otectus.mcacrime.guard.GuardService.onLawfulSearchOpened(searcher, subject, session);
         }
         if (kind == SeizureKind.LAWFUL_SEARCH && subject instanceof ServerPlayer searched) {
             ContrabandSearchService.onFrisk(level, searcher, searched);
@@ -366,6 +366,12 @@ public final class FriskingService {
             searched.displayClientMessage(Component.translatable("mcacrime.msg.frisk.taken_from_you",
                     result.moved().getCount(), result.moved().getHoverName()), true);
         }
+        if (session.seizureKind() == SeizureKind.LAWFUL_SEARCH) {
+            FriskSlotRef ref = session.slotAt(viewIndex);
+            if (ref != null && StolenGoodsInventoryProvider.ID.equals(ref.providerId())) {
+                dev.otectus.mcacrime.guard.GuardService.onStolenGoodsSeized(searcher, subject, session);
+            }
+        }
         sendSnapshot(searcher, session, subject);
     }
 
@@ -378,8 +384,23 @@ public final class FriskingService {
             return;
         }
         SessionRegistry.server().cancel(session.id(), cause);
+        if (searcher != null && session.releaseOfficerCustodyOnClose()) {
+            dev.otectus.mcacrime.guard.GuardService.onFriskMenuClosed(searcher, session);
+        }
         if (searcher != null && searcher.containerMenu instanceof FriskingMenu) {
             searcher.closeContainer();
+        }
+    }
+
+    /** Ends a session when its container menu closes without re-invoking {@code closeContainer}. */
+    public static void closeFromMenu(@Nullable ServerPlayer searcher, @Nullable FriskSession session,
+                                     SessionCancelCause cause) {
+        if (session == null) {
+            return;
+        }
+        SessionRegistry.server().cancel(session.id(), cause);
+        if (searcher != null && session.releaseOfficerCustodyOnClose()) {
+            dev.otectus.mcacrime.guard.GuardService.onFriskMenuClosed(searcher, session);
         }
     }
 

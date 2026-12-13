@@ -38,6 +38,7 @@ public final class FriskSession extends Session {
     private int containerId = -1;
     private long lastTransferTick = Long.MIN_VALUE;
     private boolean criminalTheftRecorded;
+    private boolean releaseOfficerCustodyOnClose;
     private final Set<UUID> applied = new HashSet<>();
     private final Deque<UUID> appliedOrder = new ArrayDeque<>();
 
@@ -64,6 +65,14 @@ public final class FriskSession extends Session {
         }
         criminalTheftRecorded = true;
         return true;
+    }
+
+    public boolean releaseOfficerCustodyOnClose() {
+        return releaseOfficerCustodyOnClose;
+    }
+
+    public void markReleaseOfficerCustodyOnClose() {
+        this.releaseOfficerCustodyOnClose = true;
     }
 
     public int subjectEntityId() {

@@ -14,6 +14,25 @@ Townstead, reached only by reflection and a plugin-gated mixin config, and silen
 install that does not have it. MCA Capitals is optional the same way: bound by name, verified against
 1.3.5, 1.3.6 and 1.3.7, and silently absent without it.
 
+## [0.9.8]
+
+**World schema 20** (unchanged) · **Network protocol 25** (unchanged) · **Minecraft 1.20.1 / Forge** (cross-version feature parity with **1.21.1 / NeoForge**). Existing `0.9.7` worlds and configs load cleanly without migration.
+
+### Fixed
+- **Stolen-goods recovery (`RECOVER`) board loop & premature completion:** Opening a lawful frisk screen no longer completes a `RECOVER` task immediately before confiscation (`GuardService.onLawfulSearchOpened` replaces `onLawfulSearch`). Tasks now complete only once every recoverable, displayable stolen ledger item has been seized (`GuardService.onStolenGoodsSeized`, `StolenGoodsInventoryProvider.countRecoverableDisplayable`), attach recovered-goods evidence, emit Village News recovery entries, immediately deliver NPC/player escrow (`StolenGoodsTransfer`), and cleanly release officer custody + return cuffs when the frisk screen closes (`FriskingService.closeFromMenu` -> `GuardService.onFriskMenuClosed`). `GuardService.refresh` now filters `goods.recoverable()` so resolved recoveries cannot immediately repost.
+- **Witness interview (`INTERVIEW`) infinite regeneration:** `GuardService.interview` now files witness statements directly as the witness via `ReportService.fileFromInterview` (with `ReportService.canInterviewWitness`), properly transitioning matching pending observations out of `PENDING`, dispatching nearby guards (`ReportService.pursueCriminalSuspect`), and reporting a concise statement summary to the officer.
+- **Guard task staleness, off-duty cleanup, and custody lifecycle:** Added `GuardService.isTaskValid`, `retireTask`, `validateAcceptedTasks`, and `sweepOrphanedOfficerCustody` so stale, dead, jailed, or expired tasks and orphaned `OFFICER` custodies clean up reliably; going off duty (`duty(false)`) now releases held suspects (`releaseHeld = true`); `GuardService.join` preserves `completedTasks`; `GuardService.handover` pre-checks `NpcArrestService.canArrestFor` before releasing custody, distinguishes out-of-range subjects (`mcacrime.guard.handover.subject_too_far`), and supports `RECOVER` handovers cleanly; `GuardService.recruits` skips sleeping or blinded NPC guards.
+- **Physical `RESCUE` completion & lawful officer uncuffing:** `CustodyTransitionService.onRestraintRemoved` and `onDetentionEnded` now propagate the acting `ServerPlayer` and notify `GuardService.onRescued` when unlawful custody is broken by lockpick, key, cutter, or device release. Scoped `isLawfulCustodySteward` for `CustodyOwnerType.OFFICER` holds and updated `RemovalService` so an officer uncuffing a finished recovery subject releases custody quietly without filing a jailbreak.
+- **Lawful officer detention & command feedback:** Right-clicking a task suspect with restraints (`RestraintInteractHandler`) now applies `ApplicationContext.LAWFUL` when `GuardAuthority.mayDetain` holds; `RestrainActionHandler` and `CrimeActionService` (`coerciveFor` / `descriptorFor`, `LAWFUL_DESCRIPTOR`, `heldLawfullyBy`) allow unarmed on-duty officers to detain task suspects from the Crime Menu without criminal tagging or spurious kidnapping messages. Fixed duplicate self-appoint chat messages in `/crime guard appoint`.
+- **Case Registry request throttling:** Added a dedicated `RequestBudget.Category.CASE_REGISTRY(0.25D, 4)` bucket for `RequestCaseRegistryPageC2SPacket` and `RequestCaseDetailC2SPacket` (preserving `DOSSIER(0.1D, 1)`), and coalesced tab/filter/search/detail/invalidation refreshes inside `CaseRegistryScreen.tick()` to eliminate duplicate packet bursts.
+
+### Improved
+- **Player guard workflow & HUD/UI polish:**
+  - `FriskingScreen` now highlights marked stolen-goods slots with a gold border (`0xDDFFB830`), resolves villager owner display names in stolen-item lore (`StolenGoodsInventoryProvider.ownerName`), and resizes dynamically if the search kind packet arrives after `init()`.
+  - `GuardService.ping` now guides all active task kinds (`ARREST`, `RECOVER`, `INTERVIEW`, `RESCUE`, and nearest handover guard when holding a suspect); `GuardService.boardLines` and `statusLines` add clickable `[locate]`, `[abandon]`, `[Go on duty]`, `[Open guard board]`, and `[Collect pay]` actions; sneaking off-duty with a `GuardBadgeItem` displays status with `[Go on duty]`.
+  - `CrimeHudOverlays` wraps multi-line guard task HUD summaries (`mc.font.split(..., 220)`) to prevent horizontal overflow, and `GuardService.hudSummary` reflects live holding/remaining-items state.
+  - Added 25 new `mcacrime.guard.*` localization keys in full 3-locale parity (`en_us.json`, `es_es.json`, `zh_cn.json`, 2,218 keys total) and `Guard098RegressionTest` regression coverage.
+
 ## [0.9.7]
 
 **World schema 20** · **Network protocol 25** · **Minecraft 1.20.1 / Forge** (cross-version feature parity with **1.21.1 / NeoForge**).

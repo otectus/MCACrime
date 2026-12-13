@@ -310,9 +310,10 @@ Run `check_mod.py` for a full consistency check (missing models, lang keys, text
 
 
 
+
 ## Current focus
 
-`0.9.7` release: reliable permanent village jails across vanilla and third-party village generators (deterministic resumable site scan, settlement identity reconciliation, native biome/modded jail templates, datapack `village_rules` & `jail_templates`, opt-in backfill & scaled storage), complete NPC kidnapping & MCA family ransom encounters (safe trade/inventory capture reconciliation, `head -> arms -> legs` escape order, `/crime callhelp`, autonomous funded loyal MCA relative payment via `VillagerPurse`, human `/crime payransom` / `/crime declineransom`), `CaseManagement` lifecycle & `/crime cases` admin suite, Village News v2, `CaseRegistryScreen`, and `18` per-world game rules.
+`0.9.8` release: guard duty workflow reliability & UX overhaul across both Forge 1.20.1 and NeoForge 1.21.1 (`RECOVER` tasks complete only upon actual seizure of all recoverable stolen goods with clean close-release and gold stolen-slot highlights; `INTERVIEW` witness statements file directly as the witness via `ReportService.fileFromInterview` without regrowing open tasks; `RESCUE` tasks complete on both action-menu and physical cuff/detention removal; lawful on-duty detention via right-click cuffs or unarmed Crime Menu without self-appoint duplication; board/badge/HUD task locator pings and wrapped status; `CaseRegistryScreen` request coalescing + dedicated `RequestBudget.Category.CASE_REGISTRY`; 1.21.1 stolen-item duplication fix in `NpcCrimeDirector.steal` + client patrol waypoint parity).
 
 ## Roadmap
 
@@ -321,6 +322,7 @@ Run `check_mod.py` for a full consistency check (missing models, lang keys, text
 - [x] Client UI/HUD stacking, EpicFight/MCA shim cleanup & 3-locale parity (`0.9.0`)
 - [x] `0.9.4` audit & hardening pass across Reputation fallback, locks/capabilities, custody/devices, targeting, Blueprint advisories & repo hygiene
 - [x] `0.9.7` permanent village jails across village generators, complete NPC kidnapping + MCA family ransom, `CaseManagement`, Village News v2 & Schema `20` / Protocol `"25"`
+- [x] `0.9.8` guard task lifecycle reliability (`RECOVER`/`INTERVIEW`/`ARREST`/`RESCUE`), lawful officer detention UX, case-registry burst budgeting, 1.21.1 client/theft parity & 3-locale parity
 
 ## Decisions
 

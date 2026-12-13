@@ -19,7 +19,7 @@ public record RequestCaseDetailC2SPacket(UUID caseId) {
     }
 
     public static void handle(RequestCaseDetailC2SPacket msg, Supplier<NetworkEvent.Context> ctx) {
-        ServerPacketGuard.accept(ctx, RequestBudget.Category.DOSSIER, sender -> {
+        ServerPacketGuard.accept(ctx, RequestBudget.Category.CASE_REGISTRY, sender -> {
             CaseAccessPolicy.DetailResult res = CaseAccessPolicy.queryDetail(sender, msg.caseId);
             CrimeNetwork.sendCaseDetail(sender, new CaseDetailS2CPacket(
                     res.caseId(), res.available(), res.detail(), res.worldCaseRevision()));

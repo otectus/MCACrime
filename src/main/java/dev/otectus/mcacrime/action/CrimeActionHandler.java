@@ -46,4 +46,20 @@ public interface CrimeActionHandler {
     default boolean coercive() {
         return false;
     }
+
+    /**
+     * Target- and actor-aware coercion check. Defaults to {@link #coercive()}; lawful actions such
+     * as on-duty officer detention override this to return {@code false} for authorised targets.
+     */
+    default boolean coerciveFor(CrimeActor actor, LivingEntity target, ServerLevel level) {
+        return coercive();
+    }
+
+    /**
+     * Target- and actor-aware presentation metadata for the action menu. Defaults to
+     * {@link #descriptor()}.
+     */
+    default ActionDescriptor descriptorFor(CrimeActor actor, LivingEntity target, ServerLevel level) {
+        return descriptor();
+    }
 }

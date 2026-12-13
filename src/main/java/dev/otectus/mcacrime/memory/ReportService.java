@@ -64,6 +64,33 @@ public final class ReportService {
     }
 
     /**
+     * Files a civilian witness's pending observation when an on-duty player officer takes their
+     * statement during a guard interview task. The witness remains the reporter so ownership and
+     * suppression semantics match {@link #deliver}, transitioning the observation out of {@code PENDING}.
+     */
+    public static Optional<CrimeReport> fileFromInterview(ServerLevel level, LivingEntity witness,
+                                                          CrimeObservation observation,
+                                                          @Nullable CrimeCommunityKey receivingAuthority) {
+        if (level == null || witness == null || observation == null) {
+            return Optional.empty();
+        }
+        MinecraftServer server = level.getServer();
+        if (!canInterviewWitness(server, witness) || witness.level() != level
+                || !observation.observerId().equals(witness.getUUID())
+                || !observation.pending() || observation.expired(level.getGameTime())) {
+            return Optional.empty();
+        }
+        return file(level, witness, observation, false, receivingAuthority);
+    }
+
+    /** Whether {@code witness} can currently give a statement to an investigating officer. */
+    public static boolean canInterviewWitness(@Nullable MinecraftServer server, @Nullable LivingEntity witness) {
+        return server != null && witness != null && witness.isAlive() && !witness.isRemoved()
+                && !dataSuppressed(server, witness)
+                && dev.otectus.mcacrime.ai.NpcAwareness.canSpeakOrReport(witness);
+    }
+
+    /**
      * Delivers a civilian's pending observation to a responder they have reached (§12.3 steps 2–4).
      * Called by the reaction controller when a {@code SEEKING_HELP} villager arrives.
      *

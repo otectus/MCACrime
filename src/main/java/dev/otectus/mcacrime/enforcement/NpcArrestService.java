@@ -66,16 +66,28 @@ public final class NpcArrestService {
     }
 
     /**
+     * Whether {@code guard} can currently book {@code suspect} for {@code charge}.
+     *
+     * @param ignoreCurrentCustody true when checking before an officer handover releases their own hold
+     */
+    public static boolean canArrestFor(ServerLevel level, LivingEntity suspect, LivingEntity guard,
+                                       CrimeRecord charge, boolean ignoreCurrentCustody) {
+        MinecraftServer server = level == null ? null : level.getServer();
+        return server != null && suspect != null && suspect.isAlive() && validGuard(level, guard)
+                && charge != null && charge.actionable() && charge.offender().equals(suspect.getUUID())
+                && arrestableSuspect(server, suspect)
+                && (ignoreCurrentCustody || !CustodyRegistry.isCaptive(server, suspect.getUUID()))
+                && ServerMutationGate.allows(server)
+                && ReportService.knownCase(server, charge, ReportService.jurisdictionOf(level, guard),
+                level.getGameTime());
+    }
+
+    /**
      * A player officer hands over a villager they lawfully captured on an arrest task (0.8.0 review G2): the same
      * arrest a guard makes, against the case the task named, which must still be a case this guard's village knows.
      */
     public static boolean arrestFor(ServerLevel level, LivingEntity suspect, LivingEntity guard, CrimeRecord charge) {
-        MinecraftServer server = level == null ? null : level.getServer();
-        if (server == null || suspect == null || !suspect.isAlive() || !validGuard(level, guard) || charge == null
-                || !charge.offender().equals(suspect.getUUID()) || !arrestableSuspect(server, suspect)
-                || CustodyRegistry.isCaptive(server, suspect.getUUID()) || !ServerMutationGate.allows(server)
-                || !ReportService.knownCase(server, charge, ReportService.jurisdictionOf(level, guard),
-                level.getGameTime())) return false;
+        if (!canArrestFor(level, suspect, guard, charge, false)) return false;
         return commitArrest(level, suspect, guard, charge);
     }
 
