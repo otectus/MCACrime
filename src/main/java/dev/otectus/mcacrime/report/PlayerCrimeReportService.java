@@ -154,8 +154,15 @@ public final class PlayerCrimeReportService {
     }
 
     public static int openReports(ServerPlayer player) {
-        dev.otectus.mcacrime.network.CrimeNetwork.sendPlayerReports(player,
-                new dev.otectus.mcacrime.network.PlayerReportsS2CPacket(reports(player)));
+        if (player == null) {
+            return 0;
+        }
+        dev.otectus.mcacrime.ledger.CaseAccessPolicy.RegistryPage page =
+                dev.otectus.mcacrime.ledger.CaseAccessPolicy.queryPage(player,
+                        dev.otectus.mcacrime.ledger.CaseAccessPolicy.Tab.MY_REPORTS,
+                        dev.otectus.mcacrime.ledger.CaseAccessPolicy.Filter.ALL_ACTIVE, "", "", 0);
+        dev.otectus.mcacrime.network.CrimeNetwork.sendCaseRegistryPage(player,
+                dev.otectus.mcacrime.network.CaseRegistryPageS2CPacket.from(page, true));
         return 1;
     }
 
@@ -323,11 +330,27 @@ public final class PlayerCrimeReportService {
         CrimeWorldData world = CrimeWorldData.get(server);
         var record = world.recordById(receipt.caseId()).orElse(null);
         if (record == null) return PlayerReportStatus.EXPIRED;
+        var cases = world.store(dev.otectus.mcacrime.ledger.CaseManagementStore.class);
+        var meta = cases.metadata(record.id());
         if (!record.actionable()) return record.resolution() == dev.otectus.mcacrime.ledger.Resolution.SERVED
                 ? PlayerReportStatus.SENTENCE_COMPLETED : PlayerReportStatus.CASE_CLOSED;
-        var custody = receipt.suspectId() == null ? null : world.getCustody(receipt.suspectId());
-        if (custody != null && custody.isLawful() && record.sentenceId() != null
-                && record.sentenceId().equals(custody.getSentenceId())) return PlayerReportStatus.IN_CUSTODY;
+        if (meta != null && meta.investigationClosed()) {
+            return PlayerReportStatus.CASE_CLOSED;
+        }
+        if (meta == null || meta.publiclyIdentified()) {
+            var custody = world.getCustody(record.offender());
+            if (custody != null && custody.isLawful() && record.sentenceId() != null
+                    && record.sentenceId().equals(custody.getSentenceId())) {
+                return PlayerReportStatus.IN_CUSTODY;
+            }
+            if (dev.otectus.mcacrime.facility.PermanentJails.holds(server, record.offender())) {
+                return PlayerReportStatus.IN_CUSTODY;
+            }
+            ServerPlayer offenderPlayer = server.getPlayerList().getPlayer(record.offender());
+            if (offenderPlayer != null && dev.otectus.mcacrime.jail.JailService.isJailed(offenderPlayer)) {
+                return PlayerReportStatus.IN_CUSTODY;
+            }
+        }
         return switch (receipt.dispatch()) {
             case SEARCHING -> PlayerReportStatus.SEARCHING;
             case AWAITING_GUARD -> PlayerReportStatus.AWAITING_GUARD;

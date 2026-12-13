@@ -171,10 +171,24 @@ public final class CrimeReputationCompat implements ReputationOps {
 
     @Override
     public boolean acceptsWrites() {
+        return writesAccepted();
+    }
+
+    private static boolean writesAccepted() {
         try {
-            return McaReputationApi.isEnabled();
+            if (!McaReputationApi.isEnabled()) {
+                return false;
+            }
+            // Bytecode-verified zero-side-effect probe: McaReputationApi.resolve checks integrationEnabled(SOURCE)
+            // before calling ReputationService.resolve, returning Reason.DISABLED when enableCrimeIntegration=false.
+            ResolutionResult probe = McaReputationApi.resolve(null, null, null, null, IncidentStatus.ATONED, SOURCE);
+            return probe == null || probe.reason() != ResolutionResult.Reason.DISABLED;
         } catch (Throwable t) {
-            return false;
+            try {
+                return McaReputationApi.isEnabled();
+            } catch (Throwable inner) {
+                return false;
+            }
         }
     }
 
@@ -184,8 +198,13 @@ public final class CrimeReputationCompat implements ReputationOps {
             ReputationCapabilities caps = McaReputationApi.capabilities(server);
             Set<String> nativeKinds = new LinkedHashSet<>();
             caps.nativeKinds().forEach(kind -> nativeKinds.add(kind.name()));
-            return new ReputationCapabilitySnapshot(caps.apiVersion(), caps.enabled(), caps.features(),
-                    nativeKinds, caps.readinessReason().orElse(""));
+            boolean writable = caps.enabled() && writesAccepted();
+            String reason = caps.readinessReason().orElse("");
+            if (caps.enabled() && !writable && reason.isBlank()) {
+                reason = "enableCrimeIntegration=false on MCA: Reputation";
+            }
+            return new ReputationCapabilitySnapshot(caps.apiVersion(), writable, caps.features(),
+                    nativeKinds, reason);
         } catch (Throwable t) {
             // A companion older than 0.4.1 has no capabilities() to call, which is a supported
             // installation rather than an error: it advertises nothing, and we use the oldest surface.
@@ -199,14 +218,13 @@ public final class CrimeReputationCompat implements ReputationOps {
     @Override
     public synchronized boolean claimAuthority(MinecraftServer server) {
         if (authority != null && authority.isActive()) {
-            return true;
+            return holdsAuthority();
         }
         try {
             authority = McaReputationApi.registerCoreIncidentAuthority(new CrimeCoreAuthority(server));
-            boolean claimed = authority.isActive()
-                    && McaReputationApi.hasExternalAuthority(CoreIncidentKind.MCA_VILLAGER_ASSAULT)
-                    && McaReputationApi.hasExternalAuthority(CoreIncidentKind.MCA_VILLAGER_KILL);
-            if (claimed && mirror == null && McaCrimeConfig.COMMON.mirrorReputationFallback.get()) {
+            boolean claimed = holdsAuthority();
+            if (authority.isActive() && mirror == null && McaCrimeConfig.COMMON.mirrorReputationFallback.get()
+                    && claimed) {
                 // Registered only once authority is genuinely held: a mirror on a bridge that is not
                 // recording anything would keep a fallback copy of a store we do not write to.
                 mirror = new CrimeStandingMirror();
@@ -238,7 +256,15 @@ public final class CrimeReputationCompat implements ReputationOps {
     @Override
     public boolean holdsAuthority() {
         CoreIncidentAuthorityRegistration current = authority;
-        return current != null && current.isActive();
+        if (current == null || !current.isActive() || !writesAccepted()) {
+            return false;
+        }
+        try {
+            return McaReputationApi.hasExternalAuthority(CoreIncidentKind.MCA_VILLAGER_ASSAULT)
+                    && McaReputationApi.hasExternalAuthority(CoreIncidentKind.MCA_VILLAGER_KILL);
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     // ------------------------------------------------------------------ incidents
@@ -614,7 +640,8 @@ public final class CrimeReputationCompat implements ReputationOps {
             return kind != null && CrimeAuthorityPolicy.owns(kind.name(),
                     server != null && dev.otectus.mcacrime.config.CrimeWorldSettings.resolve(server).crimeDetection(),
                     McaCrimeConfig.COMMON.enableReputation.get(),
-                    ReputationBridge.isAvailable());
+                    ReputationBridge.isAvailable(),
+                    writesAccepted());
         }
 
         @Override
@@ -623,6 +650,7 @@ public final class CrimeReputationCompat implements ReputationOps {
                     server != null && dev.otectus.mcacrime.config.CrimeWorldSettings.resolve(server).crimeDetection(),
                     McaCrimeConfig.COMMON.enableReputation.get(),
                     ReputationBridge.isAvailable(),
+                    writesAccepted(),
                     McaCrimeConfig.COMMON.replayPendingOperations.get());
         }
 
@@ -654,6 +682,9 @@ public final class CrimeReputationCompat implements ReputationOps {
         @Override
         public void mirrorScore(UUID player, CommunityKey community, int score,
                                 ResourceLocation ladder, String highWaterTierId) {
+            if (!writesAccepted()) {
+                return;
+            }
             MinecraftServer server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
             if (server == null) {
                 return;

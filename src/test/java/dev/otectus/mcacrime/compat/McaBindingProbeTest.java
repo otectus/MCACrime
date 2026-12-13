@@ -112,6 +112,11 @@ class McaBindingProbeTest {
                         resolution.capabilityMissing(McaBinding.VILLAGE_GEOMETRY_CAPABILITY),
                         jar.getFileName() + " cannot report village geometry: the members listed are missing.");
 
+                // 0.9.7: family-tree / relationship resolution for NPC kidnapping family ransom.
+                assertEquals(List.of(),
+                        resolution.capabilityMissing(McaBinding.FAMILY_RANSOM_CAPABILITY),
+                        jar.getFileName() + " cannot resolve MCA family relationships: the members listed are missing.");
+
                 // The vanilla supertype every occupational write goes through. MCA's villager extends
                 // net.minecraft.world.entity.npc.Villager in all supported builds, which is why
                 // OccupationCompat can reach villager data, trading XP, brain memories, offers and POI

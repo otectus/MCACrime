@@ -33,9 +33,36 @@ public record CrimeWorldSettings(
         int playerMugProtectionTicks,
         int maxMuggingsPerDay,
         int thiefJailTicks,
-        boolean thiefProtectHotbar) {
+        boolean thiefProtectHotbar,
+        int caseExpiryDays) {
 
-    public static final int OVERRIDABLE_VALUE_COUNT = 17;
+    public static final int OVERRIDABLE_VALUE_COUNT = 18;
+
+    /** Compatibility constructor retaining the 18-parameter 0.9.6 signature. */
+    public CrimeWorldSettings(
+            boolean useWorldRules,
+            boolean crimeDetection,
+            boolean observations,
+            boolean thieves,
+            boolean npcMugging,
+            boolean seriousNpcCrime,
+            boolean pvpCrime,
+            boolean requireWitnessForHeat,
+            boolean playerReports,
+            ThiefCombatPolicy thiefCombatPolicy,
+            boolean crimeNews,
+            int newsIntervalDays,
+            int newsMaxStories,
+            int thiefMugCooldownTicks,
+            int playerMugProtectionTicks,
+            int maxMuggingsPerDay,
+            int thiefJailTicks,
+            boolean thiefProtectHotbar) {
+        this(useWorldRules, crimeDetection, observations, thieves, npcMugging, seriousNpcCrime, pvpCrime,
+                requireWitnessForHeat, playerReports, thiefCombatPolicy, crimeNews, newsIntervalDays,
+                newsMaxStories, thiefMugCooldownTicks, playerMugProtectionTicks, maxMuggingsPerDay,
+                thiefJailTicks, thiefProtectHotbar, 7);
+    }
 
     /** The last resolution, reused for the rest of the same server tick; see {@link #resolve(MinecraftServer)}. */
     private static volatile Memo memo;
@@ -103,13 +130,14 @@ public record CrimeWorldSettings(
                 c.requireWitnessForHeat.get(), c.enablePlayerReports.get(), c.thiefCombatPolicy.get(),
                 c.enableCrimeNews.get(), c.crimeNewsIntervalDays.get(), c.crimeNewsMaxStories.get(),
                 c.thiefMugCooldownTicks.get(), c.playerMugProtectionTicks.get(),
-                c.maxMuggingsPerPlayerPerDay.get(), c.thiefJailTicks.get(), c.thiefProtectHotbar.get());
+                c.maxMuggingsPerPlayerPerDay.get(), c.thiefJailTicks.get(), c.thiefProtectHotbar.get(),
+                c.casesInvestigationExpiryDays.get());
     }
 
     /** Fixed shipped defaults. They never depend on one server's config file. */
     public static CrimeWorldSettings defaults() {
         return new CrimeWorldSettings(true, true, true, true, true, false, false, true, true,
-                ThiefCombatPolicy.ALL_THIEVES, true, 1, 4, 24_000, 36_000, 2, 12_000, true);
+                ThiefCombatPolicy.ALL_THIEVES, true, 1, 4, 24_000, 36_000, 2, 12_000, true, 7);
     }
 
     static CrimeWorldSettings fromRules(GameRules rules, MinecraftServer server) {
@@ -133,7 +161,8 @@ public record CrimeWorldSettings(
                         0, 1_728_000, server),
                 CrimeGameRules.normalized(rules, CrimeGameRules.MAX_MUGGINGS_PER_DAY, 0, 64, server),
                 CrimeGameRules.normalized(rules, CrimeGameRules.THIEF_JAIL_TICKS, 200, 240_000, server),
-                rules.getBoolean(CrimeGameRules.THIEF_PROTECT_HOTBAR));
+                rules.getBoolean(CrimeGameRules.THIEF_PROTECT_HOTBAR),
+                CrimeGameRules.normalized(rules, CrimeGameRules.CASE_EXPIRY_DAYS, 1, 365, server));
     }
 
     /** Pure precedence seam used by tests and transition code. */
@@ -164,6 +193,7 @@ public record CrimeWorldSettings(
         rules.getRule(CrimeGameRules.MAX_MUGGINGS_PER_DAY).set(settings.maxMuggingsPerDay(), server);
         rules.getRule(CrimeGameRules.THIEF_JAIL_TICKS).set(settings.thiefJailTicks(), server);
         rules.getRule(CrimeGameRules.THIEF_PROTECT_HOTBAR).set(settings.thiefProtectHotbar(), server);
+        rules.getRule(CrimeGameRules.CASE_EXPIRY_DAYS).set(settings.caseExpiryDays(), server);
         rules.getRule(CrimeGameRules.USE_WORLD_RULES).set(true, server);
         // Every set above already cleared the memo through its rule's change listener; said once more
         // here so the command's next read cannot depend on that wiring.
@@ -193,7 +223,8 @@ public record CrimeWorldSettings(
                 new Setting("mcaCrimePlayerMugProtectionTicks", Integer.toString(playerMugProtectionTicks)),
                 new Setting("mcaCrimeMaxMuggingsPerDay", Integer.toString(maxMuggingsPerDay)),
                 new Setting("mcaCrimeThiefJailTicks", Integer.toString(thiefJailTicks)),
-                new Setting("mcaCrimeThiefProtectHotbar", Boolean.toString(thiefProtectHotbar)));
+                new Setting("mcaCrimeThiefProtectHotbar", Boolean.toString(thiefProtectHotbar)),
+                new Setting("mcaCrimeCaseExpiryDays", Integer.toString(caseExpiryDays)));
     }
 
     public record Setting(String name, String value) {

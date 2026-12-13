@@ -68,6 +68,12 @@ neoForge {
 }
 
 repositories {
+    maven {
+        name = 'Locks Reforged probe'
+        url = 'https://cursemaven.com'
+        content { includeModule('curse.maven', 'locks-reforged-1467684') }
+    }
+
     // MCA Reborn. The loader is in the artifact id (mca-neoforge), so there is no
     // Fabric/NeoForge ambiguity here. Scoped so nothing else resolves through it.
     maven {
@@ -120,7 +126,28 @@ mcaProbeVersions.eachWithIndex { version, i ->
     }
 }
 
+def siblingApis = new Properties()
+file('gradle/sibling-apis.properties').withInputStream { siblingApis.load(it) }
+
+tasks.register('verifySiblingApis') {
+    inputs.file('gradle/sibling-apis.properties')
+    doLast {
+        ['mcareputation', 'mcaquests'].each { id ->
+            def artifact = file(siblingApis.getProperty(id + '.jar'))
+            def hash = java.security.MessageDigest.getInstance('SHA-256').digest(artifact.bytes).encodeHex().toString()
+            if (hash != siblingApis.getProperty(id + '.sha256')) {
+                throw new GradleException("Compile-only API artifact for ${id} failed its checksum")
+            }
+        }
+    }
+}
+tasks.named('compileJava').configure { dependsOn 'verifySiblingApis' }
+
+configurations.create('locksPublishedProbe') { transitive = false }
+
 dependencies {
+    locksPublishedProbe 'curse.maven:locks-reforged-1467684:9400848'
+
     // Native menu adapter only. The real Locks mod owns its classes at runtime.
     def locksClasses = file(project.findProperty('locksClasses') ?: "${projectDir}/../Locks_Reforged_1.21.1/build/classes/java/main")
     if (locksClasses.exists()) {
@@ -180,55 +207,9 @@ dependencies {
                 : "maven.modrinth:minecraft-comes-alive-reborn:${version}")
     }
 
-    // MCA: Reputation - OPTIONAL integration, compile-only. The sibling mod is not published to a
-    // Maven, so we compile against its dev class output; both mods build against mojmap 1.21.1, so
-    // the Minecraft type names line up. Never bundled: the real mod supplies these classes at
-    // runtime, and everything that touches them is gated behind ReputationBridge's ModList check.
-    //
-    // A 1.20.1 sibling output cannot be used here, which is why the path names the 1.21.1 port.
-    //
-    // The sibling's class output must be present: see the hard-error note below.
-    // The path is overridable with -PmcaReputationClasses=<dir> so a build can be pointed at a
-    // snapshot of the companion's class output instead of a sibling checkout that may be mid-rebuild.
-    def mcaReputationClasses = file(project.findProperty('mcaReputationClasses')
-            ?: "${projectDir}/../MCAReputation_1.21.1/build/classes/java/main")
-    // A missing sibling is a hard error, not a warning (family integration pass, 0.7.5): a jar built
-    // without this compile surface silently ships without the adapter while its datapack content still
-    // names it. -PskipReputationCompat=true exists for a local compile-only loop and deliberately makes `jar` fail.
-    def skipReputationCompat = project.findProperty('skipReputationCompat')?.toString() == 'true'
-    if (mcaReputationClasses.exists()) {
-        compileOnly files(mcaReputationClasses)
-    } else if (!skipReputationCompat) {
-        throw new GradleException("MCA: Reputation compile surface missing at ${mcaReputationClasses}. " +
-                "Build the sibling port's classes (../MCAReputation_1.21.1) or pass -PskipReputationCompat=true for a non-shippable build.")
-    } else {
-        logger.warn("MCA: Reputation compile surface skipped; excluding dev/otectus/mcacrime/compat/reputation/** from compilation and refusing to package a jar.")
-        sourceSets.main.java { exclude 'dev/otectus/mcacrime/compat/reputation/**' }
-        tasks.named('jar') { doFirst { throw new GradleException("Refusing to package: MCA: Reputation compat was skipped") } }
-    }
-
-    // MCA: Quests - OPTIONAL integration, compile-only, on exactly the same terms as Reputation above:
-    // the sibling is not published to a Maven, the classes are never bundled, and McaQuestsBridge
-    // reaches the adapter by name after a ModList check. The class output must be present (see the
-    // Reputation note above): bounty_board.json ships regardless, so a jar without the adapter would
-    // advertise a quest type it cannot provide.
-    // Overridable with -PmcaQuestsClasses=<dir>, symmetrically with Reputation above.
-    def mcaQuestsClasses = file(project.findProperty('mcaQuestsClasses')
-            ?: "${projectDir}/../MCAQuests_1.21.1/build/classes/java/main")
-    // A missing sibling is a hard error, not a warning (family integration pass, 0.7.5): a jar built
-    // without this compile surface silently ships without the adapter while its datapack content still
-    // names it. -PskipQuestsCompat=true exists for a local compile-only loop and deliberately makes `jar` fail.
-    def skipQuestsCompat = project.findProperty('skipQuestsCompat')?.toString() == 'true'
-    if (mcaQuestsClasses.exists()) {
-        compileOnly files(mcaQuestsClasses)
-    } else if (!skipQuestsCompat) {
-        throw new GradleException("MCA: Quests compile surface missing at ${mcaQuestsClasses}. " +
-                "Build the sibling port's classes (../MCAQuests_1.21.1) or pass -PskipQuestsCompat=true for a non-shippable build.")
-    } else {
-        logger.warn("MCA: Quests compile surface skipped; excluding dev/otectus/mcacrime/compat/mcaquests/** from compilation and refusing to package a jar.")
-        sourceSets.main.java { exclude 'dev/otectus/mcacrime/compat/mcaquests/**' }
-        tasks.named('jar') { doFirst { throw new GradleException("Refusing to package: MCA: Quests compat was skipped") } }
-    }
+    // Both providers are optional at runtime. Use the checked-in Java 21 compile surfaces by default.
+    compileOnly files(project.findProperty('mcaReputationClasses') ?: siblingApis.getProperty('mcareputation.jar'))
+    compileOnly files(project.findProperty('mcaQuestsClasses') ?: siblingApis.getProperty('mcaquests.jar'))
 
     // Unit tests for the non-MCA karma/heat engine (spec section 18).
     //
@@ -258,21 +239,11 @@ test {
                 .flatten()
                 .findAll { it.name.contains('mca-neoforge') || it.name.contains('minecraft-comes-alive') }
                 .join(File.pathSeparator)
-        // Locks Reforged as it ships (0.8.0 review D4): LocksPickMixinTargetTest replays the pick hook's layout
-        // probe and instrumentation against each real menu class. The sibling checkout's built NeoForge jars by
-        // default; -PlocksProbeJars=<a.jar>,<b.jar> replaces them.
-        def locksJars = []
+        // Use the published build by default, or an explicit set of variants.
         def suppliedLocks = project.findProperty('locksProbeJars')
-        if (suppliedLocks) {
-            locksJars = suppliedLocks.toString().split(',').collect { it.trim() }.findAll { !it.isEmpty() }
-                    .collect { file(it).absolutePath }
-        } else {
-            def siblingLibs = file("${projectDir}/../Locks_Reforged_1.21.1/build/libs")
-            if (siblingLibs.isDirectory()) {
-                locksJars = siblingLibs.listFiles().findAll { it.name ==~ /locks_reforged-neoforge-1\.21\.1-[0-9.]+\.jar/ }
-                        .sort { it.name }.collect { it.absolutePath }
-            }
-        }
+        def locksJars = suppliedLocks
+                ? suppliedLocks.toString().split(',').collect { file(it.trim()).absolutePath }
+                : configurations.locksPublishedProbe.files.collect { it.absolutePath }
         systemProperty 'mcacrime.locks.probe.jars', locksJars.join(File.pathSeparator)
     }
 }
@@ -817,14 +788,14 @@ tasks.register('checkJarContents') {
         if (!plural.isEmpty()) {
             problems << "1.20.1 plural data director(ies): ${plural.take(5)}"
         }
-        // Exactly these four, by name. The required vanilla config, the optional, plugin-gated
+        // Required vanilla and NeoForge capability configs, plus optional integrations. The required vanilla config, the optional, plugin-gated
         // Townstead one, (0.7.7) the optional, plugin-gated MCA heart hooks, and (0.8.0 review) the optional,
         // layout-verified Locks Reforged pick hook; a missing entry means
         // the matching [[mixins]] block points at nothing, and an extra one means a config was added
         // without being declared in neoforge.mods.toml.
         // No refmap is expected in any - NeoForge 1.21.1 production runs on Mojang names.
         def expectedMixinConfigs = ['mcacrime.mixins.json', 'mcacrime.townstead.mixins.json',
-                                    'mcacrime.mca.mixins.json', 'mcacrime.locks.mixins.json']
+                                    'mcacrime.mca.mixins.json', 'mcacrime.locks.mixins.json', 'mcacrime.neoforge.mixins.json']
         def mixinConfigs = entries.findAll { it.endsWith('.mixins.json') }.sort()
         if (mixinConfigs != expectedMixinConfigs.sort()) {
             problems << "expected exactly ${expectedMixinConfigs}, found ${mixinConfigs}"

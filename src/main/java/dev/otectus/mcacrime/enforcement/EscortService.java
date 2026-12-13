@@ -336,18 +336,26 @@ public final class EscortService {
         // Arrival is the last cheap moment to notice that the destination changed under the escort: a
         // demolished building, a restructured village, or a lease that ran out during a long walk. The
         // slot is spent here or given back here, and either way it is not left held.
-        if (prisoner.level() instanceof ServerLevel level) {
-            CrimeFacilityService.Arrival arrival = CrimeFacilityService.arrive(level, prisoner.getUUID());
-            if (arrival == CrimeFacilityService.Arrival.INVALID) {
-                McaCrime.LOGGER.debug("MCA: Crime completed an escort into a facility that no longer "
-                        + "validates; the sentence still starts at the recorded anchor.");
-            }
+        ServerLevel facilityLevel = JailService.resolveLevel(server, anchor.dim());
+        if (facilityLevel == null && prisoner.level() instanceof ServerLevel sl) {
+            facilityLevel = sl;
+        }
+        CrimeFacilityService.Arrival arrival = facilityLevel == null
+                ? CrimeFacilityService.Arrival.NONE
+                : CrimeFacilityService.arrive(facilityLevel, prisoner.getUUID());
+        boolean facilityInvalid = arrival == CrimeFacilityService.Arrival.INVALID;
+        if (facilityInvalid) {
+            McaCrime.LOGGER.debug("MCA: Crime declined stale facility arrival for {} and will resolve a loaded fallback.",
+                    prisoner.getUUID());
         }
         JailAnchor committedAnchor = anchor;
-        if (!JailService.jail(prisoner, sentenceTicks, committedAnchor, sentenceId, false)) {
+        if (facilityInvalid || !JailService.jail(prisoner, sentenceTicks, committedAnchor, sentenceId, false)) {
             releaseUnusableAssignment(server, prisoner.getUUID(), committedAnchor);
             JailAnchor fallback = resolveLoadedFallback(server, prisoner, guard, sentenceId);
             if (fallback == null || !JailService.jail(prisoner, sentenceTicks, fallback, sentenceId, false)) {
+                if (fallback != null) {
+                    releaseUnusableAssignment(server, prisoner.getUUID(), fallback);
+                }
                 // The anchor and fallback both failed. Do not discard an already-paused sentence; clean
                 // custody cleanly and enter RECOVERY so guards can re-arrest once a valid cell exists.
                 if (JailService.isJailed(prisoner) && JailService.sentencePaused(prisoner)) {
@@ -386,7 +394,7 @@ public final class EscortService {
         CrimeFacilityService.releaseFor(server, prisoner.getUUID());
         UUID guard = state.getGuard();
         ArrestStates.clear(prisoner);
-        releaseCustodyQuietly(server, prisoner);
+        releaseCustodyQuietly(server, prisoner, false);
         CrimeState.setResistingArrest(prisoner, true);
         prisoner.sendSystemMessage(Component.translatable("mcacrime.arrest.fled"));
         if (guard != null) {
@@ -395,6 +403,10 @@ public final class EscortService {
     }
 
     private static void releaseCustodyQuietly(MinecraftServer server, ServerPlayer prisoner) {
+        releaseCustodyQuietly(server, prisoner, true);
+    }
+
+    private static void releaseCustodyQuietly(MinecraftServer server, ServerPlayer prisoner, boolean notifyPlayer) {
         forget(prisoner.getUUID());
         // Whatever ended this escort, nobody is arriving at the reserved cell. Released once, through
         // the store, so a second path into here finds nothing to do.
@@ -402,8 +414,13 @@ public final class EscortService {
         dev.otectus.mcacrime.facility.PermanentJails.releaseFor(server, prisoner.getUUID());
         dev.otectus.mcacrime.jail.HoldingCellService.dismantle(server, prisoner.getUUID());
         if (ArrestService.inLawfulCustody(server, prisoner.getUUID())) {
-            CustodyService.release(server, prisoner.getUUID(),
-                    dev.otectus.mcacrime.captivity.CustodyReleaseReason.ADMIN);
+            if (notifyPlayer) {
+                CustodyService.release(server, prisoner.getUUID(),
+                        dev.otectus.mcacrime.captivity.CustodyReleaseReason.ADMIN);
+            } else {
+                CustodyService.releaseQuiet(server, prisoner.getUUID(),
+                        dev.otectus.mcacrime.captivity.CustodyReleaseReason.ADMIN);
+            }
         }
     }
 
@@ -452,7 +469,8 @@ public final class EscortService {
             return null;
         }
         BlockPos near = guard != null && guard.level() == level ? guard.blockPosition() : prisoner.blockPosition();
-        var perm = dev.otectus.mcacrime.facility.PermanentJails.reserve(level, prisoner.getUUID(), sentenceId, near);
+        var perm = dev.otectus.mcacrime.facility.PermanentJails.reserveLoaded(
+                level, prisoner.getUUID(), sentenceId, near);
         if (perm.isPresent()) {
             return perm.get().anchor();
         }

@@ -6,6 +6,7 @@ import dev.otectus.mcacrime.crime.Band;
 import dev.otectus.mcacrime.engine.CrimeState;
 import dev.otectus.mcacrime.jail.JailState;
 import dev.otectus.mcacrime.state.CrimeAttachments;
+import dev.otectus.mcacrime.state.PlayerCrimeData;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -85,7 +86,8 @@ public final class LegalTarget {
 
     /** True while a responder who saw a masked crime is still hunting the figure they saw (0.7.0). */
     public static boolean isMaskedPursuit(ServerPlayer player) {
-        return CrimeAttachments.get(player).isMaskedPursuit();
+        PlayerCrimeData data = CrimeAttachments.get(player);
+        return data.isMaskedPursuit() && player.level().dimension().location().equals(data.getMaskedPursuitDimension());
     }
 
     /**

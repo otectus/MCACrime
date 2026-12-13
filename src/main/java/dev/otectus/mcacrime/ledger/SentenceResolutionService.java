@@ -42,10 +42,27 @@ public final class SentenceResolutionService {
      * @return the ids actually moved, which is empty when there was nothing open
      */
     public static List<UUID> markServed(MinecraftServer server, UUID offender, UUID sentenceId) {
-        return server == null ? List.of()
-                : markServed(CrimeWorldData.get(server), server.overworld().getGameTime(), offender, sentenceId,
-                        CrimeCaseService.ResolutionGate.ALLOW_ALL,
-                        CrimeCaseService.ResolutionSink.forServer(server));
+        return markServed(server, offender, sentenceId, null, null);
+    }
+
+    public static List<UUID> markServed(MinecraftServer server, UUID offender, UUID sentenceId,
+                                        @javax.annotation.Nullable net.minecraft.core.BlockPos anchor,
+                                        @javax.annotation.Nullable net.minecraft.resources.ResourceLocation dim) {
+        if (server == null) {
+            return List.of();
+        }
+        CrimeWorldData data = CrimeWorldData.get(server);
+        long now = server.overworld().getGameTime();
+        var custody = offender == null ? null : data.getCustody(offender);
+        net.minecraft.core.BlockPos useAnchor = anchor != null ? anchor : (custody == null ? null : custody.getHoldPos());
+        net.minecraft.resources.ResourceLocation useDim = dim != null ? dim : (custody == null ? null : custody.getHoldDim());
+        List<UUID> moved = markServed(data, now, offender, sentenceId,
+                CrimeCaseService.ResolutionGate.ALLOW_ALL,
+                CrimeCaseService.ResolutionSink.forServer(server));
+        if (!moved.isEmpty()) {
+            dev.otectus.mcacrime.news.CrimeNewsService.onPrisonerReleased(server, moved, useAnchor, useDim, now);
+        }
+        return moved;
     }
 
     /** {@link #markServed(MinecraftServer, UUID, UUID)} against a ledger, with the clock passed in. */
@@ -73,10 +90,19 @@ public final class SentenceResolutionService {
      * the ledger keeps them apart.
      */
     public static List<UUID> markBailed(MinecraftServer server, UUID offender, UUID sentenceId) {
-        return server == null ? List.of()
-                : markBailed(CrimeWorldData.get(server), server.overworld().getGameTime(), offender, sentenceId,
-                        CrimeCaseService.ResolutionGate.ALLOW_ALL,
-                        CrimeCaseService.ResolutionSink.forServer(server));
+        if (server == null) {
+            return List.of();
+        }
+        CrimeWorldData data = CrimeWorldData.get(server);
+        long now = server.overworld().getGameTime();
+        List<UUID> moved = markBailed(data, now, offender, sentenceId,
+                CrimeCaseService.ResolutionGate.ALLOW_ALL,
+                CrimeCaseService.ResolutionSink.forServer(server));
+        for (UUID caseId : moved) {
+            long fineAmt = data.recordById(caseId).map(CrimeRecord::fineAmount).orElse(0L);
+            dev.otectus.mcacrime.news.CrimeNewsService.onFinePaid(server, caseId, fineAmt, now);
+        }
+        return moved;
     }
 
     /** {@link #markBailed(MinecraftServer, UUID, UUID)} against a ledger, with the clock passed in. */
@@ -101,10 +127,27 @@ public final class SentenceResolutionService {
      * pardoned later. What it adds is that the ledger can now say <em>why</em> the case is still open.
      */
     public static List<UUID> markEscaped(MinecraftServer server, UUID offender, UUID sentenceId) {
-        return server == null ? List.of()
-                : markEscaped(CrimeWorldData.get(server), server.overworld().getGameTime(), offender, sentenceId,
-                        CrimeCaseService.ResolutionGate.ALLOW_ALL,
-                        CrimeCaseService.ResolutionSink.forServer(server));
+        return markEscaped(server, offender, sentenceId, null, null);
+    }
+
+    public static List<UUID> markEscaped(MinecraftServer server, UUID offender, UUID sentenceId,
+                                         @javax.annotation.Nullable net.minecraft.core.BlockPos anchor,
+                                         @javax.annotation.Nullable net.minecraft.resources.ResourceLocation dim) {
+        if (server == null) {
+            return List.of();
+        }
+        CrimeWorldData data = CrimeWorldData.get(server);
+        long now = server.overworld().getGameTime();
+        var custody = offender == null ? null : data.getCustody(offender);
+        net.minecraft.core.BlockPos useAnchor = anchor != null ? anchor : (custody == null ? null : custody.getHoldPos());
+        net.minecraft.resources.ResourceLocation useDim = dim != null ? dim : (custody == null ? null : custody.getHoldDim());
+        List<UUID> moved = markEscaped(data, now, offender, sentenceId,
+                CrimeCaseService.ResolutionGate.ALLOW_ALL,
+                CrimeCaseService.ResolutionSink.forServer(server));
+        if (!moved.isEmpty()) {
+            dev.otectus.mcacrime.news.CrimeNewsService.onPrisonerEscaped(server, moved, useAnchor, useDim, now);
+        }
+        return moved;
     }
 
     /** {@link #markEscaped(MinecraftServer, UUID, UUID)} against a ledger, with the clock passed in. */

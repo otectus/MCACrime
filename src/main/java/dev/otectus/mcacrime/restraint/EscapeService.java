@@ -1,8 +1,11 @@
 package dev.otectus.mcacrime.restraint;
 
 import dev.otectus.mcacrime.McaCrimeConfig;
+import dev.otectus.mcacrime.captivity.CustodyOwnerType;
+import dev.otectus.mcacrime.captivity.CustodyRecord;
 import dev.otectus.mcacrime.state.world.CrimeWorldData;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
@@ -66,10 +69,20 @@ public final class EscapeService {
      * @param remainingDurability what is left, for the subject's own HUD
      * @param released            true only on the one input that took it to zero
      */
-    public record Attempt(Outcome outcome, int remainingDurability, boolean released) {
+    public record Attempt(
+            Outcome outcome,
+            int remainingDurability,
+            boolean released,
+            @Nullable RestraintSlot targetSlot,
+            @Nullable ResourceLocation definitionId,
+            int remainingCooldownTicks) {
+
+        public Attempt(Outcome outcome, int remainingDurability, boolean released) {
+            this(outcome, remainingDurability, released, null, null, 0);
+        }
 
         public static Attempt of(Outcome outcome) {
-            return new Attempt(outcome, 0, false);
+            return new Attempt(outcome, 0, false, null, null, 0);
         }
     }
 
@@ -127,39 +140,50 @@ public final class EscapeService {
             return Attempt.of(Outcome.NOTHING_WORN);
         }
         PhysicalRestraintState state = data.physicalRestraint(subject.getUUID());
+        CustodyRecord custody = data.getCustody(subject.getUUID());
+        if (custody != null && custody.getOwner() != null
+                && custody.getOwner().type() == CustodyOwnerType.NPC_CAPTOR && state != null) {
+            // NPC captures always resolve strictly in HEAD -> ARMS -> LEGS order.
+            RestraintSlot enforced = firstBreakableSlot(state);
+            if (enforced != null) {
+                slot = enforced;
+            }
+        }
         AppliedRestraint worn = state == null ? null : state.slot(slot).orElse(null);
         if (worn == null) {
             return Attempt.of(Outcome.NOTHING_WORN);
         }
         RestraintDefinition definition = worn.definition().orElse(null);
         if (definition == null || !definition.escape().struggleBreakable()) {
-            return Attempt.of(Outcome.NOT_BREAKABLE);
+            return new Attempt(Outcome.NOT_BREAKABLE, worn.remainingDurability(), false, slot, worn.definitionId(), 0);
         }
         long now = subject.level().getGameTime();
         if (!withinBudget(subject.getUUID(), now)) {
-            return new Attempt(Outcome.REFUSED, worn.remainingDurability(), false);
+            return new Attempt(Outcome.REFUSED, worn.remainingDurability(), false, slot, definition.id(), 0);
         }
         EscapeTiming timing = timing(subject.getUUID(), worn.instanceId(), now);
         int minInterval = minWorkIntervalTicks();
         if (!actorMayAccept(subject.getUUID(), now, minInterval)
                 || !timing.mayAccept(now, minInterval)) {
-            return new Attempt(Outcome.REFUSED, worn.remainingDurability(), false);
+            int wait = (int) Math.max(0L, timing.cooldownUntilTick - now);
+            return new Attempt(Outcome.REFUSED, worn.remainingDurability(), false, slot, definition.id(), wait);
         }
         WorkSession session = session(subject, sessionId, slot, state.revision(), now);
         if (session == null) {
-            return Attempt.of(Outcome.REFUSED);
+            return new Attempt(Outcome.REFUSED, worn.remainingDurability(), false, slot, definition.id(), 0);
         }
         // Interval and cooldown live with the worn instance below. The session still owns replay and
         // alternation checks, but replacing it during a slot switch cannot reset those two clocks.
         if (!session.acceptInput(inputSeq, now, 0, input.index(), true)) {
-            return new Attempt(Outcome.REFUSED, worn.remainingDurability(), false);
+            int wait = (int) Math.max(0L, Math.max(timing.cooldownUntilTick, session.cooldownUntilTick()) - now);
+            return new Attempt(Outcome.REFUSED, worn.remainingDurability(), false, slot, definition.id(), wait);
         }
         timing.accept(now);
         ACTOR_LAST_INPUT.put(subject.getUUID(), now);
 
         int unbreaking = unbreakingLevel(subject, worn);
         if (RANDOM.nextDouble() >= breakChance(unbreaking)) {
-            return new Attempt(Outcome.MISSED, worn.remainingDurability(), false);
+            return new Attempt(Outcome.MISSED, worn.remainingDurability(), false, slot, definition.id(), 0);
         }
         long cooldownUntil = now + cooldownTicks(unbreaking, RANDOM.nextInt(20));
         session.stampCooldown(cooldownUntil);
@@ -168,15 +192,15 @@ public final class EscapeService {
         AppliedRestraint strained = worn.damaged(1);
         if (strained.remainingDurability() > 0) {
             if (!data.putPhysicalRestraint(state.with(slot, strained))) {
-                return new Attempt(Outcome.REFUSED, worn.remainingDurability(), false);
+                return new Attempt(Outcome.REFUSED, worn.remainingDurability(), false, slot, definition.id(), 0);
             }
             RestraintService.publish(subject, data);
-            return new Attempt(Outcome.PROGRESS, strained.remainingDurability(), false);
+            return new Attempt(Outcome.PROGRESS, strained.remainingDurability(), false, slot, definition.id(), 0);
         }
         // Zero: the removal happens inside this one accepted input, so no later arrival can release
         // the same restraint a second time -- the slot it names is already empty.
         if (!data.putPhysicalRestraint(state.with(slot, strained))) {
-            return new Attempt(Outcome.REFUSED, worn.remainingDurability(), false);
+            return new Attempt(Outcome.REFUSED, worn.remainingDurability(), false, slot, definition.id(), 0);
         }
         RemovalService.Result removal = RemovalService.remove(subject, slot, RemovalService.Reason.BROKEN,
                 null);
@@ -186,22 +210,67 @@ public final class EscapeService {
             dev.otectus.mcacrime.stat.CrimeStats.awardRestraint(subject, definition.id(),
                     dev.otectus.mcacrime.stat.CrimeStatIds.Kind.BROKEN);
         }
-        return new Attempt(Outcome.BROKEN, 0, removal.removed());
+        return new Attempt(Outcome.BROKEN, 0, removal.removed(), slot, definition.id(), 0);
     }
 
-    /**
-     * One struggle input the server supplies for itself, for a command or a menu action.
-     *
-     * <p>{@code /crime escape} and the Escape action in the self panel are not a second escape
-     * mechanic: they are one input each against the same session, the same interval and the same
-     * durability as a key press. The alternating input is generated here so that a player using the
-     * command is not silently refused for "not alternating" -- the alternation exists to stop a held
-     * key, and a command cannot be held.
-     *
-     * <p>The slot is the first one wearing something a subject can struggle out of, head to legs, so
-     * a hooded and cuffed prisoner works at the hood first. There is no choice to make here: struggle
-     * work on a specific slot is what the client's own packet is for.
-     */
+    /** Client world-click struggle entrypoint: separates replay protection from server commands cleanly. */
+    public static Attempt struggleFromClient(@Nullable ServerPlayer subject, long sessionId,
+                                             @Nullable RestraintSlot requestedSlot, @Nullable StruggleInput input,
+                                             int clientSeq) {
+        if (subject == null || requestedSlot == null || input == null || subject.level().isClientSide()) {
+            return Attempt.of(Outcome.NOTHING_WORN);
+        }
+        UUID id = subject.getUUID();
+        Integer prev = CLIENT_INPUTS.get(id);
+        if (prev != null && clientSeq <= prev) {
+            return Attempt.of(Outcome.REFUSED);
+        }
+        CLIENT_INPUTS.put(id, clientSeq);
+
+        PhysicalRestraintState state = RestraintService.state(subject);
+        RestraintSlot slot = requestedSlot;
+        if (state != null) {
+            CustodyRecord custody = RestraintService.data(subject) == null
+                    ? null : RestraintService.data(subject).getCustody(id);
+            boolean npcCaptor = custody != null && custody.getOwner() != null
+                    && custody.getOwner().type() == CustodyOwnerType.NPC_CAPTOR;
+            if (npcCaptor || state.slot(slot).isEmpty()) {
+                RestraintSlot first = firstBreakableSlot(state);
+                if (first != null) {
+                    slot = first;
+                }
+            }
+        }
+        int unified = nextUnifiedSeq(id, clientSeq);
+        return struggle(subject, sessionId, slot, input, unified);
+    }
+
+    @Nullable
+    private static RestraintSlot firstBreakableSlot(@Nullable PhysicalRestraintState state) {
+        if (state == null) {
+            return null;
+        }
+        for (RestraintSlot slot : RestraintSlot.values()) {
+            AppliedRestraint worn = state.slot(slot).orElse(null);
+            if (worn != null && worn.definition().map(def -> def.escape().struggleBreakable()).orElse(false)) {
+                return slot;
+            }
+        }
+        return null;
+    }
+
+    private static int nextUnifiedSeq(UUID subjectId, int minCandidate) {
+        int activeSessionLast = SessionRegistry.server().forActor(subjectId)
+                .filter(WorkSession.class::isInstance)
+                .map(s -> ((WorkSession) s).lastInputSeq())
+                .orElse(-1);
+        int prevServer = SERVER_INPUTS.getOrDefault(subjectId, 0);
+        int next = Math.max(minCandidate, Math.max(prevServer, activeSessionLast) + 1);
+        SERVER_INPUTS.put(subjectId, next);
+        return next;
+    }
+
+    /** One struggle input the server supplies for itself, for `/crime escape` or the self panel. */
     public static Attempt struggleOnce(@Nullable ServerPlayer subject) {
         if (subject == null || subject.level().isClientSide()) {
             return Attempt.of(Outcome.NOTHING_WORN);
@@ -210,29 +279,18 @@ public final class EscapeService {
         if (state == null) {
             return Attempt.of(Outcome.NOTHING_WORN);
         }
-        RestraintSlot target = null;
-        boolean anythingWorn = false;
-        for (RestraintSlot slot : RestraintSlot.values()) {
-            AppliedRestraint worn = state.slot(slot).orElse(null);
-            if (worn == null) {
-                continue;
-            }
-            anythingWorn = true;
-            if (worn.definition().map(definition -> definition.escape().struggleBreakable()).orElse(false)) {
-                target = slot;
-                break;
-            }
-        }
+        RestraintSlot target = firstBreakableSlot(state);
         if (target == null) {
-            return Attempt.of(anythingWorn ? Outcome.NOT_BREAKABLE : Outcome.NOTHING_WORN);
+            return Attempt.of(state.restrained() ? Outcome.NOT_BREAKABLE : Outcome.NOTHING_WORN);
         }
-        int next = SERVER_INPUTS.merge(subject.getUUID(), 1, Integer::sum);
+        int next = nextUnifiedSeq(subject.getUUID(), 1);
         StruggleInput input = next % 2 == 0 ? StruggleInput.LEFT : StruggleInput.RIGHT;
         return struggle(subject, 0L, target, input, next);
     }
 
-    /** Sequence numbers for server-generated inputs, one counter per subject. */
+    /** Sequence numbers for unified struggle inputs & client packet replay defense, per subject. */
     private static final java.util.Map<UUID, Integer> SERVER_INPUTS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<UUID, Integer> CLIENT_INPUTS = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * The session this input belongs to, opening one if the subject has none.
@@ -404,6 +462,7 @@ public final class EscapeService {
         }
         BUDGET.remove(actor);
         SERVER_INPUTS.remove(actor);
+        CLIENT_INPUTS.remove(actor);
         ACTOR_LAST_INPUT.remove(actor);
         TIMINGS.keySet().removeIf(key -> actor.equals(key.actor()));
     }
@@ -412,6 +471,7 @@ public final class EscapeService {
     public static void resetBudgets() {
         BUDGET.clear();
         SERVER_INPUTS.clear();
+        CLIENT_INPUTS.clear();
         ACTOR_LAST_INPUT.clear();
         TIMINGS.clear();
     }

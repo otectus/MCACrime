@@ -115,6 +115,14 @@ public interface Currency {
     }
 
     /**
+     * Whether this currency supports NPC-backed household savings and escrow settlement for NPC
+     * kidnapping ransoms. Providers that cannot settle off-player accounts override this to false.
+     */
+    default boolean supportsNpcTransactions() {
+        return true;
+    }
+
+    /**
      * The registry id of the item this currency is physically made of, when it is made of one.
      *
      * <p>Recorded on a queued receipt, so a payment earned while the server charged in gold nuggets is

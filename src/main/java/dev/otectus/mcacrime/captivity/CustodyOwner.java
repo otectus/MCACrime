@@ -101,9 +101,19 @@ public final class CustodyOwner {
         return jailDim;
     }
 
-    /** True when this owner is an unlawful kidnapper held by {@code uuid} (drives Legal Target / theft-of-captive). */
+    /** True when this owner is an unlawful player kidnapper matching {@code uuid}. */
     public boolean isKidnapper(UUID uuid) {
-        return type == CustodyOwnerType.KIDNAPPER && uuid.equals(ownerUuid);
+        return type == CustodyOwnerType.KIDNAPPER && uuid != null && uuid.equals(ownerUuid);
+    }
+
+    /** True when this owner is an NPC kidnapper matching {@code uuid}. */
+    public boolean isNpcCaptor(UUID uuid) {
+        return type == CustodyOwnerType.NPC_CAPTOR && uuid != null && uuid.equals(ownerUuid);
+    }
+
+    /** True when this owner is any unlawful captor (player kidnapper or NPC kidnapper) matching {@code uuid}. */
+    public boolean isUnlawfulCaptor(UUID uuid) {
+        return isKidnapper(uuid) || isNpcCaptor(uuid);
     }
 
     public CompoundTag save() {

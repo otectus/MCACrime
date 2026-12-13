@@ -47,7 +47,7 @@ server = work / 'server'
 (server / 'libraries').symlink_to((a.server_install / 'libraries').resolve(strict=True), target_is_directory=True)
 shutil.copy2(a.eula, server / 'eula.txt')
 (server / 'config').mkdir()
-(server / 'config/mca.json').write_text(json.dumps({'version': 1 if a.minecraft == '1.20.1' else 2, 'launchIntoDestiny': False}))
+(server / 'config/mca.json').write_text(json.dumps({'version': 1 if a.minecraft == '1.20.1' else 2, 'launchIntoDestiny': False, 'enableAutoScanByDefault': True}))
 if a.duo:
     # A partial file: the loader keeps these values and fills every other key with its default.
     (server / 'config/mcacrime-common.toml').write_text(
@@ -55,6 +55,8 @@ if a.duo:
         '[debug]\n\tdebugLogging = true\n')
 if a.common_config:
     shutil.copy2(a.common_config.resolve(strict=True), server / 'config/mcacrime-common.toml')
+elif a.role == 'recapture':
+    (server / 'config/mcacrime-common.toml').write_text('[jail]\njailContainmentMode = "PHYSICAL"\n')
 mods = [a.crime, a.mca, a.architectury, a.geckolib, *a.extra_mod]
 for jar in filter(None, mods): shutil.copy2(jar.resolve(strict=True), server / 'mods' / jar.name)
 (server / 'artifacts.json').write_text(json.dumps({f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in (server / 'mods').iterdir()}, indent=2))

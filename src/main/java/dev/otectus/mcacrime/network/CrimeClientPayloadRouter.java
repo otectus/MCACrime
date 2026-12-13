@@ -140,6 +140,18 @@ public final class CrimeClientPayloadRouter {
         handler.onGuardStatus(payload);
     }
 
+    public static void handleCaseRegistryPage(CaseRegistryPageS2CPacket payload, IPayloadContext context) {
+        handler.onCaseRegistryPage(payload);
+    }
+
+    public static void handleCaseDetail(CaseDetailS2CPacket payload, IPayloadContext context) {
+        handler.onCaseDetail(payload);
+    }
+
+    public static void handleCaseViewInvalidated(CaseViewInvalidatedS2CPacket payload, IPayloadContext context) {
+        handler.onCaseViewInvalidated(payload);
+    }
+
     /** What the client side supplies. Every method defaults to doing nothing, which is what a server does. */
     public interface Handler {
 
@@ -227,6 +239,15 @@ public final class CrimeClientPayloadRouter {
         }
 
         default void onGuardStatus(GuardStatusS2CPacket payload) {
+        }
+
+        default void onCaseRegistryPage(CaseRegistryPageS2CPacket payload) {
+        }
+
+        default void onCaseDetail(CaseDetailS2CPacket payload) {
+        }
+
+        default void onCaseViewInvalidated(CaseViewInvalidatedS2CPacket payload) {
         }
     }
 }

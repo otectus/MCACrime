@@ -187,9 +187,9 @@ public final class CrimeConfigScreen extends Screen {
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         super.renderBackground(graphics, mouseX, mouseY, partialTick);
         CrimeSprites.panel(graphics, panelLeft, panelTop, PANEL_W, panelHeight);
-        graphics.drawString(font, title, panelLeft + 8, panelTop + 8, PanelColours.TEXT, false);
-        graphics.drawString(font, Component.translatable("gui.mcacrime.config.client_only"),
-                panelLeft + 8, panelTop + 19, PanelColours.TEXT_MUTED, false);
+        ScreenText.drawFitted(graphics, font, title, panelLeft + 8, panelTop + 8, PANEL_W - 16, PanelColours.TEXT);
+        ScreenText.drawFitted(graphics, font, Component.translatable("gui.mcacrime.config.client_only"),
+                panelLeft + 8, panelTop + 19, PANEL_W - 16, PanelColours.TEXT_MUTED);
         if (maxScrollRows > 0) {
             int trackTop = panelTop + HEADER_H;
             int trackBottom = panelTop + panelHeight - FOOTER_H - 2;

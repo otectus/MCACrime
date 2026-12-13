@@ -1,0 +1,199 @@
+{
+  "style": "desert",
+  "size": "compact",
+  "elevation_mode": "surface",
+  "width": 7,
+  "depth": 7,
+  "max_support_drop": 4,
+  "entrance_door": [
+    3,
+    0,
+    0
+  ],
+  "release_point": [
+    3,
+    0,
+    -1
+  ],
+  "approach_path": [
+    [
+      3,
+      -1,
+      -1
+    ]
+  ],
+  "guard_desk": [
+    1,
+    0,
+    1
+  ],
+  "cells": [
+    {
+      "index": 0,
+      "door": [
+        1,
+        0,
+        2
+      ],
+      "hinge": "left",
+      "door_facing": "north",
+      "stand": [
+        1,
+        0,
+        3
+      ],
+      "bunk_foot": [
+        2,
+        0,
+        4
+      ],
+      "bunk_facing": "south",
+      "min": [
+        1,
+        0,
+        3
+      ],
+      "max": [
+        2,
+        2,
+        5
+      ]
+    },
+    {
+      "index": 1,
+      "door": [
+        5,
+        0,
+        2
+      ],
+      "hinge": "right",
+      "door_facing": "north",
+      "stand": [
+        5,
+        0,
+        3
+      ],
+      "bunk_foot": [
+        4,
+        0,
+        4
+      ],
+      "bunk_facing": "south",
+      "min": [
+        4,
+        0,
+        3
+      ],
+      "max": [
+        5,
+        2,
+        5
+      ]
+    }
+  ],
+  "palette": {
+    ".": "EMPTY",
+    "u": "SUPPORT_PILLAR",
+    "F": "FOUNDATION",
+    "f": "FLOOR_EXTERIOR",
+    "C": "FLOOR_CELL",
+    "W": "WALL_PRIMARY",
+    "A": "WALL_ACCENT",
+    "K": "WALL_CELL",
+    "P": "PILLAR",
+    "R": "ROOF_PRIMARY",
+    "Q": "ROOF_SLAB",
+    "N": "ROOF_STAIRS_NORTH",
+    "S": "ROOF_STAIRS_SOUTH",
+    "e": "ROOF_STAIRS_EAST",
+    "w": "ROOF_STAIRS_WEST",
+    "H": "PORCH_FENCE",
+    "s": "PORCH_STAIRS",
+    "D": "DESK_BLOCK",
+    "c": "SEAT_STAIRS",
+    "L": "LANTERN",
+    "M": "LAMP",
+    "b": "BARS_EXTERIOR",
+    "B": "BARS_INTERIOR",
+    "G": "BARS_GAP",
+    "g": "GLASS_SHUTTER",
+    "E": "ENTRANCE_DOOR",
+    "O": "CELL_DOOR",
+    "1": "BUNK_SOUTH",
+    "t": "PATH_BLOCK"
+  },
+  "layers": [
+    {
+      "y": -1,
+      "rows": [
+        "FFFFFFF",
+        "FfffffF",
+        "KCCCCCK",
+        "KCCCCCK",
+        "KCCCCCK",
+        "KCCCCCK",
+        "KKKKKKK"
+      ]
+    },
+    {
+      "y": 0,
+      "rows": [
+        "PAWEWAP",
+        "PD....P",
+        "KOBKBOK",
+        "K..K..K",
+        "K.1K1.K",
+        "K.1K1.K",
+        "KKKKKKK"
+      ]
+    },
+    {
+      "y": 1,
+      "rows": [
+        "PbWEWbP",
+        "b.....b",
+        "KOGKGOK",
+        "K..K..K",
+        "b..B..b",
+        "K..K..K",
+        "KKbKbKK"
+      ]
+    },
+    {
+      "y": 2,
+      "rows": [
+        "PAWAWAP",
+        "P.....P",
+        "KBBKBBK",
+        "K..K..K",
+        "K..B..K",
+        "K..K..K",
+        "KKKKKKK"
+      ]
+    },
+    {
+      "y": 3,
+      "rows": [
+        "RRRMRRR",
+        "RRRRRRR",
+        "RRRRRRR",
+        "RRRRRRR",
+        "RMKKKMR",
+        "RRRRRRR",
+        "RRRRRRR"
+      ]
+    },
+    {
+      "y": 4,
+      "rows": [
+        "Q A A Q",
+        "       ",
+        "Q     Q",
+        "       ",
+        "Q     Q",
+        "       ",
+        "Q A A Q"
+      ]
+    }
+  ]
+}

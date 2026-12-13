@@ -21,6 +21,9 @@ description='''${mod_description}'''
 [[mixins]]
     config="mcacrime.mixins.json"
 
+[[mixins]]
+    config="mcacrime.neoforge.mixins.json"
+
 # The optional Townstead layer, kept in a second config on purpose. mcacrime.mixins.json is
 # required:true and targets nothing but vanilla; this one is required:false, gated by
 # TownsteadMixinPlugin, and its five mixins name Townstead classes as dotted strings because Townstead

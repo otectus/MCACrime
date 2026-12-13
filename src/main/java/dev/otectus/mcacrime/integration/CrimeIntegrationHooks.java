@@ -54,7 +54,9 @@ public final class CrimeIntegrationHooks {
                 McaCrimeConfig.COMMON.enableReputation.get(),
                 McaCrimeConfig.COMMON.suppressLocalVillagePenalty.get(),
                 ReputationBridge.isAvailable(),
-                ReputationBridge.holdsAuthority());
+                ReputationBridge.holdsAuthority(),
+                ReputationBridge.acceptsWrites(),
+                McaCrimeConfig.COMMON.replayPendingOperations.get());
     }
 
     /** The pure form, so the suppression rule can be tested at every combination. */
@@ -71,6 +73,19 @@ public final class CrimeIntegrationHooks {
         // records them. Without the claim its own detector is still running, so we must not also
         // record — and must not suppress our local penalty on the strength of a write we will not make.
         return !CrimeIncidentMapping.overlapsNativeDetection(crimeType) || holdsAuthority;
+    }
+
+    /**
+     * Pure form including companion write-readiness and pump status: if MCA: Reputation refuses
+     * {@code mcacrime:*} writes or the delivery pump is disabled, local penalties must not be suppressed.
+     */
+    public static boolean willRecordCanonically(ResourceLocation crimeType, boolean integrationEnabled,
+                                                boolean suppressLocalPenalty, boolean bridgeAvailable,
+                                                boolean holdsAuthority, boolean companionAcceptsWrites,
+                                                boolean deliveryPumpEnabled) {
+        return companionAcceptsWrites && deliveryPumpEnabled
+                && willRecordCanonically(crimeType, integrationEnabled, suppressLocalPenalty,
+                bridgeAvailable, holdsAuthority);
     }
 
     /**
@@ -152,7 +167,9 @@ public final class CrimeIntegrationHooks {
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8));
 
         if (!McaCrimeConfig.COMMON.enableReputation.get()
-                || !dev.otectus.mcacrime.compat.OptionalMods.installed("mcareputation")) {
+                || !McaCrimeConfig.COMMON.replayPendingOperations.get()
+                || !ReputationBridge.isAvailable()
+                || !ReputationBridge.acceptsWrites()) {
             dev.otectus.mcacrime.relationship.RelationshipConsequences.applyRescueStandingOnce(
                     server, rescuer.getUUID(), community.get(), receiptKey);
             return;

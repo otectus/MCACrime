@@ -92,6 +92,53 @@ public final class NpcCriminalPursuit {
         // about catching a thief rather than about beating it to the theft.
     }
 
+    /** Engages a guard onto an already-committed, publicly identified reported NPC case (0.9.7). */
+    public static boolean engageReported(ServerLevel level, LivingEntity guard, LivingEntity suspect,
+                                         dev.otectus.mcacrime.ledger.CrimeRecord charge) {
+        if (level == null || guard == null || suspect == null || charge == null
+                || !charge.actionable() || !charge.offender().equals(suspect.getUUID())
+                || !dev.otectus.mcacrime.ai.NpcAwareness.canRespondAsGuard(guard)
+                || guard.getUUID().equals(suspect.getUUID())
+                || !NpcArrestService.arrestableSuspect(level.getServer(), suspect)) {
+            return false;
+        }
+        long now = level.getGameTime();
+        if (ResponderAssignments.isCommitted(guard.getUUID(),
+                dev.otectus.mcacrime.activity.CrimeActivityView.Kind.PURSUIT, now)) {
+            return false;
+        }
+        if (ACTIVE.containsKey(guard.getUUID())
+                || ResponderAssignments.isEscorting(level.getServer(), guard.getUUID(), suspect.getUUID())) {
+            return false;
+        }
+        ActiveIncidentRegistry.ActiveIncident incident = new ActiveIncidentRegistry.ActiveIncident(
+                charge.id(), charge.offender(), charge.victim(), level.dimension(), charge.timeCommitted(),
+                dev.otectus.mcacrime.ledger.CrimeFlag.decode(
+                        charge.context().get(dev.otectus.mcacrime.ledger.CrimeFlag.CONTEXT_KEY)),
+                ActiveIncidentRegistry.Phase.COMMITTED);
+        if (NpcArrestService.admissibleCase(level, guard, incident).isEmpty()) {
+            return false;
+        }
+        ACTIVE.put(guard.getUUID(), new Pursuit(suspect.getUUID(), level.dimension().location(),
+                now, 0L, incident));
+        CrimeDebug.crime("guard {} is pursuing reported NPC suspect {} on case {}",
+                guard.getUUID(), suspect.getUUID(), charge.id());
+        return true;
+    }
+
+    /** Cancels all active guard pursuits against {@code offender}. */
+    public static void cancelFor(@Nullable UUID offender) {
+        if (offender == null || ACTIVE.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<UUID, Pursuit> entry : List.copyOf(ACTIVE.entrySet())) {
+            if (offender.equals(entry.getValue().thiefId())) {
+                ACTIVE.remove(entry.getKey());
+                lastSeen.remove(entry.getKey());
+            }
+        }
+    }
+
     /** Whether anybody is already chasing this offender, so a scan does not pile guards onto one thief. */
     public static boolean isPursued(UUID offender) {
         if (offender == null) {

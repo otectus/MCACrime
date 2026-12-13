@@ -152,6 +152,22 @@ public final class ReputationBridge {
                     + "recorded there once authority is claimed. Which of its newer facilities are "
                     + "actually used is decided by the capability handshake at server start, not by "
                     + "this version number.", version);
+        } catch (java.lang.reflect.InvocationTargetException ite) {
+            Throwable cause = ite.getCause() != null ? ite.getCause() : ite;
+            ops = null;
+            if (cause instanceof NoClassDefFoundError | cause instanceof NoSuchMethodError) {
+                status = "needs MCA: Reputation " + MINIMUM_COMPANION_VERSION;
+                McaCrime.LOGGER.error("MCA: Crime — the installed MCA: Reputation is older than {}, which is the "
+                                + "first version with the detection-authority API this integration is built on. "
+                                + "The integration is off and MCA: Crime is using its own village standing store; "
+                                + "everything else works normally. Update MCA: Reputation to {} or newer to turn "
+                                + "it on. ({})",
+                        MINIMUM_COMPANION_VERSION, MINIMUM_COMPANION_VERSION, cause.toString());
+            } else {
+                status = "failed: " + cause.getClass().getSimpleName();
+                McaCrime.LOGGER.error("MCA: Crime — MCA: Reputation is installed but the integration could not "
+                        + "start; falling back to the built-in store. MCA: Crime remains fully playable.", cause);
+            }
         } catch (NoClassDefFoundError | NoSuchMethodError e) {
             // An installed companion too old to carry the API this adapter is written against. The
             // declared dependency range stays permissive on purpose -- refusing to launch over an
@@ -260,14 +276,18 @@ public final class ReputationBridge {
                 status = "ready (authority held)";
                 McaCrime.LOGGER.info("MCA: Crime now owns villager assault and killing detection; MCA: "
                         + "Reputation's own detector has stood down for those deeds.");
+            } else if (!current.acceptsWrites()) {
+                status = "ready (companion writes disabled)";
+                McaCrime.LOGGER.warn("MCA: Crime — MCA: Reputation is installed, but it is refusing crime "
+                        + "writes (e.g. [integration] enableCrimeIntegration = false or Reputation disabled). "
+                        + "Detection authority stands down so MCA: Reputation keeps its own detector, and "
+                        + "MCA: Crime uses its own village standing store for non-overlapping deeds.");
             } else {
                 status = "ready (authority refused)";
                 McaCrime.LOGGER.warn("MCA: Crime — MCA: Reputation refused the detection authority claim. "
                         + "Its own detector stays active, so MCA: Crime will not record assault or killing "
                         + "incidents; everything else still works. Check for another mod claiming the same "
-                        + "deeds, or for coreAuthorityUndeclaredKinds=IGNORE on the Reputation side "
-                        + "(its [integration] enableCrimeIntegration switch refuses our writes, it does not "
-                        + "refuse the claim).");
+                        + "deeds, or for coreAuthorityUndeclaredKinds=IGNORE on the Reputation side.");
             }
         } catch (Throwable t) {
             status = "authority claim failed";
@@ -298,6 +318,17 @@ public final class ReputationBridge {
     /** Whether the integration is live. */
     public static boolean isAvailable() {
         return ops().isPresent();
+    }
+
+    /** Whether the companion currently accepts {@code mcacrime:*} writes. */
+    public static boolean acceptsWrites() {
+        return ops().map(current -> {
+            try {
+                return current.acceptsWrites();
+            } catch (Throwable t) {
+                return false;
+            }
+        }).orElse(false);
     }
 
     /**

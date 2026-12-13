@@ -288,6 +288,24 @@ public final class DetentionService {
                 .flatMap(record -> release(server, data, record.id(), reason));
     }
 
+    /** Updates the device kind of a live detention at {@code devicePos} when its frame changes. */
+    public static boolean reclassify(@Nullable MinecraftServer server, @Nullable CrimeWorldData data,
+                                     @Nullable ResourceLocation dimension, @Nullable BlockPos devicePos,
+                                     DetentionKind nextKind) {
+        DetentionRecord record = at(data, dimension, devicePos).orElse(null);
+        if (record == null || nextKind == null || record.kind() == nextKind) {
+            return false;
+        }
+        if (!data.putDetention(record.withKind(nextKind))) {
+            return false;
+        }
+        Entity subject = TetherService.find(server, record.subject());
+        if (subject instanceof LivingEntity living) {
+            RestraintService.publish(living, data);
+        }
+        return true;
+    }
+
     // --- breaking out --------------------------------------------------------------------------------
 
     /** {@code detention.pilloryBreakoutTransitions}, defaulting to the documented 100. */

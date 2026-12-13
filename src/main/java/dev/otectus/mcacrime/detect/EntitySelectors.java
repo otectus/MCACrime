@@ -3,6 +3,7 @@ package dev.otectus.mcacrime.detect;
 import dev.otectus.mcacrime.McaCrime;
 import dev.otectus.mcacrime.McaCrimeConfig;
 import dev.otectus.mcacrime.compat.McaCompat;
+import dev.otectus.mcacrime.compat.MobCompatibilityBridge;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
@@ -70,10 +71,21 @@ public final class EntitySelectors {
      * too, so they are covered without being listed.
      */
     public static boolean isProtected(Entity entity) {
-        if (McaCompat.isMcaVillager(entity)) {
-            return true;
+        if (MobCompatibilityBridge.isProxy(entity)) return false;
+        var character = MobCompatibilityBridge.character(entity);
+        if (character.isPresent() && character.get().activeBody(entity)) {
+            return character.get().protectedBody(entity) || protectedSelector().matches(entity);
         }
-        return protectedSelector().matches(entity);
+        return McaCompat.isMcaVillager(entity) || protectedSelector().matches(entity);
+    }
+
+    public static boolean isCivicWitness(Entity entity) {
+        if (MobCompatibilityBridge.isProxy(entity)) return false;
+        var character = MobCompatibilityBridge.character(entity);
+        if (character.isPresent() && character.get().activeBody(entity)) {
+            return character.get().protectedBody(entity) && !"VISITOR".equals(character.get().standing());
+        }
+        return McaCompat.isMcaVillager(entity);
     }
 
     /** True only for a configured extra protected entity — the additive half, on its own. */
@@ -83,10 +95,13 @@ public final class EntitySelectors {
 
     /** A law responder: an MCA guard or archer, or an entity the server owner added. */
     public static boolean isResponder(Entity entity) {
-        if (McaCompat.isGuard(entity) || McaCompat.isArcher(entity)) {
-            return true;
+        if (MobCompatibilityBridge.isProxy(entity)) return false;
+        var character = MobCompatibilityBridge.character(entity);
+        if (character.isPresent() && character.get().activeBody(entity)) {
+            return character.get().protectedBody(entity)
+                    && (character.get().lawEnforcement() || responderSelector().matches(entity));
         }
-        return responderSelector().matches(entity);
+        return McaCompat.isGuard(entity) || McaCompat.isArcher(entity) || responderSelector().matches(entity);
     }
 
     /** A responder who can currently notice, converse, or perform an arrest. */

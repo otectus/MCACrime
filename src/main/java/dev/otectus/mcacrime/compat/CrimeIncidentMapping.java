@@ -110,7 +110,7 @@ public final class CrimeIncidentMapping {
             case FINED -> Optional.of(normalise(fineStatus, "atoned"));
             case SERVED -> Optional.of(normalise(servedStatus, "atoned"));
             case PARDONED -> Optional.of("forgiven");
-            case UNRESOLVED, ESCAPED, EXPIRED, DECEASED -> Optional.empty();
+            case UNRESOLVED, ESCAPED, EXPIRED, DECEASED, DISMISSED -> Optional.empty();
         };
     }
 

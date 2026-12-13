@@ -89,7 +89,7 @@ public final class EvidenceService {
 
     /** How a player stands towards one case. */
     public enum Access {
-        OPERATOR, OFFICER, VICTIM, NONE;
+        OPERATOR, OFFICER, VICTIM, REPORTER, NONE;
 
         public boolean viewsAll() {
             return this == OPERATOR || this == OFFICER;
@@ -152,9 +152,16 @@ public final class EvidenceService {
         if (goods.currency() > 0L) {
             facts.put("currency", Long.toString(goods.currency()));
         }
-        return add(level.getServer(), new EvidenceAttachment(UUID.randomUUID(), record.id(),
+        Outcome outcome = add(level.getServer(), new EvidenceAttachment(UUID.randomUUID(), record.id(),
                 EvidenceAttachment.Kind.RECOVERED_GOODS, NATIVE, goods.transactionId().toString(), collector,
                 level.getGameTime(), level.dimension().location(), BlockPos.ZERO, true, record.offender(), facts));
+        if (outcome == Outcome.ADDED && record.actionable()) {
+            dev.otectus.mcacrime.ledger.CaseAttributionService.promote(
+                    level.getServer(), record.id(),
+                    dev.otectus.mcacrime.ledger.CaseMetadata.Attribution.PUBLICLY_IDENTIFIED,
+                    null, level.getGameTime());
+        }
+        return outcome;
     }
 
     /** The case a stolen-goods entry came from, or null. Pure; see {@link #attachRecoveredGoods}. */
@@ -311,6 +318,12 @@ public final class EvidenceService {
         if (player.getUUID().equals(record.victim())) {
             return Access.VICTIM;
         }
+        for (dev.otectus.mcacrime.memory.CrimeReport report : CrimeWorldData.get(player.getServer())
+                .reportsForIncident(record.id())) {
+            if (player.getUUID().equals(report.reporterId())) {
+                return Access.REPORTER;
+            }
+        }
         return Access.NONE;
     }
 
@@ -395,13 +408,18 @@ public final class EvidenceService {
         if (server == null || !ServerMutationGate.allows(server)) {
             return 0;
         }
-        CrimeWorldData data = CrimeWorldData.get(server);
-        long now = server.overworld().getGameTime();
-        long retention = retentionDays() * 24_000L;
+        return pruneData(CrimeWorldData.get(server), server.overworld().getGameTime(), retentionDays() * 24_000L);
+    }
+
+    /** Pure SavedData-level pruning helper preserving UNRESOLVED and ESCAPED cases (DEF-07). */
+    public static int pruneData(CrimeWorldData data, long now, long retentionTicks) {
+        if (data == null || !ServerMutationGate.allows(data)) {
+            return 0;
+        }
         return data.store(EvidenceStore.class).prune(attachment -> {
             Optional<CrimeRecord> record = data.recordById(attachment.caseId());
-            boolean settled = record.isEmpty() || record.get().resolution() != Resolution.UNRESOLVED;
-            return settled && now - attachment.createdAt() > retention;
+            boolean settled = record.isEmpty() || !record.get().actionable();
+            return settled && now - attachment.createdAt() > retentionTicks;
         });
     }
 
@@ -414,7 +432,20 @@ public final class EvidenceService {
         if (server == null || !ServerMutationGate.allows(server)) {
             return Outcome.READ_ONLY;
         }
-        return Outcome.of(store(server).add(attachment, maxPerCase(), maxTotal()));
+        EvidenceStore.Added added = store(server).add(attachment, maxPerCase(), maxTotal());
+        if (added == EvidenceStore.Added.ADDED) {
+            CrimeWorldData data = CrimeWorldData.get(server);
+            CrimeRecord record = data.recordById(attachment.caseId()).orElse(null);
+            if (record != null && !record.actionable()) {
+                dev.otectus.mcacrime.ledger.CaseManagementStore cases =
+                        data.store(dev.otectus.mcacrime.ledger.CaseManagementStore.class);
+                dev.otectus.mcacrime.ledger.CaseMetadata meta = cases.metadata(record.id());
+                if (meta != null && !meta.postClosureEvidenceFlag()) {
+                    cases.putMetadata(meta.withPostClosureEvidence(true));
+                }
+            }
+        }
+        return Outcome.of(added);
     }
 
     public static EvidenceStore store(MinecraftServer server) {

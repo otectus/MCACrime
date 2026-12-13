@@ -71,7 +71,7 @@ public final class DamageIncidentService {
             killCharge = !killExempt && CrimeGate.resolveOffender(victim, source, level, true).isPresent();
             answersThreat = thiefDecision != null && thiefDecision.answersThreat();
             lawfulNpc = !(actor instanceof ServerPlayer) && victim instanceof ServerPlayer player
-                    && (EntitySelectors.isResponder(actor) && JusticeService.forGuard(level, actor, player).mayChallenge()
+                    && (EntitySelectors.isResponder(actor) && JusticeService.forGuard(level, actor, player).mayPursue()
                         || MuggingService.isRecentThreat(player.getUUID(), actor.getUUID(), at)
                         || CustodyRegistry.byOwner(level.getServer(), player.getUUID()).stream()
                             .anyMatch(held -> held.getCaptive().equals(actor.getUUID()) && !held.isLawful()));

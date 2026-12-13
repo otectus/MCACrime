@@ -540,6 +540,13 @@ public final class McaCrimeConfig {
         public final ModConfigSpec.BooleanValue enableCloseFriendTier;
         public final ModConfigSpec.IntValue ransomDemandTtlTicks;
         public final ModConfigSpec.IntValue villageTreasuryInitialBalance;
+        public final ModConfigSpec.BooleanValue enableNpcKidnapRansom;
+        public final ModConfigSpec.BooleanValue enableNpcFamilyAutoPay;
+        public final ModConfigSpec.IntValue npcFamilyRansomResponseTicks;
+        public final ModConfigSpec.IntValue npcRansomLoyaltyThreshold;
+        public final ModConfigSpec.IntValue villagerHouseholdSavingsInitial;
+        public final ModConfigSpec.IntValue villagerHouseholdSavingsMax;
+        public final ModConfigSpec.IntValue villagerHouseholdSavingsDailyIncome;
 
         // mugging (§8.6) — read by the mugging service
         public final ModConfigSpec.BooleanValue enableMugging;
@@ -681,6 +688,10 @@ public final class McaCrimeConfig {
         public final ModConfigSpec.BooleanValue npcCrimeKidnapping;
         public final ModConfigSpec.BooleanValue npcLethalAttacks;
         public final ModConfigSpec.BooleanValue npcKidnapPlayers;
+        public final ModConfigSpec.BooleanValue npcKidnapApplyHeadTape;
+        public final ModConfigSpec.BooleanValue npcKidnapApplyLegTape;
+        public final ModConfigSpec.IntValue captiveCallForHelpCooldownTicks;
+        public final ModConfigSpec.DoubleValue captiveCallForHelpRadius;
         public final ModConfigSpec.IntValue npcPlayerCaptivityMaxTicks;
         public final ModConfigSpec.IntValue npcVillagerCaptivityMaxTicks;
         public final ModConfigSpec.IntValue npcCrimeVictimCooldownTicks;
@@ -705,6 +716,19 @@ public final class McaCrimeConfig {
         public final ModConfigSpec.IntValue evidenceRetentionDays;
         public final ModConfigSpec.BooleanValue exposureAdapter;
         public final ModConfigSpec.BooleanValue guideDiscoveryNotice;
+
+        // 0.9.7: Village News & Case Management
+        public final ModConfigSpec.EnumValue<dev.otectus.mcacrime.config.SuspectDisclosurePolicy> newsSuspectDisclosure;
+        public final ModConfigSpec.EnumValue<dev.otectus.mcacrime.config.PublicNameAnonymization> newsPublicNameAnonymization;
+        public final ModConfigSpec.BooleanValue newsVictimDisclosure;
+        public final ModConfigSpec.BooleanValue newsShowJailLocation;
+        public final ModConfigSpec.BooleanValue newsUrgentEscapeBypass;
+        public final ModConfigSpec.EnumValue<dev.otectus.mcacrime.config.PublicRegistryAccess> casesPublicRegistryAccess;
+        public final ModConfigSpec.IntValue casesInvestigationExpiryDays;
+        public final ModConfigSpec.IntValue casesArchiveAfterDays;
+        public final ModConfigSpec.IntValue casesReportRetentionDays;
+        public final ModConfigSpec.IntValue casesAdminConfirmationSeconds;
+        public final ModConfigSpec.BooleanValue casesPostSceneNpcGuardArrests;
 
         Common(ModConfigSpec.Builder b) {
             b.push("villageJustice");
@@ -1705,6 +1729,22 @@ public final class McaCrimeConfig {
                     "Whether kidnappers may take players. Off (default). A player's captivity is capped by",
                     "playerCaptivityMaxTicks and ends at logout, restart or the captor's unload.")
                     .define("kidnapPlayers", false);
+            npcKidnapApplyHeadTape = b.comment(
+                    "When an NPC kidnapper takes a player (requires kidnapPlayers = true), whether it also",
+                    "applies head/mouth tape (mcacrime:duck_tape_head) so the captive breaks head tape before",
+                    "arm tape. Text chat still follows headTapeMufflesTextChat (off by default).")
+                    .define("npcKidnapApplyHeadTape", true);
+            npcKidnapApplyLegTape = b.comment(
+                    "When an NPC kidnapper takes a player, whether it also applies leg tape",
+                    "(mcacrime:duck_tape_legs) after arm tape. Off by default.")
+                    .define("npcKidnapApplyLegTape", false);
+            captiveCallForHelpCooldownTicks = b.comment(
+                    "Minimum game ticks between captive 'Call for help' shouts or muffled cries.")
+                    .defineInRange("captiveCallForHelpCooldownTicks", 120, 20, 2400);
+            captiveCallForHelpRadius = b.comment(
+                    "Radius in blocks within which nearby players and eligible responders hear a captive's",
+                    "'Call for help' shout (muffled cries reach half this range).")
+                    .defineInRange("captiveCallForHelpRadius", 32.0D, 8.0D, 96.0D);
             npcPlayerCaptivityMaxTicks = b.comment(
                     "Longest an NPC kidnapper may hold a player, in ticks. The captive is released once, with",
                     "the crime case kept.")
@@ -2117,22 +2157,25 @@ public final class McaCrimeConfig {
                     "still open, never charged with an escape the server caused. 0 recovers at the lifetime.")
                     .defineInRange("holdingCellOfflineRetentionTicks", 3_456_000, 0, 100_000_000);
             autoCommissionVillageJails = b.comment(
-                    "Whether a village in a world whose jail provisioning prefers permanent jails gets one small",
-                    "Crime-built jail in a bounded commissioning pass, before anybody is arrested there (0.8.0",
-                    "review E3). Villages that existed when the policy was switched on are never filled in",
-                    "retroactively; an operator commissions those explicitly. buildHoldingCell = false",
-                    "forbids this too.")
+                    "Whether a newly discovered village receives a permanent jail in the background before",
+                    "any crime or arrest happens (default on for new worlds). Precedence: both this flag AND",
+                    "world autocommission must be on to place automatic jails; turning either off halts new",
+                    "queued builds while leaving existing structures and active sentences intact. Existing",
+                    "worlds only commission old settlements when an operator enables opt-in backfill via",
+                    "/crime facility backfill start.")
                     .define("autoCommissionVillageJails", true);
             commissionSearchRadius = b.comment(
-                    "How far (blocks) from a village's centre the commissioning pass looks for clear, loaded,",
-                    "level ground for its jail.")
-                    .defineInRange("commissionSearchRadius", 40, 8, 96);
+                    "Maximum search radius (blocks) from a settlement's center used by the deterministic",
+                    "resumable jail site finder.")
+                    .defineInRange("commissionSearchRadius", 40, 8, 128);
             permanentCellsPerJail = b.comment(
                     "How many independently reservable cells a Crime-built jail has: 1 or 2.")
                     .defineInRange("permanentCellsPerJail", 2, 1, 2);
             emergencyTemporaryFallback = b.comment(
                     "Under PREFER_PERMANENT, whether an arrest with no free permanent cell may still build a",
-                    "temporary holding cell (subject to buildHoldingCell). PERMANENT_ONLY never builds one.")
+                    "temporary holding cell (when buildHoldingCell is true and a valid temporary site exists).",
+                    "Turning this off keeps permanent generation and permanent arrests active while refusing",
+                    "emergency temporary cages. PERMANENT_ONLY never builds temporary cages.")
                     .define("emergencyTemporaryFallback", true);
             sentenceBaseTicks = b.comment("Fixed part of a sentence, in online ticks (1200 = one online minute).")
                     .defineInRange("sentenceBaseTicks", 1200, 0, 100_000_000);
@@ -2317,6 +2360,27 @@ public final class McaCrimeConfig {
                     .defineInRange("ransomDemandTtlTicks", 12000, 0, 10_000_000);
             villageTreasuryInitialBalance = b.comment("Finite initial balance, in currency units, for a newly observed village treasury.")
                     .defineInRange("villageTreasuryInitialBalance", 64, 0, 1_000_000);
+            enableNpcKidnapRansom = b.comment(
+                    "When an NPC kidnapper holds a player captive, whether the captor issues a ransom demand to eligible relatives.")
+                    .define("enableNpcKidnapRansom", true);
+            enableNpcFamilyAutoPay = b.comment(
+                    "When an NPC kidnapper demands ransom for a player, whether an eligible funded loyal NPC relative can pay automatically after a short response window.")
+                    .define("enableNpcFamilyAutoPay", true);
+            npcFamilyRansomResponseTicks = b.comment(
+                    "Game ticks an eligible NPC family payer takes to respond and decide whether to pay an NPC kidnapping ransom.")
+                    .defineInRange("npcFamilyRansomResponseTicks", 200, 20, 24000);
+            npcRansomLoyaltyThreshold = b.comment(
+                    "Minimum loyalty/affinity score required for an eligible NPC relative to willingly pay an NPC kidnapping ransom.")
+                    .defineInRange("npcRansomLoyaltyThreshold", 20, -500, 500);
+            villagerHouseholdSavingsInitial = b.comment(
+                    "Finite initial balance in currency units seeded for an MCA villager's household savings purse (real funded account used for family ransom).")
+                    .defineInRange("villagerHouseholdSavingsInitial", 48, 0, 1_000_000);
+            villagerHouseholdSavingsMax = b.comment(
+                    "Maximum household savings balance in currency units for a villager's real funded purse.")
+                    .defineInRange("villagerHouseholdSavingsMax", 160, 0, 1_000_000);
+            villagerHouseholdSavingsDailyIncome = b.comment(
+                    "Household savings accrued per Minecraft day toward a villager's real funded purse.")
+                    .defineInRange("villagerHouseholdSavingsDailyIncome", 8, 0, 100_000);
             b.pop();
 
             b.push("loot");
@@ -2753,6 +2817,42 @@ public final class McaCrimeConfig {
                     "used while chronicle is on.")
                     .define("chronicleHerald", false);
             b.pop();
+            b.pop();
+            b.push("news");
+            newsSuspectDisclosure = b.comment(
+                    "When a publicly identified suspect may be named in village news correspondence.",
+                    "Unidentified, lead-only, and internal-lead cases never disclose suspect identity in news.")
+                    .defineEnum("suspectDisclosure", dev.otectus.mcacrime.config.SuspectDisclosurePolicy.PUBLICLY_IDENTIFIED);
+            newsPublicNameAnonymization = b.comment(
+                    "Whether publicly identified offender names are anonymized in village news and public case listings.",
+                    "NONE shows identified names normally; PLAYERS redacts player names; ALL redacts players and NPCs.")
+                    .defineEnum("publicNameAnonymization", dev.otectus.mcacrime.config.PublicNameAnonymization.NONE);
+            newsVictimDisclosure = b.comment("Include the victim display name snapshot in village news notices when known.")
+                    .define("victimDisclosure", true);
+            newsShowJailLocation = b.comment("Include the publicly commissioned holding facility name once a prisoner reaches a jail.")
+                    .define("showJailLocation", true);
+            newsUrgentEscapeBypass = b.comment("Deliver prisoner escape alerts immediately instead of waiting for the next digest cycle.")
+                    .define("urgentEscapeBypass", true);
+            b.pop();
+            b.push("cases");
+            casesPublicRegistryAccess = b.comment(
+                    "Who may browse village public case registries without an officer commission or operator privileges.")
+                    .defineEnum("publicRegistryAccess", dev.otectus.mcacrime.config.PublicRegistryAccess.ALL);
+            casesInvestigationExpiryDays = b.comment(
+                    "In-game days before an unresolved, unidentified lead closes as an inactive investigation.")
+                    .defineInRange("investigationExpiryDays", 7, 1, 365);
+            casesArchiveAfterDays = b.comment(
+                    "In-game days after closure before a terminal case is marked archived.")
+                    .defineInRange("archiveAfterDays", 30, 1, 3650);
+            casesReportRetentionDays = b.comment(
+                    "Maximum in-game days filed reports linked to actionable cases are retained before cleanup.")
+                    .defineInRange("reportRetentionDays", 30, 1, 365);
+            casesAdminConfirmationSeconds = b.comment(
+                    "Seconds a bulk or high-risk administrative case confirmation token remains valid.")
+                    .defineInRange("adminConfirmationSeconds", 60, 10, 600);
+            casesPostSceneNpcGuardArrests = b.comment(
+                    "Allow loaded village guards to pursue and arrest publicly identified NPC suspects on reported cases even after the live crime scene expires.")
+                    .define("postSceneNpcGuardArrests", true);
             b.pop();
         }
     }

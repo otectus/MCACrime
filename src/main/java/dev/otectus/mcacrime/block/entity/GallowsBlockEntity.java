@@ -99,6 +99,11 @@ public class GallowsBlockEntity extends BlockEntity {
             return;
         }
         if (lawfulOrderPossible(level, occupant)) {
+            if (dev.otectus.mcacrime.compat.ReviveCompat.downed(occupant)) {
+                DeviceFeedback.say(actor, device, Component.translatable("mcacrime.execution.refused.downed",
+                        occupant.getDisplayName()));
+                return;
+            }
             var armed = ExecutionAuthorization.arm(level.getServer(), occupant.getUUID(), actor.getUUID(), true, false,
                     level.dimension().location(), device, level.getGameTime(), held.occupantGeneration(), held.id());
             if (armed.isPresent()) {
@@ -188,6 +193,15 @@ public class GallowsBlockEntity extends BlockEntity {
             return;
         }
         Entity subject = TetherService.find(server.getServer(), record.subject());
+        if (subject instanceof LivingEntity living && living.isAlive() && living.level() != server) {
+            self.sweepCounter = 0;
+            DetentionService.release(server.getServer(), data, record.id(),
+                    DetentionService.ReleaseReason.ADMINISTRATIVE)
+                    .ifPresent(ended -> CustodyTransitionService.onDetentionEnded(server.getServer(), ended,
+                            DetentionService.ReleaseReason.ADMINISTRATIVE, null));
+            self.occupancyChanged();
+            return;
+        }
         if (!(subject instanceof LivingEntity occupant) || !occupant.isAlive()) {
             if (++self.sweepCounter >= SWEEP_INTERVAL_TICKS) {
                 self.sweepCounter = 0;
@@ -280,6 +294,11 @@ public class GallowsBlockEntity extends BlockEntity {
             tell(actor, pos, Component.translatable("mcacrime.device.guillotine.order_void",
                     Component.translatable("mcacrime.device.guillotine.verdict."
                             + verdict.name().toLowerCase(java.util.Locale.ROOT))));
+            return;
+        }
+        if (dev.otectus.mcacrime.compat.ReviveCompat.downed(occupant)) {
+            ExecutionAuthorization.clear(target, ExecutionAuthorization.ClearReason.ATTEMPTED);
+            tell(actor, pos, Component.translatable("mcacrime.execution.refused.downed", occupant.getDisplayName()));
             return;
         }
         DeviceActions.Outcome outcome = DeviceActions.strike(level, occupant, actor, true, order, "gallows");

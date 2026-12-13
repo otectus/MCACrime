@@ -179,4 +179,34 @@ public final class SafeAutomationGameTests {
         }
         helper.succeed();
     }
+    @GameTest(template = "platform")
+    public static void cachedVanillaChestCapabilityTracksThePadlock(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos local = new BlockPos(3, 1, 3);
+        helper.setBlock(local, Blocks.CHEST);
+        BlockPos pos = helper.absolutePos(local);
+        var chest = (net.minecraft.world.level.block.entity.ChestBlockEntity) level.getBlockEntity(pos);
+        chest.setItem(0, new ItemStack(Items.EMERALD, 4));
+        IItemHandler cached = level.getCapability(Capabilities.ItemHandler.BLOCK, pos, Direction.UP);
+        helper.assertTrue(cached != null && cached.extractItem(0, 1, true).getCount() == 1,
+                "open chest capability must allow extraction");
+        CrimeWorldData data = CrimeWorldData.get(level.getServer());
+        LockRecord lock = LockService.getOrCreate(data, LockTargetNormalizer.forBlock(level,
+                level.dimension().location(), pos), UUID.randomUUID()).orElseThrow();
+        try {
+            LockService.setLocked(data, lock.lockId(), true);
+            helper.assertTrue(cached.extractItem(0, 1, true).isEmpty(), "simulation ignored the lock");
+            helper.assertTrue(cached.extractItem(0, 1, false).isEmpty(), "extraction ignored the lock");
+            helper.assertTrue(cached.insertItem(0, new ItemStack(Items.EMERALD), false).getCount() == 1,
+                    "insertion ignored the lock");
+            LockService.setLocked(data, lock.lockId(), false);
+            helper.assertTrue(cached.extractItem(0, 1, false).getCount() == 1,
+                    "existing capability did not resume transfers after unlock");
+            helper.assertTrue(chest.getItem(0).getCount() == 3, "the chest contents changed unexpectedly");
+        } finally {
+            LockService.forget(data, lock.lockId());
+        }
+        helper.succeed();
+    }
+
 }

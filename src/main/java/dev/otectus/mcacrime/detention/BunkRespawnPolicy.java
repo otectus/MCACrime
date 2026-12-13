@@ -223,6 +223,51 @@ public final class BunkRespawnPolicy {
         release(player);
     }
 
+    /** Restores pre-bunk respawn immediately for any online player whose saved bunk was destroyed. */
+    public static void onBunkRemoved(@Nullable net.minecraft.server.level.ServerLevel level,
+                                     @Nullable BlockPos headPos) {
+        if (level == null || headPos == null || level.getServer() == null) {
+            return;
+        }
+        String bunkDim = level.dimension().location().toString();
+        for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
+            PlayerCrimeData data = CrimeAttachments.get(player);
+            Snapshot snapshot = data.getBunkRespawnSnapshot();
+            if (snapshot == null || !headPos.equals(snapshot.bunkPos())
+                    || !Objects.equals(bunkDim, snapshot.bunkDimension())) {
+                continue;
+            }
+            data.setBunkRespawnSnapshot(null);
+            ResourceKey<Level> currentDimension = player.getRespawnDimension();
+            String current = currentDimension == null ? null : currentDimension.location().toString();
+            if (restores(player.getRespawnPosition(), current, snapshot)) {
+                player.setRespawnPosition(dimension(snapshot.dimension()), snapshot.pos(), snapshot.angle(),
+                        snapshot.forced(), false);
+            }
+        }
+    }
+
+    /** Clears the jail bunk respawn point immediately on escape so an escapee does not respawn locked in. */
+    public static boolean releaseOnEscape(@Nullable ServerPlayer player) {
+        if (player == null) {
+            return false;
+        }
+        PlayerCrimeData data = CrimeAttachments.get(player);
+        Snapshot snapshot = data.getBunkRespawnSnapshot();
+        if (snapshot == null) {
+            return false;
+        }
+        data.setBunkRespawnSnapshot(null);
+        ResourceKey<Level> currentDimension = player.getRespawnDimension();
+        String current = currentDimension == null ? null : currentDimension.location().toString();
+        if (!restores(player.getRespawnPosition(), current, snapshot)) {
+            return false;
+        }
+        player.setRespawnPosition(dimension(snapshot.dimension()), snapshot.pos(), snapshot.angle(),
+                snapshot.forced(), false);
+        return true;
+    }
+
     /** Jail-only release fallback; lawful custody release may run later in the same event. */
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onJailReleased(PlayerReleasedFromJailEvent event) {

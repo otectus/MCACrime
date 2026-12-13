@@ -169,4 +169,19 @@ public final class CrimeClientPayloadHandler implements CrimeClientPayloadRouter
     public void onGuardStatus(dev.otectus.mcacrime.network.GuardStatusS2CPacket payload) {
         CrimeClientHandlers.onGuardStatus(payload);
     }
+
+    @Override
+    public void onCaseRegistryPage(dev.otectus.mcacrime.network.CaseRegistryPageS2CPacket payload) {
+        CrimeClientHandlers.onCaseRegistryPage(payload);
+    }
+
+    @Override
+    public void onCaseDetail(dev.otectus.mcacrime.network.CaseDetailS2CPacket payload) {
+        CrimeClientHandlers.onCaseDetail(payload);
+    }
+
+    @Override
+    public void onCaseViewInvalidated(dev.otectus.mcacrime.network.CaseViewInvalidatedS2CPacket payload) {
+        CrimeClientHandlers.onCaseViewInvalidated(payload);
+    }
 }

@@ -76,6 +76,7 @@ public final class CrimeActionService {
             CrimeActionIds.ASK_ESCAPE_HELP,
             CrimeActionIds.PAY_BAIL,
             CrimeActionIds.REPORT_CRIME,
+            CrimeActionIds.INSPECT_CASES,
             CrimeActionIds.ROYAL_DECREE,
             CrimeActionIds.GUARD_ENLIST,
             CrimeActionIds.GUARD_HANDOVER,
@@ -84,6 +85,7 @@ public final class CrimeActionService {
     /** Actions offered to a player about their own situation — the captive panel and the player card. */
     private static final List<ResourceLocation> SELF_MENU = List.of(
             CrimeActionIds.ESCAPE,
+            CrimeActionIds.CALL_FOR_HELP,
             CrimeActionIds.SURRENDER,
             CrimeActionIds.SETTLE_CASE,
             CrimeActionIds.BAIL,
@@ -100,6 +102,8 @@ public final class CrimeActionService {
         ActionHandlerRegistry.register(CrimeActionIds.RANSOM, new RansomActionHandler());
         ActionHandlerRegistry.register(CrimeActionIds.RELEASE_CAPTIVE, new ReleaseCaptiveActionHandler());
         ActionHandlerRegistry.register(CrimeActionIds.ESCAPE, new EscapeActionHandler());
+        ActionHandlerRegistry.register(CrimeActionIds.CALL_FOR_HELP,
+                new dev.otectus.mcacrime.action.handler.CallForHelpActionHandler());
         ActionHandlerRegistry.register(CrimeActionIds.SURRENDER, new SurrenderActionHandler());
         ActionHandlerRegistry.register(CrimeActionIds.SETTLE_CASE, new SettleCaseActionHandler());
         ActionHandlerRegistry.register(CrimeActionIds.PAY_RANSOM, new PayRansomActionHandler());
@@ -112,6 +116,8 @@ public final class CrimeActionService {
         ActionHandlerRegistry.register(CrimeActionIds.PAY_BAIL, new PayBailActionHandler());
         ActionHandlerRegistry.register(CrimeActionIds.CIVIC_SERVICE, new CivicServiceActionHandler());
         ActionHandlerRegistry.register(CrimeActionIds.REPORT_CRIME, new ReportCrimeActionHandler());
+        ActionHandlerRegistry.register(CrimeActionIds.INSPECT_CASES,
+                new dev.otectus.mcacrime.action.handler.InspectVillageCasesActionHandler());
         ActionHandlerRegistry.register(CrimeActionIds.FRISK, new FriskActionHandler());
         ActionHandlerRegistry.register(CrimeActionIds.GUARD_ENLIST,
                 new dev.otectus.mcacrime.action.handler.GuardEnlistActionHandler());

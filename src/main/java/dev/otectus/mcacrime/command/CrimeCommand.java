@@ -124,13 +124,24 @@ public final class CrimeCommand {
                 .then(EvidenceCommand.tree())
                 .then(RecoveryCommand.tree())
                 .then(DecreeCommand.tree())
+                .then(CaseCommand.tree())
                 .then(dev.otectus.mcacrime.command.CrimeRulesCommand.build())
                 .then(Commands.literal("report").executes(c -> dev.otectus.mcacrime.report.PlayerCrimeReportService.openTargetedFromCommand(c.getSource().getPlayerOrException())))
                 .then(Commands.literal("reports").executes(c -> dev.otectus.mcacrime.report.PlayerCrimeReportService.openReports(c.getSource().getPlayerOrException())))
                 .then(Commands.literal("news")
                         .then(Commands.literal("on").executes(c -> dev.otectus.mcacrime.news.CrimeNewsService.preference(c.getSource().getPlayerOrException(), true)))
                         .then(Commands.literal("off").executes(c -> dev.otectus.mcacrime.news.CrimeNewsService.preference(c.getSource().getPlayerOrException(), false)))
-                        .then(Commands.literal("status").executes(c -> dev.otectus.mcacrime.news.CrimeNewsService.status(c.getSource().getPlayerOrException()))))
+                        .then(Commands.literal("status").executes(c -> dev.otectus.mcacrime.news.CrimeNewsService.status(c.getSource().getPlayerOrException())))
+                        .then(Commands.literal("category")
+                                .then(Commands.argument("category", com.mojang.brigadier.arguments.StringArgumentType.word())
+                                        .suggests((c, b) -> net.minecraft.commands.SharedSuggestionProvider.suggest(
+                                                java.util.List.of("reports", "arrests", "escapes", "outcomes"), b))
+                                        .then(Commands.literal("on").executes(c -> dev.otectus.mcacrime.news.CrimeNewsService.setCategory(
+                                                c.getSource().getPlayerOrException(),
+                                                com.mojang.brigadier.arguments.StringArgumentType.getString(c, "category"), true)))
+                                        .then(Commands.literal("off").executes(c -> dev.otectus.mcacrime.news.CrimeNewsService.setCategory(
+                                                c.getSource().getPlayerOrException(),
+                                                com.mojang.brigadier.arguments.StringArgumentType.getString(c, "category"), false))))))
                 .then(Commands.literal("collectbounty").executes(ctx -> BountyService.collect(ctx.getSource().getPlayerOrException())))
                 .then(Commands.literal("karma")
                         .executes(CrimeCommand::karma))
@@ -143,11 +154,19 @@ public final class CrimeCommand {
                 .then(Commands.literal("ransom")
                         .executes(CrimeCommand::ransom))
                 .then(Commands.literal("payransom")
-                        .executes(CrimeCommand::payRansom))
+                        .executes(CrimeCommand::payRansom)
+                        .then(Commands.argument("target", StringArgumentType.greedyString())
+                                .executes(CrimeCommand::payRansomSelected)))
+                .then(Commands.literal("declineransom")
+                        .executes(CrimeCommand::declineRansom)
+                        .then(Commands.argument("target", StringArgumentType.greedyString())
+                                .executes(CrimeCommand::declineRansomSelected)))
                 .then(Commands.literal("mug")
                         .executes(CrimeCommand::mug))
                 .then(Commands.literal("escape")
                         .executes(CrimeCommand::escape))
+                .then(Commands.literal("callhelp")
+                        .executes(CrimeCommand::callHelp))
                 .then(Commands.literal("releasecaptive")
                         .executes(CrimeCommand::releaseCaptive))
                 .then(Commands.literal("query")
@@ -159,7 +178,8 @@ public final class CrimeCommand {
                         .executes(CrimeCommand::validate))
                 .then(Commands.literal("ledger")
                         .requires(src -> src.hasPermission(2))
-                        .then(Commands.argument("target", EntityArgument.player())
+                        .then(Commands.argument("target", StringArgumentType.string())
+                                .suggests(CaseCommand.SUGGEST_SUSPECTS)
                                 .executes(CrimeCommand::ledger)))
                 .then(Commands.literal("reload")
                         .requires(src -> src.hasPermission(3))
@@ -268,7 +288,7 @@ public final class CrimeCommand {
                                         .executes(ctx -> facilityList(ctx,
                                                 StringArgumentType.getString(ctx, "role")))))
                         .then(Commands.literal("validate")
-                                .executes(ctx -> facilityList(ctx, null)))
+                                .executes(CrimeCommand::facilityValidate))
                         .then(Commands.literal("assign")
                                 .requires(src -> src.hasPermission(3))
                                 .then(Commands.argument("role", StringArgumentType.word())
@@ -771,13 +791,82 @@ public final class CrimeCommand {
                 + "; royal decrees " + dev.otectus.mcacrime.compat.CapitalsDiagnostics.decreeState()), false);
         // 0.8.0 review: where prisoners go, and why a permanent-only world might have nowhere.
         var jailStore = dev.otectus.mcacrime.state.world.CrimeWorldData.get(server).store(dev.otectus.mcacrime.facility.PermanentJailStore.class);
+        long nowTick = server.overworld().getGameTime();
+        int activeJails = 0;
+        int validSlots = 0;
+        int freeValidSlots = 0;
+        int brokenSlots = 0;
+        for (var pj : jailStore.jails()) {
+            if (!pj.active()) {
+                continue;
+            }
+            activeJails++;
+            for (var slot : pj.slots()) {
+                if (slot.valid()) {
+                    validSlots++;
+                    if (jailStore.at(pj.id(), slot.index(), nowTick) == null) {
+                        freeValidSlots++;
+                    }
+                } else {
+                    brokenSlots++;
+                }
+            }
+        }
+        int sPending = 0;
+        int sFailed = 0;
+        int sDeferred = 0;
+        int sReady = 0;
+        String firstPending = null;
+        for (var rec : jailStore.settlements()) {
+            switch (rec.status()) {
+                case COMMISSIONED, ADOPTED -> sReady++;
+                case PENDING -> {
+                    sPending++;
+                    if (firstPending == null) {
+                        firstPending = rec.providerId() + "/" + rec.styleId() + "@"
+                                + rec.center().toShortString() + " (" + rec.pendingReason() + ")";
+                    }
+                }
+                case FAILED_NO_SITE -> {
+                    sFailed++;
+                    if (firstPending == null) {
+                        long waitTicks = Math.max(0L, rec.nextRetryTick() - nowTick);
+                        firstPending = rec.providerId() + "/" + rec.styleId() + "@"
+                                + rec.center().toShortString() + " (" + rec.pendingReason()
+                                + ", retry in " + waitTicks + "t)";
+                    }
+                }
+                case DEFERRED_ABANDONED -> sDeferred++;
+                default -> { }
+            }
+        }
+        String finalFirstPending = firstPending;
+        int finalActiveJails = activeJails;
+        int finalValidSlots = validSlots;
+        int finalFreeValidSlots = freeValidSlots;
+        int finalBrokenSlots = brokenSlots;
+        int finalSReady = sReady;
+        int finalSPending = sPending;
+        int finalSFailed = sFailed;
+        int finalSDeferred = sDeferred;
         ctx.getSource().sendSuccess(() -> Component.literal("Jails: policy=" + jailStore.policy()
-                + "; auto-commission=" + jailStore.autoCommission() + " (config "
-                + McaCrimeConfig.COMMON.autoCommissionVillageJails.get() + ", buildHoldingCell "
-                + McaCrimeConfig.COMMON.buildHoldingCell.get() + "); permanent jails=" + jailStore.jails().size()
+                + "; worldAutoCommission=" + jailStore.autoCommission()
+                + "; backfillActive=" + jailStore.backfillActive()
+                + " (config autoCommission=" + McaCrimeConfig.COMMON.autoCommissionVillageJails.get()
+                + ", buildHoldingCell=" + McaCrimeConfig.COMMON.buildHoldingCell.get()
+                + ", emergencyTemporaryFallback=" + McaCrimeConfig.COMMON.emergencyTemporaryFallback.get() + ")"
+                + "; activeJails=" + finalActiveJails + "/" + jailStore.jails().size()
+                + "; slots=" + finalFreeValidSlots + "/" + finalValidSlots + " free valid"
+                + (finalBrokenSlots > 0 ? " (" + finalBrokenSlots + " broken)" : "")
+                + "; settlements=" + jailStore.settlements().size()
+                + " (ready=" + finalSReady + ", pending=" + finalSPending
+                + ", failed=" + finalSFailed + ", deferred=" + finalSDeferred + ")"
                 + "; MCA village geometry=" + dev.otectus.mcacrime.compat.mca.McaHandles.villageGeometryAvailable()
+                + (finalFirstPending != null ? "; nextPending=" + finalFirstPending : "")
                 + (jailStore.policy() == dev.otectus.mcacrime.facility.JailProvisioning.PERMANENT_ONLY
-                        && jailStore.jails().isEmpty() ? "; WARNING: permanent-only with no jail, arrests have no destination" : "")),
+                        && finalValidSlots == 0
+                        ? "; WARNING: permanent-only with 0 valid permanent slots — arrests will refuse unless a jail or manual anchor is available"
+                        : "")),
                 false);
         List<String> problems = ConfigValidator.validateCurrentConfig();
         if (problems.isEmpty()) {
@@ -789,17 +878,29 @@ public final class CrimeCommand {
         return 0;
     }
 
-    private static int ledger(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
-        ServerPlayer target = EntityArgument.getPlayer(ctx, "target");
-        MinecraftServer server = ctx.getSource().getServer();
-        List<CrimeRecord> records = CrimeLedger.forOffender(server, target.getUUID());
-        if (records.isEmpty()) {
-            ctx.getSource().sendSuccess(() -> Component.translatable("mcacrime.command.ledger.none", target.getName()), false);
+    private static int ledger(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack src = ctx.getSource();
+        MinecraftServer server = src.getServer();
+        CrimeWorldData data = CrimeWorldData.get(server);
+        var cases = data.store(dev.otectus.mcacrime.ledger.CaseManagementStore.class);
+        CaseCommand.SuspectLookup lookup = CaseCommand.resolveSuspect(
+                src, data, cases, StringArgumentType.getString(ctx, "target"));
+        if (!lookup.ok() || lookup.uuid() == null) {
+            src.sendFailure(Component.literal(lookup.error() == null ? "Target not found." : lookup.error()));
             return 0;
         }
-        ctx.getSource().sendSuccess(() ->
-                Component.translatable("mcacrime.command.ledger.header", target.getName(), records.size()), false);
-        records.forEach(r -> ctx.getSource().sendSuccess(() -> Component.literal(" - " + formatRecord(r)), false));
+        List<CrimeRecord> records = CrimeLedger.forOffender(server, lookup.uuid());
+        Component label = Component.literal(lookup.label());
+        if (records.isEmpty()) {
+            src.sendSuccess(() -> Component.translatable("mcacrime.command.ledger.none", label), false);
+            return 0;
+        }
+        src.sendSuccess(() -> Component.translatable("mcacrime.command.ledger.header", label, records.size()), false);
+        records.forEach(r -> {
+            var meta = cases.metadata(r.id());
+            String ref = meta == null ? r.id().toString().substring(0, 8) : meta.shortRef();
+            src.sendSuccess(() -> Component.literal(" - [" + ref + "] " + formatRecord(r)), false);
+        });
         return records.size();
     }
 
@@ -844,8 +945,23 @@ public final class CrimeCommand {
     }
 
     private static int payRansom(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
-        return CrimeActionService.startSelfFromCommand(
-                ctx.getSource().getPlayerOrException(), CrimeActionIds.PAY_RANSOM);
+        return dev.otectus.mcacrime.ransom.RansomService.pay(ctx.getSource().getPlayerOrException());
+    }
+
+    private static int payRansomSelected(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        return dev.otectus.mcacrime.ransom.RansomService.pay(
+                ctx.getSource().getPlayerOrException(),
+                StringArgumentType.getString(ctx, "target"));
+    }
+
+    private static int declineRansom(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        return dev.otectus.mcacrime.ransom.RansomService.decline(ctx.getSource().getPlayerOrException(), null);
+    }
+
+    private static int declineRansomSelected(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        return dev.otectus.mcacrime.ransom.RansomService.decline(
+                ctx.getSource().getPlayerOrException(),
+                StringArgumentType.getString(ctx, "target"));
     }
 
     private static int mug(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
@@ -862,6 +978,11 @@ public final class CrimeCommand {
     private static int escape(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         return CrimeActionService.startSelfFromCommand(
                 ctx.getSource().getPlayerOrException(), CrimeActionIds.ESCAPE);
+    }
+
+    private static int callHelp(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        return CrimeActionService.startSelfFromCommand(
+                ctx.getSource().getPlayerOrException(), CrimeActionIds.CALL_FOR_HELP);
     }
 
     private static int releaseCaptive(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
@@ -898,6 +1019,19 @@ public final class CrimeCommand {
             for (CustodyRecord held : CustodyRegistry.byOwner(server, target.getUUID())) {
                 CustodyService.release(server, held.getCaptive(), CustodyReleaseReason.ADMIN);
                 did = true;
+            }
+            if (!JailService.isJailed(target)) {
+                var arrest = dev.otectus.mcacrime.enforcement.ArrestStates.of(target);
+                if (arrest != null || dev.otectus.mcacrime.facility.PermanentJails.holds(server, target.getUUID())
+                        || dev.otectus.mcacrime.jail.HoldingCellService.existingFor(server, target.getUUID()) != null) {
+                    did = true;
+                }
+                dev.otectus.mcacrime.enforcement.EscortService.forget(target.getUUID());
+                dev.otectus.mcacrime.enforcement.ArrestStates.clear(target);
+                dev.otectus.mcacrime.enforcement.GuardChallengeService.standDown(target);
+                dev.otectus.mcacrime.facility.CrimeFacilityService.releaseFor(server, target.getUUID());
+                dev.otectus.mcacrime.facility.PermanentJails.releaseFor(server, target.getUUID());
+                dev.otectus.mcacrime.jail.HoldingCellService.dismantle(server, target.getUUID());
             }
         }
         if (did) {
@@ -1072,6 +1206,59 @@ public final class CrimeCommand {
      * every call, so a separate "validate" that did the same work and printed the same thing would only
      * invite the belief that {@code list} was showing something cached.
      */
+    private static int facilityValidate(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        int res = facilityList(ctx, null);
+        ServerLevel level = ctx.getSource().getLevel();
+        var jailStore = CrimeWorldData.get(level.getServer())
+                .store(dev.otectus.mcacrime.facility.PermanentJailStore.class);
+        ctx.getSource().sendSuccess(() -> Component.literal("Permanent jail policy=" + jailStore.policy()
+                + ", worldAutoCommission=" + jailStore.autoCommission()
+                + ", configAutoCommission=" + McaCrimeConfig.COMMON.autoCommissionVillageJails.get()
+                + ", backfillActive=" + jailStore.backfillActive()), false);
+        for (var jail : jailStore.jails()) {
+            if (!jail.active() || !jail.dimension().equals(level.dimension().location())) {
+                continue;
+            }
+            int validSlots = 0;
+            int brokenDoor = 0;
+            int obstructedStand = 0;
+            int unloadedSlots = 0;
+            for (var slot : jail.slots()) {
+                if (!slot.valid()) {
+                    continue;
+                }
+                if (!level.isLoaded(slot.stand()) || (slot.door() != null && !level.isLoaded(slot.door()))) {
+                    unloadedSlots++;
+                    validSlots++;
+                    continue;
+                }
+                boolean doorOk = dev.otectus.mcacrime.facility.PermanentJails.isSlotDoorHealthy(level, slot);
+                boolean standOk = dev.otectus.mcacrime.jail.SafeCustodyDestination.validate(level, slot.stand(), 1)
+                        .isPresent();
+                if (!doorOk) brokenDoor++;
+                if (!standOk) obstructedStand++;
+                if (doorOk && standOk) validSlots++;
+            }
+            int free = dev.otectus.mcacrime.facility.PermanentJails.freeCells(level.getServer(), jail);
+            String slotSummary = "[" + jail.name() + "] style=" + jail.styleId()
+                    + " template=" + jail.templateId()
+                    + " settlement=" + jail.settlementId()
+                    + " slots=" + free + "/" + validSlots + " free"
+                    + (brokenDoor > 0 ? " BROKEN_DOOR=" + brokenDoor : "")
+                    + (obstructedStand > 0 ? " OBSTRUCTED_STAND=" + obstructedStand : "")
+                    + (unloadedSlots > 0 ? " unloaded=" + unloadedSlots : "");
+            boolean hasIssue = brokenDoor > 0 || obstructedStand > 0 || validSlots == 0;
+            ctx.getSource().sendSuccess(() -> Component.literal(slotSummary)
+                    .withStyle(hasIssue ? ChatFormatting.RED : ChatFormatting.GREEN), false);
+            for (Component warning : dev.otectus.mcacrime.facility.PermanentJails
+                    .mcaBlueprintWarnings(level, jail.min(), jail.max())) {
+                ctx.getSource().sendSuccess(() -> Component.literal("[" + jail.name() + "] ")
+                        .append(warning).withStyle(ChatFormatting.YELLOW), false);
+            }
+        }
+        return res;
+    }
+
     private static int facilityList(CommandContext<CommandSourceStack> ctx, @Nullable String role)
             throws CommandSyntaxException {
         CommandSourceStack source = ctx.getSource();

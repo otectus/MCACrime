@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.otectus.mcacrime.mixin.neoforge",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["BlockItemCapabilityLockMixin"],
+  "injectors": { "defaultRequire": 1 }
+}

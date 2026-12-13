@@ -152,8 +152,12 @@ public final class LockpickScreen extends Screen {
         int filled = Math.round(BAR_WIDTH * Math.min(1F, meter / LockpickProfile.WIN_METER));
         graphics.fill(barX, barY, barX + filled, barY + BAR_HEIGHT, 0xFF4FA64F);
 
-        graphics.drawCenteredString(font, title, cx, cy - DIAL_RADIUS - 26, 0xFFFFFF);
-        graphics.drawCenteredString(font, message, cx, barY + BAR_HEIGHT + 6, 0xA0A0A0);
+        ScreenText.drawFittedCentered(graphics, font, title, cx, cy - DIAL_RADIUS - 26,
+                Math.max(80, width - 24), 0xFFFFFF, true);
+        int msgTop = barY + BAR_HEIGHT + 6;
+        int msgH = Math.min(36, Math.max(font.lineHeight, height - msgTop - 6));
+        ScreenText.drawWrappedCentered(graphics, font, message, cx, msgTop, msgH,
+                Math.max(100, width - 24), font.lineHeight + 2, 0xA0A0A0, true);
     }
 
     /** One radial line, drawn as short filled segments: no texture, no model, no resource to ship. */

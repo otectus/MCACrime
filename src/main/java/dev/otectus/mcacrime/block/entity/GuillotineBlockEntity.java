@@ -197,6 +197,13 @@ public class GuillotineBlockEntity extends BlockEntity {
                     Component.translatable("mcacrime.device.guillotine.disabled", occupant.getDisplayName()));
             return;
         }
+        if (dev.otectus.mcacrime.compat.ReviveCompat.downed(occupant)) {
+            if (actor instanceof net.minecraft.server.level.ServerPlayer player) {
+                dev.otectus.mcacrime.detention.DeviceFeedback.say(player, device,
+                        Component.translatable("mcacrime.execution.refused.downed", occupant.getDisplayName()));
+            }
+            return;
+        }
         CrimeWorldData data = PilloryBlock.data(level);
         DetentionRecord detention = data == null ? null
                 : DetentionService.forSubject(data, occupant.getUUID()).orElse(null);
@@ -336,7 +343,8 @@ public class GuillotineBlockEntity extends BlockEntity {
             // The confirmed unlawful use (0.8.0 review H3): ordinary harm to the same occupant, still in this
             // device, while the server still allows it. Never an execution.
             Entity unlawfulActor = pendingActor == null ? null : TetherService.find(level.getServer(), pendingActor);
-            if (target != null && target.isAlive() && occupancy != null && occupancy.subject().equals(targetId)
+            if (target != null && target.isAlive() && target.level() == level
+                    && occupancy != null && occupancy.subject().equals(targetId)
                     && dev.otectus.mcacrime.detention.DeviceActions.unlawfulAllowed()
                     && level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
                 var outcome = dev.otectus.mcacrime.detention.DeviceActions.strike(serverLevel, target, unlawfulActor,
@@ -348,7 +356,7 @@ public class GuillotineBlockEntity extends BlockEntity {
         }
         ExecutionAuthorization.StrikeVerdict verdict = ExecutionAuthorization.strikeVerdict(
                 guillotineEnabled() && ExecutionAuthorization.featureEnabled(),
-                target != null && target.isAlive(),
+                target != null && target.isAlive() && target.level() == level,
                 ExecutionAuthorization.condemned(level.getServer(), targetId),
                 ExecutionAuthorization.pending(targetId, level.getGameTime()).orElse(null), order,
                 targetId, pendingActor, dimension, device,
@@ -367,6 +375,13 @@ public class GuillotineBlockEntity extends BlockEntity {
         }
         Entity actor = pendingActor == null ? null : TetherService.find(level.getServer(), pendingActor);
         if (!(level instanceof net.minecraft.server.level.ServerLevel serverLevel)) {
+            return;
+        }
+        if (dev.otectus.mcacrime.compat.ReviveCompat.downed(target)) {
+            ExecutionAuthorization.clear(target.getUUID(), ExecutionAuthorization.ClearReason.ATTEMPTED);
+            tellActor(level, device, Component.translatable("mcacrime.execution.refused.downed",
+                    target.getDisplayName()));
+            apply(level, pos, state);
             return;
         }
         // The lawful strike (0.8.0 review R08/H1): bound to its exact damage, the order consumed by the attempt,
@@ -422,7 +437,8 @@ public class GuillotineBlockEntity extends BlockEntity {
         if (record == null) {
             return null;
         }
-        return asLiving(TetherService.find(level.getServer(), record.subject()));
+        LivingEntity living = asLiving(TetherService.find(level.getServer(), record.subject()));
+        return living != null && living.level() == level ? living : null;
     }
 
     @Nullable

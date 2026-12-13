@@ -74,6 +74,14 @@ public record DetentionRecord(
                 Math.max(0, amount), revision + 1L);
     }
 
+    /** This detention updated to {@code nextKind} (for guillotine/pillory stack transitions), revision advanced. */
+    public DetentionRecord withKind(DetentionKind nextKind) {
+        DetentionKind resolved = nextKind == null ? DetentionKind.PILLORY : nextKind;
+        return resolved == kind ? this
+                : new DetentionRecord(id, subject, resolved, dimension, devicePos, occupantGeneration, pose,
+                        escapeWork, revision + 1L);
+    }
+
     public CompoundTag save() {
         CompoundTag tag = new CompoundTag();
         tag.putUUID("id", id);

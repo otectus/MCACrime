@@ -12,7 +12,10 @@ import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -39,28 +42,34 @@ public final class NpcEscrowDelivery {
         }
         counter = 0;
         CrimeWorldData data = CrimeWorldData.get(server);
-        Set<UUID> seenNonVillagers = new LinkedHashSet<>();
-        Set<UUID> deliveredOwners = new LinkedHashSet<>();
         long now = server.overworld().getGameTime();
-        for (PropertyLot lot : data.propertyLotsView()) {
-            if (lot.heldForCustody()) {
+        int delivered = 0;
+        for (UUID owner : deliverableOwners(data.propertyLotsView())) {
+            if (server.getPlayerList().getPlayer(owner) != null || data.isCaptive(owner)) {
                 continue;
             }
-            UUID owner = lot.owner();
-            if (deliveredOwners.contains(owner) || seenNonVillagers.contains(owner)
-                    || server.getPlayerList().getPlayer(owner) != null || data.isCaptive(owner)) {
-                seenNonVillagers.add(owner);
-                continue;
-            }
-            if (deliverVillager(server, data, owner, now)) {
-                deliveredOwners.add(owner);
-            } else {
-                seenNonVillagers.add(owner);
-            }
-            if (deliveredOwners.size() >= OWNERS_PER_PASS) {
+            if (deliverVillager(server, data, owner, now) && ++delivered >= OWNERS_PER_PASS) {
                 break;
             }
         }
+    }
+
+    /**
+     * The distinct owners with at least one lot that is not held for custody, oldest lot first.
+     *
+     * <p>A snapshot, taken before anything is delivered. Delivery closes and rewrites lots in the very
+     * map {@code lots} is a view of, so walking the live view while delivering threw a
+     * {@link java.util.ConcurrentModificationException} on the server thread the first time a villager
+     * got everything back and its lot was removed mid-walk (0.9.5: the nightly server tick crash).
+     */
+    static List<UUID> deliverableOwners(Collection<PropertyLot> lots) {
+        Set<UUID> owners = new LinkedHashSet<>();
+        for (PropertyLot lot : lots) {
+            if (!lot.heldForCustody() && lot.owner() != null) {
+                owners.add(lot.owner());
+            }
+        }
+        return new ArrayList<>(owners);
     }
 
     /** Attempts immediate escrow return to one loaded villager owner when their custody ends. */

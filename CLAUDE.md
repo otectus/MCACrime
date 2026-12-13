@@ -84,8 +84,8 @@ network item audio command config util  plumbing
   range in `gradle.properties`. The only third-party type `src/main/java` names: `item/MaskItem` is a
   `GeoItem`, and its renderer lives in `client/render/mask`, installed from `client/McaCrimeClient`.
 - **MCA Reborn** - mandatory at runtime, but `localRuntime` and `testRuntimeOnly` in Gradle; no MCA type may appear anywhere in `src/main/java` (enforced by `NoMcaStaticLinkTest`). Every MCA class and member is resolved by name at runtime by `compat/mca/McaBinding`, so one jar works across MCA's package-root migrations.
-- **MCA: Reputation** - optional companion, resolved by name at runtime. Compiles only when `../MCAReputation_1.21.1/build/classes/java/main` exists; override that path with `-PmcaReputationClasses=<dir>` to build against a snapshot instead of a sibling checkout. Pass `-PrequireReputation=true` to force the build to fail if it is absent.
-- **MCA: Quests** - optional integration, resolved by name at runtime. Publishes bounties as guard-given contracts. Compiles only when `../MCAQuests_1.21.1/build/classes/java/main` exists; override that path with `-PmcaQuestsClasses=<dir>`. Pass `-PrequireQuests=true` to force the build to fail if it is absent.
+- **MCA: Reputation** - optional companion, resolved by name at runtime. Gradle uses the checksum-pinned compile-only API in `libs/api`. Use `-PmcaReputationClasses=<dir>` to compile against a development snapshot.
+- **MCA: Quests** - optional integration, resolved by name at runtime. Publishes bounties as guard-given contracts. Gradle uses the checksum-pinned compile-only API in `libs/api`. Use `-PmcaQuestsClasses=<dir>` for a development snapshot.
 - **Locks Reforged** - optional fence pricing and native cuff lockpicking. The isolated cuff menu compiles against `../Locks_Reforged_1.21.1/build/classes/java/main` (override with `-PlocksClasses=...`); release builds must set `-PrequireLocks=true`. Runtime presence is checked before loading the adapter. `-PlocksRuntimeJar=...` enables real-mod integration runs without bundling it.
 - **Townstead** - optional settlement companion, resolved entirely by reflection through
   `compat/TownsteadBridge`; absent is the silent, normal path. Never on the compile classpath: the
@@ -97,17 +97,19 @@ network item audio command config util  plumbing
 
 - Registration is imperative on the MOD bus in the `McaCrime` constructor. DeferredRegisters for items and creative tabs are attached in `item/CrimeItems.register`; villager professions are registered in `job/CriminalProfessions.register`. Gameplay handlers are `@EventBusSubscriber` (inherits FORGE bus) or on the mod bus. NeoForge uses a different annotation system; check the imports (`net.neoforged.*`).
 - Config is hand-written `ModConfigSpec`, **COMMON + CLIENT only, no SERVER spec**: common is server-authoritative, client is presentation only. `config/ConfigValidator` runs at setup and on every reload. 0.7.2 adds the common `[maskStation]` (`enableMaskStationCrafting`, `enableMaskRestyling`) and `[sandBottle]` sections, `memory.emptyHandApologyMode`, and client `sandParticles`. Seventeen COMMON settings can be owned by the world's game rules (0.7.9): read them through `config/CrimeWorldSettings.resolve(server)`, never straight from `McaCrimeConfig`, and call `CrimeWorldSettings.invalidate()` after changing one in a test, because the answer is memoized per tick.
-- Four mixin configs, all declared by `[[mixins]]` blocks in
+- Five mixin configs, all declared by `[[mixins]]` blocks in
   `src/main/resources/META-INF/neoforge.mods.toml` (NeoForge does not honour the Forge-era
-  `MixinConfigs` manifest attribute), and `checkJarContents` asserts exactly those four and no refmap
+  `MixinConfigs` manifest attribute), and `checkJarContents` asserts exactly those five and no refmap
   in any. `mcacrime.locks.mixins.json` (0.8.0 review) is `required: false`: a `@Pseudo` marker on Locks
   Reforged's lock-picking menu and `mixin/locks/LocksPickMixinPlugin`, which verifies the menu's layout
   (every NeoForge build commits in `commitUnlock`) before `locks/LocksPickInstrumentation` inserts three
   static calls into `locks/ForeignPickHook`. Nothing but the marker and the plugin may live in
   `mixin/locks`: Mixin refuses to load any other class of a declared mixin package, which
   `MixinConfigTest.theLocksMixinPackageHoldsOnlyTheMarkerAndThePlugin` enforces.
-  `LocksPickMixinTargetTest` replays the probe and instrumentation against the sibling
-  `../Locks_Reforged_1.21.1/build/libs` jars, or `-PlocksProbeJars=<a.jar>,<b.jar>`. `mcacrime.mixins.json` is required and targets **vanilla classes only**.
+  `LocksPickMixinTargetTest` replays the probe and instrumentation against a pinned published jar or
+  `-PlocksProbeJars=<a.jar>,<b.jar>`. `mcacrime.mixins.json` is required and targets vanilla classes only.
+  `mcacrime.neoforge.mixins.json` is required and wraps block item capability lookups so cached
+  automation handlers continue checking the current padlock.
   `mcacrime.mca.mixins.json` (0.7.7) is `required: false`, gated by `mixin/mca/McaJusticeMixinPlugin`,
   which matches MCA's `VillagerEntityMCA.hurt`/`die`, `Relationship.onTragedy` and (0.7.9)
   `PlayerSaveData`'s inbox, constructor, `save`, `sendMail` and `getMail` by name and exact descriptor

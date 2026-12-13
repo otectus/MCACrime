@@ -5,6 +5,72 @@ All notable changes to MCA: Crime.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.7]
+
+**World schema 20** · **Network protocol 25** · **Minecraft 1.21.1 / NeoForge** (cross-version feature parity with **1.20.1 / Forge**).
+
+### Added
+- **Permanent village jail commissioning & settlement compatibility architecture (`facility/*`):**
+  - Added multi-biome and modded jail templates (`plains_watchhouse`, `plains_compact`, `desert_gatehouse`, `desert_compact`, `savanna_veranda`, `savanna_compact`, `taiga_gable`, `taiga_compact`, `snowy_lodge`, `snowy_compact`, `jungle_stilts`, `swamp_boardwalk`, `cherry_watchhouse`, `cave_bastion`, `sky_watchplatform`, `end_watchtower`) with explicit cell bounds, doors, hinges, stand coordinates, release points, and approach paths (`permanentCellsPerJail` = `1..2`, default `2`).
+  - Added structure-start + MCA settlement discovery and identity reconciliation (`VillageDiscoveryHandler`, `SettlementIdentityResolver`) with durable per-dimension records, deferred abandoned-village intake (`DEFERRED_ABANDONED`, overridden safely for living cities with optional abandoned wings), and server-tick-bounded deterministic multi-pass search (`JailSiteFinder`) honoring slopes, waterfront piers, cantilevered sky docking, cave floors, claims, Townstead buildings, and protected blocks/entities.
+  - Added data-driven `data/<ns>/mcacrime/village_rules/*.json` and `jail_templates/*.json` plus sample datapack under `docs/examples/custom-village-jail-datapack/`.
+  - Added `/crime facility settlements [filter]`, `/crime facility retry [here|<target>]`, and opt-in `/crime facility backfill <preview|status|start|stop>`, plus `[jail].emergencyTemporaryFallback` and scaled storage/indexing beyond `512` jails (`MAX_JOURNAL = 4096`).
+- **Complete NPC kidnapping & MCA family ransom (`npccrime/*`, `ransom/*`):**
+  - Opted-in NPC kidnappings (`enableNpcCrime` + `kidnappers` + `kidnapPlayers`) preserve surprise capture while trading or browsing inventory (safe `ContainerReconciler` reconciliation with `sendAllDataToRemote()`), apply system-issued `mcacrime:duck_tape_head` (`npcKidnapApplyHeadTape = true`) and `mcacrime:duck_tape_arms` (+ optional leg tape), escort to a reachable destination, visibly watch/react during holding, and enforce a capture-anchored hard deadline (`playerCaptivityMaxTicks` / `villagerCaptivityMaxTicks`).
+  - Unified captive escape in strict `head -> arms -> legs` order across key input, Captive Panel, and `/crime escape`, immediately unlocking `/crime callhelp` upon mouth-tape removal (`captiveCallForHelpCooldownTicks`, `captiveCallForHelpRadius`, `headTapeMufflesTextChat = false` default).
+  - Added tracked single-demand NPC kidnapping ransoms (`enableNpcKidnapRansom`, `enableNpcFamilyAutoPay`, `npcFamilyRansomResponseTicks`, `npcRansomLoyaltyThreshold`), `VillagerPurse` finite household savings for autonomous loyal MCA NPC relative payouts, human `/crime declineransom`, and atomic receipt/race-protected settlement.
+- **Case management & Village News v2 (`cases/*`, `news/*`):**
+  - Added Schema `20` `CaseManagement` side-store (`Resolution.DISMISSED`, `/crime cases` admin command suite, `/crime cases repair`, `CaseRegistryScreen`, `K` keybind, `/crime reports`), contextual Village News v2 (`/crime news category`, escape superseding, `news.publicNameAnonymization`), `cases.postSceneNpcGuardArrests`, and `18` per-world game rules (`mcaCrimeCaseExpiryDays`).
+
+### Fixed
+- Fixed `NpcCrimeDirector.validateActiveCaptivity` mistakenly matching the captor's own `NPC_CRIME` activity claim (`isPreemptedByOtherActivity`), which previously aborted live captivities immediately on `ESCORTING`/`HOLDING`.
+- Fixed `JailSiteFinder` stopping early inside inner rings and skipping outer odd/even plots; replaced with full-coverage 3-pass stride iteration and transient `WAITING_FOR_CHUNKS` fast retry instead of `24,000`-tick delays.
+- Fixed superflat/low-altitude preflight checks, `WATERFRONT` ocean-floor slope rejection, `SKY` bridge/gangplank docking, and non-surface template selection priority.
+
+## [0.9.6]
+
+### Fixed
+
+- Kept each temporary cell’s terrain restoration queued until its own blocks can be restored, even if the prisoner is booked again, restoration is interrupted, or its dimension is temporarily unavailable.
+- Checked occupancy and lawful custody before resuming a paused jail sentence. Automatic jail construction now checks spawn protection, FTB Chunks, Open Parties and Claims, and other protections registered through the jail construction event.
+- Fixed serious NPC crime scheduling so loaded villages and active episodes receive turns, and each eligible crime type has an equal chance when another type is unavailable. The nonlethal damage limit follows the director’s hit through the loader’s damage event.
+- Restored configured Red-band targeting and the masked pursuit triggered by an eyewitness guard. An ordinary mask can prompt a question without creating grounds for combat on its own.
+- Recognized active MCA: Mob Compat residents and law enforcement through the optional companion API, with the native actor handling physical interactions and its character identity available in the case record.
+- Improved report pagination and text layout in smaller windows.
+- Guard refusals now show a single chat notice. MCA: Reputation falls back to local standing when it declines Crime writes, and NeoForge block inventory handlers respect padlocks after they have been cached.
+- Brought guard patrol cooldowns, handover checks, and downed-subject detention handling in line with Forge.
+
+## [0.9.5]
+
+**World schema 19** (unchanged) · **Network protocol 24** (unchanged) · **Minecraft 1.21.1 / NeoForge**. No setting was added,
+renamed or given a new default; existing worlds and configs load cleanly.
+
+### Fixed
+- **Fixed a server tick crash (`ConcurrentModificationException` in `NpcEscrowDelivery.tick`).** Returning stolen goods
+  to villagers walked the live escrow table while delivering, and a delivery that gave a villager everything back
+  removed its lot mid-walk, crashing the server. It typically struck in the evening, when robbed villagers came home
+  into loaded chunks, and could repeat after every reload until the lot was delivered. The pass now snapshots the
+  owners first; covered by `NpcEscrowDeliveryConcurrencyTest`. The property-transfer watcher tick
+  (`PropertyLawHandlers`) was hardened against the same pattern.
+- **Prevented GUI text from overflowing off panels and HUD frames across locales and custom resource-pack fonts.**
+  - Added the shared `ScreenText` helper for bounded single-line truncation (`fit`, `drawFitted`, `drawFittedCentered`)
+    and bounded multi-line wrapping (`drawWrapped`, `drawWrappedCentered`).
+  - **Report screens (`PlayerReportScreen`, `PlayerReportsScreen`):** Wrapped and centred the empty-state notice inside the
+    panel bounds (fixing long messages such as `mcacrime.report.empty` running past both edges of the "Report a crime"
+    window), fitted titles, columns, and pagination text, and added truncated footer/row hover tooltips rendered after
+    widgets.
+  - **Frisking, Bail, Royal Decree, Player Card, and Field Guide:** Dynamically sized `FriskingScreen` height for wrapped
+    legend text, aligned and sized `FamilyBailScreen` columns and panel height with hover tooltips for truncated values,
+    expanded `RoyalDecreeScreen` for wrapped decree terms and empty-column messages, dynamically widened `PlayerCardPanel`
+    within available screen space while fitting every line, and updated `FieldGuideScreen` to fit chapter titles and wrap
+    related-chapter link rows, empty-search text, and recipe labels.
+  - **Hardened remaining screens, widgets, and HUD:** Bounded and wrapped text in `CrimeConfirmationScreen`,
+    `GuardChallengeScreen`, `CrimeInteractionScreen`, `CaptiveActionScreen`, `CaseDossierScreen`,
+    `SelfRestraintScreen`, `CrimeConfigScreen`, `LockpickScreen`, `MaskStationScreen`, `CrimeHeaderWidget`, and
+    `RestraintHudSection`.
+- **Regression coverage:** Added `ScreenTextLayoutTest` covering `ScreenText` layout math and verifying via bytecode
+  inspection that no screen calls unbounded `GuiGraphics#drawCenteredString`.
+
 ## [0.9.4]
 
 **World schema 19** (unchanged) · **Network protocol 24** (unchanged) · **Minecraft 1.21.1 / NeoForge**. No setting was added,

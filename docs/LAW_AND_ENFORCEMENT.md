@@ -99,7 +99,7 @@ Villagers do not immediately suffer total amnesia after escaping a fight. Instea
 
 ## Combat Rules, Self-Defense & Outlaws
 
-- **Thief Defense & Combat Policy (`villageJustice.thiefCombatPolicy`):** Controls when force against Street Thieves is lawful (`thiefDefenseGraceTicks = 1200` ticks / 1 real minute after being mugged; default policy `ALL_THIEVES`, alongside stricter `AGGRESSOR_OR_WITNESSED` options). Attacking a Town Guard is always `assault_guard`.
+- **Thief Defense & Combat Policy (`villageJustice.thiefCombatPolicy`):** Controls when force against Street Thieves is lawful (`thiefDefenseGraceTicks = 1200` ticks / 1 real minute after being mugged; default policy `ALL_THIEVES`, alongside stricter `NORMAL_LAW` and `EVIDENCE_REQUIRED` options). Attacking a Town Guard is always `assault_guard`.
 - **Outlaw Combat (`enforcement.outlawCombatLegal = true`):** Attacking or killing an Outlaw (Red-band player or restrained/active Outlaw villager not already in custody) incurs no charges, Karma loss, Heat, or guard response by default (separate from `redIsLegalTarget = false`, which controls whether guards proactively hunt Red-band players without Wanted Heat, and `pvpCountsAsCrime = false` for non-outlaw players).
 - **Guards & Pursuit (`guardAggroRadius = 16.0`):** Guards challenge Wanted targets (`Heat >= 50`), enforce `resistingArrestTicks` (`2400`), subdue offenders non-lethally when masked unless lethal force is allowed (`maskedOffenderLethalForce = false`), and villagers within `villagerFleeRadius` (`10.0`) flee Outlaws (`enableVillagerFlee = true`).
 
@@ -109,15 +109,24 @@ Villagers do not immediately suffer total amnesia after escaping a fight. Instea
 
 MCA: Crime tracks an authoritative audit trail for every village incident (`ledger`, `reports`, `evidence`):
 
+### Case Registry Screen & Player Access
+All players can open the **Case Registry Screen** (`CaseRegistryScreen`) without operator privileges or optional mods:
+- **How to open:** Choose **Inspect Village Cases** from an MCA villager/guard interaction menu, press the **`K`** keybind (rebindable in Controls), or run **`/crime reports`** (opens directly to the `My Reports` tab).
+- **Tabs & views:** Browse **Village Docket** (open/active public incidents), **My Reports** (reports you filed, filtered so your statement never reveals other witnesses' attachments), **My Record** (your own cases/warrants), and **Jails & History** (settled history + publicly disclosed holding facilities with direction/distance).
+- **Privacy & anti-leak enforcement:** The server computes every page and detail view through `CaseAccessPolicy` before networking. Cases marked `UNIDENTIFIED`, `LEAD_ONLY`, or `IDENTIFIED_INTERNAL` never expose suspect names or UUIDs in public rows, search results, or wire buffers. Public display names follow `news.publicNameAnonymization` (`NONE` by default; configurable to `PLAYERS` or `ALL`).
+- **Post-scene guard response:** When `cases.postSceneNpcGuardArrests = true`, loaded village guards can pursue and apprehend publicly identified NPC suspects on reported cases even after the live crime-scene timer expires.
+- When **MCA: Conversations** is installed, opening **Inspect Village Cases** with an MCA villager plays an optional flavor greeting alongside the authoritative screen.
+
 ### Filing Player Crime Reports
 Did a wandering Thief mug you, or did an NPC break into a neighbor's chest?
 - Talk to a witness or Town Guard using the **Crime** menu and choose **Report Crime**, or run **`/crime report`** while aiming at the suspect/witness/guard.
-- Run **`/crime reports`** to check open reports you filed and see how guards responded.
+- Run **`/crime reports`** to open your personal report docket directly in the Case Registry screen.
 
 ### Village News (`/mca mail` & `/crime news`)
-When `villageNews` (and Townstead's Chronicle integration if installed) is active:
-- Settlements periodically summarize major arrests, jailbreaks, decrees, civic service, and serious NPC crimes as crisp **village news bulletins**.
-- Players can view bulletins through MCA mail or toggle subscriptions with `/crime news on`, `/crime news off`, and `/crime news status`.
+When `villageJustice.enableCrimeNews` is active:
+- Settlements deliver structured, localized **village news bulletins** containing jurisdiction, sequential case number, in-game day, attribution state (naming suspects only when permitted), clear distinction between **apprehension in the field** vs. **confirmed imprisonment in a named jail**, escapes, and final outcomes (dismissal/release/fines/sentences).
+- Prisoner escapes trigger urgent delivery (`news.urgentEscapeBypass = true`) with per-suspect/village cooldown and automatically supersede stale queued custody notices before delivery while leaving already-delivered letters intact.
+- Players can toggle overall delivery with `/crime news on | off | status`, mute/enable individual categories via `/crime news category <reports|arrests|escapes|outcomes> <on|off>`, or adjust all five news switches directly from the Case Registry screen.
 
 ### Case Ledger & Physical Evidence (`/crime evidence`)
 Every recorded offense creates a **Case ID** (visible by short prefix in `/crime evidence cases` or to operators via `/crime ledger <player>`):

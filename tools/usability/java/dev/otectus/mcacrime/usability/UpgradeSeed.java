@@ -86,6 +86,16 @@ final class UpgradeSeed {
     }
 
     void run() {
+        try {
+            Class.forName("dev.otectus.mcacrime.facility.PermanentJailStore", false, getClass().getClassLoader());
+            var jails = data.store(dev.otectus.mcacrime.facility.PermanentJailStore.class);
+            state.setProperty("jail.policy", jails.policy().name());
+            state.setProperty("jail.autoCommission", Boolean.toString(jails.autoCommission()));
+        } catch (ClassNotFoundException legacy) {
+            state.setProperty("jail.policy", "LEGACY_TEMPORARY");
+            state.setProperty("jail.autoCommission", "false");
+        }
+
         f.arena(16, 60, 50, 80, Y);
         f.arena(64, 120, 12, 44, Y);
         out.check("upgrade seed: two locks, their keys, a ring, a raw and a baked mold, stored by the old release", this::keys);

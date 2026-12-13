@@ -158,7 +158,9 @@ public final class PropertyLawHandlers {
             return;
         }
         List<UUID> finished = new ArrayList<>();
-        for (Map.Entry<UUID, ContainerTransferWatcher> entry : WATCHERS.entrySet()) {
+        // A snapshot: process() commits crimes, and anything downstream that closes the player's menu
+        // would remove from WATCHERS mid-walk (the NpcEscrowDelivery crash pattern, 0.9.5).
+        for (Map.Entry<UUID, ContainerTransferWatcher> entry : List.copyOf(WATCHERS.entrySet())) {
             ServerPlayer player = event.getServer().getPlayerList().getPlayer(entry.getKey());
             ContainerTransferWatcher watcher = entry.getValue();
             if (player == null || !watcher.watching(player)) {

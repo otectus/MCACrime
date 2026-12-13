@@ -105,6 +105,7 @@ public final class McaCrime {
                 // Capitals re-binds for the same reason: [capitals] enabled may have changed either way.
                 dev.otectus.mcacrime.compat.CapitalsBridge.reload();
             }
+            dev.otectus.mcacrime.config.CrimeWorldSettings.invalidate();
             ConfigValidator.validateCurrentConfig().forEach(problem ->
                     LOGGER.warn("MCA: Crime config reload: {}", problem));
             dev.otectus.mcacrime.detect.EntitySelectors.invalidate();

@@ -164,6 +164,9 @@ public final class WarrantService {
         CrimeDebug.crime("warrant {} for {} rev {}", warrant.open() ? "opened" : "closed", id, warrant.revision());
         NeoForge.EVENT_BUS.post(new WarrantChangedEvent(id, warrant,
                 warrant.open() ? WarrantChangedEvent.Change.OPENED : WarrantChangedEvent.Change.CLOSED));
+        if (warrant.open()) {
+            dev.otectus.mcacrime.news.CrimeNewsService.onWarrantIssued(server, warrant, now);
+        }
     }
 
     @SubscribeEvent
@@ -186,5 +189,26 @@ public final class WarrantService {
         data.putWarrant(warrant);
         CrimeDebug.crime("warrant revised for {} to rev {} ({})", id, warrant.revision(), warrant.topOffense());
         NeoForge.EVENT_BUS.post(new WarrantChangedEvent(id, warrant, WarrantChangedEvent.Change.REVISED));
+    }
+
+    /**
+     * Administratively closes an offender's open warrant without incrementing {@code priorWarrants}.
+     * Used when charges are dismissed rather than extinguished by payment or sentence service.
+     */
+    public static boolean closeAdministratively(@Nullable MinecraftServer server, @Nullable UUID offender, long now) {
+        if (server == null || offender == null
+                || !dev.otectus.mcacrime.state.world.ServerMutationGate.allows(server)) {
+            return false;
+        }
+        CrimeWorldData data = CrimeWorldData.get(server);
+        Warrant current = data.warrant(offender);
+        if (current == null || !current.open()) {
+            return false;
+        }
+        Warrant closed = current.closed(now);
+        data.putWarrant(closed);
+        CrimeDebug.crime("warrant administratively closed for {} rev {}", offender, closed.revision());
+        NeoForge.EVENT_BUS.post(new WarrantChangedEvent(offender, closed, WarrantChangedEvent.Change.CLOSED));
+        return true;
     }
 }

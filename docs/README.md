@@ -1,6 +1,6 @@
 # MCA: Crime Documentation
 
-Welcome to the documentation hub for **MCA: Crime** (`mcacrime`), supporting **Minecraft 1.20.1 (Forge `0.9.0`)** and **Minecraft 1.21.1 (NeoForge `0.9.0`)** atop MCA Reborn and GeckoLib.
+Welcome to the documentation hub for **MCA: Crime** (`mcacrime`), supporting **Minecraft 1.20.1 (Forge `0.9.7`)** and **Minecraft 1.21.1 (NeoForge `0.9.7`)** atop MCA Reborn and GeckoLib.
 
 ## For players
 
@@ -17,7 +17,7 @@ Welcome to the documentation hub for **MCA: Crime** (`mcacrime`), supporting **M
 | Guide | What it covers |
 |---|---|
 | [Commands](COMMANDS.md) | Every `/crime` command, subcommand, target rule, and permission level (`0`, `2`, `3`, plus dynamic Capitals ruler decrees) |
-| [Configuration](CONFIGURATION.md) | Config file locations, live reloads, `defaultconfigs/`, restraint presets, 17 world game rules & all 551 keys |
-| [Compatibility & Integrations](COMPATIBILITY.md) | Companion adapters for MCA: Reputation, Townstead, Quests, Capitals, Kingdoms, Locks Reforged, Exposure, Epic Fight & Cuffed |
+| [Configuration](CONFIGURATION.md) | Config file locations (`config/mcacrime-common.toml`), live reloads, restraint presets, 18 world game rules (+ master toggle) & all 573 keys |
+| [Compatibility & Integrations](COMPATIBILITY.md) | Companion adapters for MCA: Reputation, Townstead, MCA: Mob Compatibility, Quests, Capitals, Kingdoms, Locks Reforged, Exposure, Epic Fight, Cuffed & village overhaul generators |
 | [Pack Authors & Datapacks](PACK_AUTHORS.md) | Datapack & resource pack JSON schemas with copy-pasteable examples, tags, Java API summary & 1.21.1 port differences |
-| [Upgrading & Recovery](MIGRATION.md) | World schema 19 migration, release milestones, safe mod uninstall checklist & `/crime repair` / `/crime recovery` workflows |
+| [Upgrading & Recovery](MIGRATION.md) | World schema 20 migration, release milestones, safe mod uninstall checklist & `/crime repair` / `/crime recovery` workflows |

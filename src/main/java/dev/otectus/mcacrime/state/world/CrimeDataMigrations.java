@@ -151,7 +151,12 @@ public final class CrimeDataMigrations {
      * commissioned on its own.
      */
     public static final int SCHEMA_REVIEW_080 = 19;
-    public static final int CURRENT_SCHEMA = SCHEMA_REVIEW_080;
+    /**
+     * 0.9.7 case management and village news v2: sequential per-jurisdiction case numbers, public attribution
+     * state, case metadata sidecar, admin audit log, offline/unloaded reconcile queue, and news category controls.
+     */
+    public static final int SCHEMA_CASES_AND_NEWS_097 = 20;
+    public static final int CURRENT_SCHEMA = SCHEMA_CASES_AND_NEWS_097;
 
     /** Root NBT key holding the schema integer. Absent means 0. */
     public static final String TAG_SCHEMA = "schema";
@@ -231,6 +236,9 @@ public final class CrimeDataMigrations {
         }
         if (schema < 19) {
             working = v18to19(working);
+        }
+        if (schema < 20) {
+            working = v19to20(working);
         }
         working.putInt(TAG_SCHEMA, CURRENT_SCHEMA);
         return working;
@@ -715,6 +723,120 @@ public final class CrimeDataMigrations {
         }
         out.putBoolean("jailPolicyInitialized", true);
         out.putInt(TAG_SCHEMA, SCHEMA_REVIEW_080);
+        return out;
+    }
+
+    /**
+     * 0.9.7 (schema 20): backfills sequential per-jurisdiction case numbers and public attribution
+     * metadata from existing ledger rows and filed reports without fabricating unknown identities.
+     */
+    public static CompoundTag v19to20(CompoundTag in) {
+        CompoundTag out = in.copy();
+        ListTag ledger = out.getList("ledger", Tag.TAG_COMPOUND);
+        if (!ledger.isEmpty() && !out.contains("caseMeta", Tag.TAG_LIST)) {
+            java.util.Set<UUID> warrantedRecords = new java.util.HashSet<>();
+            ListTag warrants = out.getList("warrants", Tag.TAG_COMPOUND);
+            for (int i = 0; i < warrants.size(); i++) {
+                ListTag recList = warrants.getCompound(i).getList("records", Tag.TAG_COMPOUND);
+                for (int j = 0; j < recList.size(); j++) {
+                    CompoundTag r = recList.getCompound(j);
+                    if (r.hasUUID("id")) {
+                        warrantedRecords.add(r.getUUID("id"));
+                    }
+                }
+            }
+            java.util.Map<UUID, java.util.List<CompoundTag>> reportsByIncident = new java.util.HashMap<>();
+            ListTag reports = out.getList("reports", Tag.TAG_COMPOUND);
+            for (int i = 0; i < reports.size(); i++) {
+                CompoundTag rep = reports.getCompound(i);
+                if (rep.hasUUID("incident")) {
+                    reportsByIncident.computeIfAbsent(rep.getUUID("incident"), k -> new java.util.ArrayList<>())
+                            .add(rep);
+                }
+            }
+            record LedgerEntry(int order, long committedAt, UUID id, CompoundTag tag) {}
+            java.util.List<LedgerEntry> entries = new java.util.ArrayList<>(ledger.size());
+            for (int i = 0; i < ledger.size(); i++) {
+                CompoundTag row = ledger.getCompound(i);
+                if (!row.hasUUID("id")) {
+                    continue;
+                }
+                entries.add(new LedgerEntry(i, row.getLong("timeCommitted"), row.getUUID("id"), row));
+            }
+            entries.sort(java.util.Comparator.comparingLong(LedgerEntry::committedAt)
+                    .thenComparing(e -> e.id().toString()));
+            java.util.Map<String, Integer> nextByScope = new java.util.LinkedHashMap<>();
+            ListTag metaList = new ListTag();
+            for (LedgerEntry entry : entries) {
+                CompoundTag row = entry.tag();
+                String scopeKey = "wilderness";
+                if (row.contains("community", Tag.TAG_COMPOUND)) {
+                    scopeKey = CrimeCommunityKey.load(row.getCompound("community"))
+                            .map(CrimeCommunityKey::asString).orElse("wilderness");
+                }
+                int caseNum = nextByScope.getOrDefault(scopeKey, 1);
+                nextByScope.put(scopeKey, caseNum + 1);
+
+                UUID offender = row.hasUUID("offender") ? row.getUUID("offender") : null;
+                boolean publicId = row.hasUUID("sentenceId") || warrantedRecords.contains(entry.id());
+                String resolution = row.getString("resolution");
+                if ("SERVED".equalsIgnoreCase(resolution) || "FINED".equalsIgnoreCase(resolution)
+                        || "PARDONED".equalsIgnoreCase(resolution) || "DISMISSED".equalsIgnoreCase(resolution)) {
+                    publicId = true;
+                }
+                CompoundTag ctx = row.contains("context", Tag.TAG_COMPOUND)
+                        ? row.getCompound("context") : new CompoundTag();
+                String detection = ctx.getString(CrimeContext.DETECTION);
+                if ("jailbreak".equals(detection) || "cuff_escape".equals(detection) || "command".equals(detection)
+                        || "custody".equals(detection) || "guard_arrest".equals(detection)
+                        || "npc_snapshot".equals(detection)) {
+                    publicId = true;
+                }
+                boolean hasLead = false;
+                if (!publicId && offender != null) {
+                    for (CompoundTag rep : reportsByIncident.getOrDefault(entry.id(), java.util.List.of())) {
+                        if (rep.hasUUID("suspect")) {
+                            if (offender.equals(rep.getUUID("suspect")) && rep.getFloat("confidence") >= 0.6F) {
+                                publicId = true;
+                                break;
+                            }
+                            if (rep.getFloat("confidence") > 0.0F) {
+                                hasLead = true;
+                            }
+                        }
+                    }
+                }
+                var attribution = publicId
+                        ? dev.otectus.mcacrime.ledger.CaseMetadata.Attribution.PUBLICLY_IDENTIFIED
+                        : (hasLead ? dev.otectus.mcacrime.ledger.CaseMetadata.Attribution.LEAD_ONLY
+                                : dev.otectus.mcacrime.ledger.CaseMetadata.Attribution.UNIDENTIFIED);
+                String victimName = ctx.getString(CrimeContext.VICTIM_NAME);
+                var meta = new dev.otectus.mcacrime.ledger.CaseMetadata(
+                        entry.id(), caseNum, scopeKey, attribution,
+                        publicId ? Math.max(0L, entry.committedAt()) : 0L,
+                        "", victimName, "", false, false, 0L, 0L, 0L, false, 0);
+                metaList.add(meta.save());
+            }
+            out.put("caseMeta", metaList);
+            CompoundTag numbers = new CompoundTag();
+            nextByScope.forEach(numbers::putInt);
+            out.put("caseNumbers", numbers);
+            if (!out.contains("caseWorldRevision")) {
+                out.putLong("caseWorldRevision", 1L);
+            }
+        }
+        if (out.contains("crimeNews", Tag.TAG_COMPOUND)) {
+            CompoundTag newsTag = out.getCompound("crimeNews");
+            ListTag subs = newsTag.getList("subscriptions", Tag.TAG_COMPOUND);
+            for (int i = 0; i < subs.size(); i++) {
+                CompoundTag sub = subs.getCompound(i);
+                if (!sub.contains("categories")) {
+                    sub.putInt("categories", 0x0F);
+                }
+            }
+            out.put("crimeNews", newsTag);
+        }
+        out.putInt(TAG_SCHEMA, SCHEMA_CASES_AND_NEWS_097);
         return out;
     }
 

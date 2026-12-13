@@ -21,6 +21,7 @@ public final class CrimeAttachmentLifecycle {
             newData.copyFrom(oldData);
             if (!event.isWasDeath()) {
                 newData.setMaskedPursuitUntilTick(oldData.getMaskedPursuitUntilTick());
+                newData.setMaskedPursuitDimension(oldData.getMaskedPursuitDimension());
             }
         }
     }

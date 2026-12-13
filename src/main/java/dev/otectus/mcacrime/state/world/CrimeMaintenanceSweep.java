@@ -77,6 +77,9 @@ public final class CrimeMaintenanceSweep {
 
         Result result = sweep(CrimeWorldData.get(server), gameTime / 24000L, gameTime,
                 activeThieves(), loadedEntities(server), Policy.fromConfig());
+        ageCaseMetadata(server, CrimeWorldData.get(server), gameTime,
+                McaCrimeConfig.COMMON.casesInvestigationExpiryDays.get(),
+                McaCrimeConfig.COMMON.casesArchiveAfterDays.get());
         // Royal decrees end on the same cadence: lapsed, capital gone, or the target raised to Noble
         // (0.7.8). Their enforcement checks the same rules on every read, so this is bookkeeping and
         // telling the target, never the thing that keeps an ended decree from being enforced.
@@ -207,10 +210,60 @@ public final class CrimeMaintenanceSweep {
     /** Drops the throttle so a second world in one session starts clean. */
     public static void clearAll() {
         lastRunAt = Long.MIN_VALUE;
+        dev.otectus.mcacrime.news.CrimeNewsService.clearAll();
     }
 
     /** Resets the sweep timer on server shutdown. */
     public static void reset() {
         clearAll();
+    }
+
+    /**
+     * Marks stale unidentified investigations as closed ({@code investigationClosed = true}) and
+     * archives old terminal cases ({@code archived = true}) cleanly without erasing history.
+     */
+    public static int ageCaseMetadata(CrimeWorldData data, long gameTime,
+                                      int investigationExpiryDays, int archiveAfterDays) {
+        return ageCaseMetadata(null, data, gameTime, investigationExpiryDays, archiveAfterDays);
+    }
+
+    public static int ageCaseMetadata(@javax.annotation.Nullable MinecraftServer server,
+                                      CrimeWorldData data, long gameTime,
+                                      int investigationExpiryDays, int archiveAfterDays) {
+        if (data == null || !dev.otectus.mcacrime.state.world.ServerMutationGate.allows(data)) {
+            return 0;
+        }
+        dev.otectus.mcacrime.ledger.CaseManagementStore cases =
+                data.store(dev.otectus.mcacrime.ledger.CaseManagementStore.class);
+        long expiryTicks = Math.max(1L, investigationExpiryDays) * 24_000L;
+        long archiveTicks = Math.max(1L, archiveAfterDays) * 24_000L;
+        int changed = 0;
+        for (dev.otectus.mcacrime.ledger.CrimeRecord record : data.allRecords()) {
+            dev.otectus.mcacrime.ledger.CaseMetadata meta = cases.metadata(record.id());
+            if (meta == null) {
+                continue;
+            }
+            if (record.actionable()) {
+                if (!meta.publiclyIdentified() && !meta.investigationClosed()
+                        && gameTime >= record.timeCommitted()
+                        && gameTime - record.timeCommitted() >= expiryTicks) {
+                    cases.putMetadata(meta.withInvestigationClosed(true));
+                    if (server != null) {
+                        dev.otectus.mcacrime.news.CrimeNewsService.onInvestigationClosed(server, record.id(), gameTime);
+                    }
+                    changed++;
+                }
+            } else if (!meta.archived()) {
+                long closedAt = record.timeCommitted();
+                if (!record.resolutionHistory().isEmpty()) {
+                    closedAt = record.resolutionHistory().get(record.resolutionHistory().size() - 1).gameTime();
+                }
+                if (gameTime >= closedAt && gameTime - closedAt >= archiveTicks) {
+                    cases.putMetadata(meta.withArchived(true, gameTime));
+                    changed++;
+                }
+            }
+        }
+        return changed;
     }
 }

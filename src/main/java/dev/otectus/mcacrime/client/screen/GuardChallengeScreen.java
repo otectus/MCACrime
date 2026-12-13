@@ -8,8 +8,8 @@ import dev.otectus.mcacrime.util.TickFormat;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 
 import java.util.UUID;
 
@@ -156,16 +156,16 @@ public final class GuardChallengeScreen extends Screen {
         // reads as decoration, so the red moves to a chip beside the title, where it reads as a state.
         CrimeSprites.chip(graphics, panelLeft + layout.panelWidth() - 18, panelTop + 7, URGENT, true);
 
-        graphics.drawString(font, title, panelLeft + 10, panelTop + layout.titleY(),
-                PanelColours.TEXT, false);
+        ScreenText.drawFitted(graphics, font, title, panelLeft + 10, panelTop + layout.titleY(),
+                layout.panelWidth() - 32, PanelColours.TEXT);
         if (challenge != null) {
-            graphics.drawString(font, challenge.guardName(), panelLeft + 10,
-                    panelTop + layout.guardNameY(), PanelColours.TEXT_MUTED, false);
-            graphics.drawString(font,
+            ScreenText.drawFitted(graphics, font, challenge.guardName(), panelLeft + 10,
+                    panelTop + layout.guardNameY(), layout.panelWidth() - 20, PanelColours.TEXT_MUTED);
+            ScreenText.drawFitted(graphics, font,
                     challenge.chargeCount() > 0
                             ? Component.translatable("gui.mcacrime.challenge.charges", challenge.chargeCount())
                             : Component.translatable("gui.mcacrime.challenge.detention"),
-                    panelLeft + 10, panelTop + layout.chargesY(), PanelColours.TEXT, false);
+                    panelLeft + 10, panelTop + layout.chargesY(), layout.panelWidth() - 20, PanelColours.TEXT);
         }
     }
 
@@ -174,9 +174,11 @@ public final class GuardChallengeScreen extends Screen {
         long remaining = ClientChallengeData.remainingTicks();
         Component countdown = Component.translatable("gui.mcacrime.challenge.remaining",
                 TickFormat.clock(remaining));
-        int countdownWidth = font.width(countdown);
+        int maxStatusW = layout.panelWidth() - 20;
+        FormattedCharSequence fittedCountdown = ScreenText.fit(font, countdown, maxStatusW);
+        int countdownWidth = font.width(fittedCountdown);
         int y = panelTop + layout.statusY();
-        graphics.drawString(font, countdown, panelLeft + layout.panelWidth() - 10 - countdownWidth, y,
+        graphics.drawString(font, fittedCountdown, panelLeft + layout.panelWidth() - 10 - countdownWidth, y,
                 remaining < URGENT_TICKS ? PanelColours.onPanel(URGENT) : PanelColours.TEXT_MUTED, false);
 
         if (challenge == null) {
@@ -186,9 +188,7 @@ public final class GuardChallengeScreen extends Screen {
                 challenge.jurisdiction());
         // The two share a line, so the village name yields to the countdown rather than running under
         // it: a truncated place name is readable, two overlapping strings are not.
-        int available = layout.panelWidth() - 20 - countdownWidth - 6;
-        graphics.drawString(font,
-                Language.getInstance().getVisualOrder(font.substrByWidth(jurisdiction, available)),
-                panelLeft + 10, y, PanelColours.TEXT_MUTED, false);
+        int available = Math.max(0, maxStatusW - countdownWidth - 6);
+        ScreenText.drawFitted(graphics, font, jurisdiction, panelLeft + 10, y, available, PanelColours.TEXT_MUTED);
     }
 }

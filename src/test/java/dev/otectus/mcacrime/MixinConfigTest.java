@@ -36,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class MixinConfigTest {
 
+    private static final Path NEOFORGE_CONFIG = TestPaths.resources("mcacrime.neoforge.mixins.json");
     private static final Path CONFIG = TestPaths.resources("mcacrime.mixins.json");
     private static final Path TOWNSTEAD_CONFIG = TestPaths.resources("mcacrime.townstead.mixins.json");
     /** The optional MCA heart-hook layer (0.7.7), plugin-gated like the Townstead one. */
@@ -83,6 +84,7 @@ class MixinConfigTest {
                 "RestraintContainerClickMixin",
                 "RestraintJumpMixin",
                 "RestraintPlayerActionMixin",
+                "RestraintTradeSelectMixin",
                 "SandSensingMixin",
                 "ThiefBrainMixin",
                 "ThiefGossipMixin",
@@ -157,7 +159,7 @@ class MixinConfigTest {
 
     @Test
     void everyListedMixinExistsOnDisk() {
-        for (Path config : List.of(CONFIG, TOWNSTEAD_CONFIG, MCA_CONFIG)) {
+        for (Path config : List.of(CONFIG, TOWNSTEAD_CONFIG, MCA_CONFIG, NEOFORGE_CONFIG)) {
             Path root = packageRoot(config);
             for (String name : allMixins(config)) {
                 Path source = root.resolve(name.replace('.', '/') + ".java");
@@ -197,6 +199,11 @@ class MixinConfigTest {
                                 + ", so it would never be applied");
                 assertFalse(main.contains(relative) || townstead.contains(relative),
                         name + " is an MCA hook and must not be in another config");
+                continue;
+            }
+            if (name.startsWith("neoforge.")) {
+                assertTrue(allMixins(NEOFORGE_CONFIG).contains(name.substring("neoforge.".length())));
+                assertFalse(main.contains(name));
                 continue;
             }
             if (name.startsWith("locks.")) {
@@ -356,7 +363,7 @@ class MixinConfigTest {
     @Test
     void bothConfigsAreDeclaredInTheModMetadata() {
         String toml = read(TestPaths.resources("META-INF", "neoforge.mods.toml"));
-        for (Path config : List.of(CONFIG, TOWNSTEAD_CONFIG, MCA_CONFIG, LOCKS_CONFIG)) {
+        for (Path config : List.of(CONFIG, TOWNSTEAD_CONFIG, MCA_CONFIG, LOCKS_CONFIG, NEOFORGE_CONFIG)) {
             String name = config.getFileName().toString();
             assertTrue(toml.contains("config=\"" + name + "\""),
                     name + " has no [[mixins]] block in neoforge.mods.toml, so it would never be read");
@@ -369,6 +376,7 @@ class MixinConfigTest {
         assertTrue(config(CONFIG).has("package"));
         assertTrue(config(TOWNSTEAD_CONFIG).has("package"));
         assertTrue(config(MCA_CONFIG).has("package"));
+        assertTrue(config(NEOFORGE_CONFIG).has("package"));
     }
 
     /**
@@ -385,7 +393,7 @@ class MixinConfigTest {
         List<String> offenders = new ArrayList<>();
         for (Path source : sourceFiles()) {
             String relative = MIXIN_SOURCE_ROOT.relativize(source).toString().replace('\\', '/');
-            if (relative.startsWith("townstead/") || relative.startsWith("mca/") || relative.startsWith("locks/")) {
+            if (relative.startsWith("townstead/") || relative.startsWith("mca/") || relative.startsWith("locks/") || relative.startsWith("neoforge/")) {
                 continue;
             }
             String text = read(source);
@@ -449,12 +457,13 @@ class MixinConfigTest {
 
     /** Where the mixins of {@code config} live on disk. */
     private static Path packageRoot(Path config) {
-        if (config.equals(MCA_CONFIG)) {
-            return MIXIN_SOURCE_ROOT.resolve("mca");
+        String packageName = config(config).get("package").getAsString();
+        String mixinPackage = "dev.otectus.mcacrime.mixin";
+        if (packageName.equals(mixinPackage)) {
+            return MIXIN_SOURCE_ROOT;
         }
-        return config.equals(TOWNSTEAD_CONFIG)
-                ? MIXIN_SOURCE_ROOT.resolve("townstead")
-                : MIXIN_SOURCE_ROOT;
+        assertTrue(packageName.startsWith(mixinPackage + "."), packageName);
+        return MIXIN_SOURCE_ROOT.resolve(packageName.substring(mixinPackage.length() + 1).replace('.', '/'));
     }
 
     private static JsonObject config(Path path) {

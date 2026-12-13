@@ -27,7 +27,9 @@ public final class CaseTransitions {
         return resolution == Resolution.SERVED
                 || resolution == Resolution.FINED
                 || resolution == Resolution.PARDONED
-                || resolution == Resolution.EXPIRED || resolution == Resolution.DECEASED;
+                || resolution == Resolution.EXPIRED
+                || resolution == Resolution.DECEASED
+                || resolution == Resolution.DISMISSED;
     }
 
     /**
@@ -36,6 +38,18 @@ public final class CaseTransitions {
      */
     public static boolean isActionable(Resolution resolution) {
         return resolution == Resolution.UNRESOLVED || resolution == Resolution.ESCAPED;
+    }
+
+    /** Whether an administrator may reopen a terminal case ({@code SERVED}/{@code FINED}/{@code DECEASED} require force). */
+    public static boolean canReopenAdmin(@javax.annotation.Nullable Resolution from, boolean force) {
+        if (from == null || isActionable(from)) {
+            return false;
+        }
+        return switch (from) {
+            case DISMISSED, EXPIRED, PARDONED -> true;
+            case SERVED, FINED, DECEASED -> force;
+            default -> false;
+        };
     }
 
     /**
@@ -55,7 +69,7 @@ public final class CaseTransitions {
             // Reopening a case is an administrative correction, never ordinary gameplay.
             return privileged;
         }
-        if (to == Resolution.PARDONED) {
+        if (to == Resolution.PARDONED || to == Resolution.DISMISSED) {
             return privileged && (from == Resolution.UNRESOLVED || from == Resolution.ESCAPED);
         }
         return switch (from) {
@@ -65,7 +79,7 @@ public final class CaseTransitions {
             case ESCAPED -> to == Resolution.FINED || to == Resolution.SERVED
                     || to == Resolution.EXPIRED || to == Resolution.DECEASED;
             // Already settled: only an operator may move it again.
-            case SERVED, FINED, PARDONED, EXPIRED, DECEASED -> privileged;
+            case SERVED, FINED, PARDONED, EXPIRED, DECEASED, DISMISSED -> privileged;
         };
     }
 

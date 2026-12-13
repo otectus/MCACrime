@@ -120,7 +120,11 @@ public final class RestraintServerEvents {
     @SubscribeEvent
     public static void onEntityJoin(net.neoforged.neoforge.event.entity.EntityJoinLevelEvent event) {
         if (event.getLevel().isClientSide() || !(event.getEntity() instanceof LivingEntity living)
-                || living.getServer() == null || !dev.otectus.mcacrime.effect.CrimeEffects.RESTRAINED.isBound()) {
+                || living.getServer() == null) {
+            return;
+        }
+        dev.otectus.mcacrime.ledger.CaseLifecycleService.drainPendingForNpc(living);
+        if (!dev.otectus.mcacrime.effect.CrimeEffects.RESTRAINED.isBound()) {
             return;
         }
         net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> badge = dev.otectus.mcacrime.effect.CrimeEffects.RESTRAINED;

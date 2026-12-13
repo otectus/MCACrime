@@ -267,6 +267,26 @@ public final class SurrenderService {
                     return new Authority(null, true);
                 }
             }
+            var store = dev.otectus.mcacrime.state.world.CrimeWorldData.get(player.getServer())
+                    .store(dev.otectus.mcacrime.facility.PermanentJailStore.class);
+            for (var pj : store.jailsIn(dim)) {
+                if (!pj.active()) {
+                    continue;
+                }
+                int r = (int) Math.ceil(radius);
+                if (pj.entrance().distSqr(player.blockPosition()) <= (double) r * r
+                        || pj.contains(dim, player.blockPosition())) {
+                    return new Authority(null, true);
+                }
+            }
+            for (var fac : dev.otectus.mcacrime.state.world.CrimeWorldData.get(player.getServer())
+                    .facilities(dev.otectus.mcacrime.facility.FacilityRole.JAIL_CELL)) {
+                if (fac.ref().dimension().equals(dim)
+                        && fac.anchor().distSqr(player.blockPosition()) <= radius * radius
+                        && dev.otectus.mcacrime.facility.CrimeFacilityService.validate(level, fac).usable()) {
+                    return new Authority(null, true);
+                }
+            }
         }
         return new Authority(null, false);
     }

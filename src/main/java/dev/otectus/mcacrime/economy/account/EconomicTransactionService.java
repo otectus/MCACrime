@@ -163,7 +163,118 @@ public final class EconomicTransactionService {
                 false, payer.getUUID(), recipient.getUUID(), now).delivered();
     }
 
+    /** A villager's funded household savings purse paying into an NPC captor's escrow account. All-or-nothing. */
+    public static TransactionReceipt transferVillagerSavingsToNpcEscrow(
+            CrimeWorldData world, UUID transactionId, TransactionReason reason,
+            UUID payerVillager, VillagerPurse savings, UUID npcCaptor, long amount, long now) {
+        Currency currency = Currencies.active();
+        String provider = currency.id().toString();
+        if (world == null || payerVillager == null || savings == null || npcCaptor == null || amount <= 0L) {
+            return new TransactionReceipt(transactionId, TransactionReceipt.State.REJECTED, provider,
+                    Math.max(0L, amount), reason, payerVillager, npcCaptor, 0L, now);
+        }
+        return transfer(world, transactionId, reason, provider,
+                savingsToEscrowAccess(world, savings, npcCaptor),
+                amount, false, payerVillager, npcCaptor, now);
+    }
+
+    /** A human player paying into an NPC captor's escrow account. All-or-nothing. */
+    public static TransactionReceipt transferPlayerToNpcEscrow(
+            CrimeWorldData world, UUID transactionId, TransactionReason reason,
+            ServerPlayer payer, UUID npcCaptor, long amount, long now) {
+        Currency currency = Currencies.active();
+        String provider = currency.id().toString();
+        if (world == null || payer == null || npcCaptor == null || amount <= 0L) {
+            return new TransactionReceipt(transactionId, TransactionReceipt.State.REJECTED, provider,
+                    Math.max(0L, amount), reason, payer == null ? null : payer.getUUID(), npcCaptor, 0L, now);
+        }
+        return transfer(world, transactionId, reason, provider,
+                playerToEscrowAccess(world, payer, npcCaptor, currency),
+                amount, false, payer.getUUID(), npcCaptor, now);
+    }
+
+    /** A village treasury paying into an NPC captor's escrow account. All-or-nothing. */
+    public static TransactionReceipt transferTreasuryToNpcEscrow(
+            CrimeWorldData world, UUID transactionId, TransactionReason reason,
+            String treasury, long initialBalance, UUID npcCaptor, long amount, long now) {
+        Currency currency = Currencies.active();
+        String provider = currency.id().toString();
+        if (world == null || treasury == null || npcCaptor == null || amount <= 0L) {
+            return new TransactionReceipt(transactionId, TransactionReceipt.State.REJECTED, provider,
+                    Math.max(0L, amount), reason, null, npcCaptor, 0L, now);
+        }
+        return transfer(world, transactionId, reason, provider,
+                treasuryToEscrowAccess(world, treasury, initialBalance, npcCaptor),
+                amount, false, null, npcCaptor, now);
+    }
+
     // ------------------------------------------------------------------ bindings
+
+    private static PurseAccess savingsToEscrowAccess(CrimeWorldData world, VillagerPurse savings, UUID npcCaptor) {
+        return new PurseAccess() {
+            @Override
+            public long available() {
+                return Math.max(0L, savings.balance());
+            }
+
+            @Override
+            public long debit(long amount, TransactionReason reason) {
+                if (amount > Integer.MAX_VALUE || savings.balance() < amount) {
+                    return 0L;
+                }
+                int withdrawn = savings.withdraw((int) amount);
+                if (withdrawn > 0) {
+                    world.setDirty();
+                }
+                return withdrawn;
+            }
+
+            @Override
+            public boolean credit(long amount, TransactionReason reason) {
+                return world.creditNpcRansomEscrow(npcCaptor, amount);
+            }
+        };
+    }
+
+    private static PurseAccess playerToEscrowAccess(CrimeWorldData world, ServerPlayer payer,
+                                                     UUID npcCaptor, Currency currency) {
+        return new PurseAccess() {
+            @Override
+            public long available() {
+                return currency.balance(payer);
+            }
+
+            @Override
+            public long debit(long amount, TransactionReason reason) {
+                return currency.tryCharge(payer, amount, reason) ? amount : 0L;
+            }
+
+            @Override
+            public boolean credit(long amount, TransactionReason reason) {
+                return world.creditNpcRansomEscrow(npcCaptor, amount);
+            }
+        };
+    }
+
+    private static PurseAccess treasuryToEscrowAccess(CrimeWorldData world, String treasury,
+                                                       long initialBalance, UUID npcCaptor) {
+        return new PurseAccess() {
+            @Override
+            public long available() {
+                return world.treasuryBalance(treasury, initialBalance);
+            }
+
+            @Override
+            public long debit(long amount, TransactionReason reason) {
+                return world.withdrawTreasury(treasury, amount, initialBalance) ? amount : 0L;
+            }
+
+            @Override
+            public boolean credit(long amount, TransactionReason reason) {
+                return world.creditNpcRansomEscrow(npcCaptor, amount);
+            }
+        };
+    }
 
     private static PurseAccess purseAccess(VillagerPurse purse, ServerPlayer player, Currency currency) {
         return new PurseAccess() {

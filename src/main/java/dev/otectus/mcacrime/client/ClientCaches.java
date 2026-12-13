@@ -27,6 +27,7 @@ public final class ClientCaches {
             ClientActionData::clear,
             ClientChallengeData::clear,
             ClientCaseData::clear,
+            ClientCaseRegistryData::clear,
             ClientFriskData::clear,
             ClientPhysicalRestraintData::clear,
             ClientRestraintRig::clear,

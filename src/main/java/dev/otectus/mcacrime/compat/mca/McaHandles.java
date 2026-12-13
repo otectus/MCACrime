@@ -1,6 +1,7 @@
 package dev.otectus.mcacrime.compat.mca;
 
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 
@@ -69,7 +70,38 @@ public final class McaHandles {
     private static final MethodHandle H_PERSONALITY = R.handle(McaBinding.GET_PERSONALITY);
 
     public static String personalityName(Object entity) {
-        return isVillager(entity) ? enumName(ref(H_PERSONALITY, ref(H_BRAIN, entity))) : null;
+        return isVillager(entity) ? personalityNameFromValue(ref(H_PERSONALITY, ref(H_BRAIN, entity))) : null;
+    }
+
+    /**
+     * Extracts a lowercased personality name from either an MCA enum (7.6–7.7) or an extensible
+     * registry-backed Personality object / ResourceLocation (MCA 7.8+, whose {@code toString()} is
+     * {@code "mca:<name>"}). Returns {@code null} on null, blank, or unprintable {@code Object@hash}.
+     */
+    public static String personalityNameFromValue(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Enum<?> e) {
+            return e.name().toLowerCase(Locale.ROOT);
+        }
+        if (value instanceof ResourceLocation rl) {
+            String path = rl.getPath();
+            return path.isBlank() ? null : path.toLowerCase(Locale.ROOT);
+        }
+        String raw = value.toString();
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty() || trimmed.indexOf('@') >= 0) {
+            return null;
+        }
+        int colon = trimmed.indexOf(':');
+        if (colon >= 0) {
+            trimmed = trimmed.substring(colon + 1);
+        }
+        return trimmed.isEmpty() ? null : trimmed.toLowerCase(Locale.ROOT);
     }
     private static final MethodHandle H_RESIDENCY = R.handle(McaBinding.GET_RESIDENCY);
     private static final MethodHandle H_PROFESSION_ID = R.handle(McaBinding.GET_PROFESSION_ID);
@@ -105,6 +137,14 @@ public final class McaHandles {
     private static final MethodHandle H_CHILDREN = R.handle(McaBinding.NODE_CHILDREN);
     private static final MethodHandle H_SIBLINGS = R.handle(McaBinding.NODE_SIBLINGS);
     private static final MethodHandle H_ALL_RELATIVES = R.handle(McaBinding.NODE_ALL_RELATIVES);
+    private static final MethodHandle H_FAMILY_TREE_GET = R.handle(McaBinding.FAMILY_TREE_GET);
+    private static final MethodHandle H_FAMILY_TREE_GET_OR_EMPTY = R.handle(McaBinding.FAMILY_TREE_GET_OR_EMPTY);
+    private static final MethodHandle H_NODE_IS_DECEASED = R.handle(McaBinding.NODE_IS_DECEASED);
+    private static final MethodHandle H_NODE_IS_PLAYER = R.handle(McaBinding.NODE_IS_PLAYER);
+    private static final MethodHandle H_NODE_GET_NAME = R.handle(McaBinding.NODE_GET_NAME);
+    private static final MethodHandle H_NODE_PARTNER = R.handle(McaBinding.NODE_PARTNER);
+    private static final MethodHandle H_RELATIONSHIP_IS_MARRIED = R.handle(McaBinding.RELATIONSHIP_IS_MARRIED);
+    private static final MethodHandle H_RELATIONSHIP_GET_STATE = R.handle(McaBinding.RELATIONSHIP_GET_STATE);
 
     // --- type tests ----------------------------------------------------------------------------
 
@@ -617,6 +657,86 @@ public final class McaHandles {
     /** UUIDs of relatives up to {@code generations} away (grandparents, grandchildren, and so on). */
     public static List<UUID> closeRelativeUuids(Object entity, int generations) {
         return uuids(ref(H_ALL_RELATIVES, familyEntry(entity), generations));
+    }
+
+    public static boolean isMarried(Object entity) {
+        Object rel = relationshipOf(entity);
+        if (rel == null || !R.has(McaBinding.RELATIONSHIP_IS_MARRIED)) {
+            return false;
+        }
+        try {
+            return (boolean) H_RELATIONSHIP_IS_MARRIED.invoke(rel);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public static Optional<String> relationshipState(Object entity) {
+        return Optional.ofNullable(enumName(ref(H_RELATIONSHIP_GET_STATE, relationshipOf(entity))));
+    }
+
+    public static boolean isDeceasedInFamilyTree(ServerLevel level, UUID uuid) {
+        Object node = familyTreeNode(level, uuid);
+        if (node == null || !R.has(McaBinding.NODE_IS_DECEASED)) {
+            return false;
+        }
+        try {
+            return (boolean) H_NODE_IS_DECEASED.invoke(node);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public static boolean isPlayerInFamilyTree(ServerLevel level, UUID uuid) {
+        Object node = familyTreeNode(level, uuid);
+        if (node == null || !R.has(McaBinding.NODE_IS_PLAYER)) {
+            return false;
+        }
+        try {
+            return (boolean) H_NODE_IS_PLAYER.invoke(node);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    public static Optional<String> familyTreeName(ServerLevel level, UUID uuid) {
+        Object name = ref(H_NODE_GET_NAME, familyTreeNode(level, uuid));
+        return name instanceof String s && !s.isBlank() ? Optional.of(s) : Optional.empty();
+    }
+
+    public static Optional<UUID> familyTreePartner(ServerLevel level, UUID uuid) {
+        Object partner = ref(H_NODE_PARTNER, familyTreeNode(level, uuid));
+        return partner instanceof UUID id && (id.getMostSignificantBits() != 0L || id.getLeastSignificantBits() != 0L)
+                ? Optional.of(id) : Optional.empty();
+    }
+
+    public static List<UUID> familyTreeParents(ServerLevel level, UUID uuid) {
+        return uuids(ref(H_STREAM_PARENTS, familyTreeNode(level, uuid)));
+    }
+
+    public static List<UUID> familyTreeChildren(ServerLevel level, UUID uuid) {
+        return uuids(ref(H_CHILDREN, familyTreeNode(level, uuid)));
+    }
+
+    public static List<UUID> familyTreeSiblings(ServerLevel level, UUID uuid) {
+        return uuids(ref(H_SIBLINGS, familyTreeNode(level, uuid)));
+    }
+
+    public static List<UUID> familyTreeRelatives(ServerLevel level, UUID uuid, int generations) {
+        return uuids(ref(H_ALL_RELATIVES, familyTreeNode(level, uuid), generations));
+    }
+
+    private static Object familyTreeNode(ServerLevel level, UUID uuid) {
+        if (level == null || uuid == null || !R.has(McaBinding.FAMILY_TREE_GET)
+                || !R.has(McaBinding.FAMILY_TREE_GET_OR_EMPTY)) {
+            return null;
+        }
+        try {
+            Object tree = H_FAMILY_TREE_GET.invoke(level);
+            return unwrap(ref(H_FAMILY_TREE_GET_OR_EMPTY, tree, uuid));
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     private static Object relationshipOf(Object entity) {

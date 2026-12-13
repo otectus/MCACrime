@@ -39,6 +39,8 @@ public final class CrimeGameRules {
             integer("mcaCrimeThiefJailTicks", 12_000, 200, 240_000);
     public static final GameRules.Key<GameRules.BooleanValue> THIEF_PROTECT_HOTBAR =
             bool("mcaCrimeThiefProtectHotbar", true);
+    public static final GameRules.Key<GameRules.IntegerValue> CASE_EXPIRY_DAYS =
+            integer("mcaCrimeCaseExpiryDays", 7, 1, 365);
 
     private static final Set<GameRules.IntegerValue> NORMALIZING =
             Collections.newSetFromMap(new IdentityHashMap<>());

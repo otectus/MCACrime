@@ -53,6 +53,19 @@ class CaseTransitionTest {
         assertFalse(CaseTransitions.isActionable(Resolution.SERVED));
         assertFalse(CaseTransitions.isActionable(Resolution.PARDONED));
         assertFalse(CaseTransitions.isActionable(Resolution.EXPIRED));
+        assertFalse(CaseTransitions.isActionable(Resolution.DISMISSED));
+    }
+
+    @Test
+    void administrativeDismissalIsFinalAndRequiresPrivilegeToMove() {
+        assertTrue(CaseTransitions.isFinal(Resolution.DISMISSED));
+        assertFalse(CaseTransitions.allowed(Resolution.UNRESOLVED, Resolution.DISMISSED, ORDINARY));
+        assertTrue(CaseTransitions.allowed(Resolution.UNRESOLVED, Resolution.DISMISSED, PRIVILEGED));
+        assertTrue(CaseTransitions.allowed(Resolution.ESCAPED, Resolution.DISMISSED, PRIVILEGED));
+        assertFalse(CaseTransitions.allowed(Resolution.DISMISSED, Resolution.UNRESOLVED, ORDINARY));
+        assertTrue(CaseTransitions.allowed(Resolution.DISMISSED, Resolution.UNRESOLVED, PRIVILEGED));
+        assertEquals(CaseTransitions.Outcome.DUPLICATE,
+                CaseTransitions.classify(Resolution.DISMISSED, Resolution.DISMISSED, ORDINARY));
     }
 
     /** A settled case does not quietly downgrade, reopen, or swap for another final state. */

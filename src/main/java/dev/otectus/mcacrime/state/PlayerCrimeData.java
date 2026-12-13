@@ -146,6 +146,7 @@ public final class PlayerCrimeData implements INBTSerializable<CompoundTag> {
      * they die, because nothing about the body identifies the person who respawns.
      */
     private long maskedPursuitUntilTick;
+    private ResourceLocation maskedPursuitDimension;
 
     /**
      * One masked crime's unpaid Heat: what it was for, which incident, how much, and when.
@@ -286,6 +287,14 @@ public final class PlayerCrimeData implements INBTSerializable<CompoundTag> {
 
     public long getMaskedPursuitUntilTick() {
         return maskedPursuitUntilTick;
+    }
+
+    public ResourceLocation getMaskedPursuitDimension() {
+        return maskedPursuitDimension;
+    }
+
+    public void setMaskedPursuitDimension(ResourceLocation dimension) {
+        maskedPursuitDimension = dimension;
     }
 
     public void setMaskedPursuitUntilTick(long maskedPursuitUntilTick) {
@@ -463,6 +472,8 @@ public final class PlayerCrimeData implements INBTSerializable<CompoundTag> {
         this.lastHeatDecayTick = other.lastHeatDecayTick;
         this.lastSurrenderTick = other.lastSurrenderTick;
         this.resistingArrestUntilTick = other.resistingArrestUntilTick;
+        this.maskedPursuitUntilTick = 0L;
+        this.maskedPursuitDimension = null;
         this.priorWarrants = other.priorWarrants;
         // Mugging protection is copied on death for the same reason the jail record is: dying is one of
         // the moments a grant is made, and losing the grant on the way through would hand the thief that
@@ -517,6 +528,7 @@ public final class PlayerCrimeData implements INBTSerializable<CompoundTag> {
         }
         if (maskedPursuitUntilTick > 0L) {
             tag.putLong("maskedPursuitUntilTick", maskedPursuitUntilTick);
+            if (maskedPursuitDimension != null) tag.putString("maskedPursuitDimension", maskedPursuitDimension.toString());
         }
         if (!pendingMaskedHeat.isEmpty()) {
             ListTag masked = new ListTag();
@@ -581,6 +593,8 @@ public final class PlayerCrimeData implements INBTSerializable<CompoundTag> {
         // Both absent in every pre-mask save, where 0 and an empty list read as "never wore one".
         // No migration, like the resisting flag and the warrant count before them.
         maskedPursuitUntilTick = Math.max(0L, tag.getLong("maskedPursuitUntilTick"));
+        maskedPursuitDimension = tag.contains("maskedPursuitDimension")
+                ? ResourceLocation.tryParse(tag.getString("maskedPursuitDimension")) : null;
         pendingMaskedHeat.clear();
         ListTag masked = tag.getList("pendingMaskedHeat", Tag.TAG_COMPOUND);
         for (int i = 0; i < masked.size() && pendingMaskedHeat.size() < MAX_DEFERRED_MASKED_INCIDENTS; i++) {

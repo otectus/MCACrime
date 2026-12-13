@@ -311,16 +311,24 @@ final class ExtendedScenarioChecks {
     private void guardForce() {
         add(20, () -> commands("difficulty normal", "gamerule naturalRegeneration false", "effect give @s minecraft:instant_health 1 10",
                 "crime set heat @s 100", "summon mca:male_villager ~4 ~ ~ {PersistenceRequired:1b,VillagerData:{profession:\"mca:guard\",level:1,type:\"minecraft:plains\"}}"));
-        add(20, () -> await(() -> dev.otectus.mcacrime.client.ClientChallengeData.active()));
+        await(() -> dev.otectus.mcacrime.client.ClientChallengeData.active());
         add(1, () -> {
+            mark = MESSAGES.size();
             health = mc.player.getHealth(); var encounter = dev.otectus.mcacrime.client.ClientChallengeData.current();
             dev.otectus.mcacrime.client.ClientChallengeData.menuDisplayed();
             send(new dev.otectus.mcacrime.network.GuardChallengeResponseC2SPacket(encounter.encounterId(),
                     dev.otectus.mcacrime.enforcement.ChallengeResponse.REFUSE, encounter.revision())); mc.setScreen(null);
         });
-        add(20, () -> await(() -> mc.player.getHealth() < health));
+        await(() -> mc.player.getHealth() < health);
         add(1, () -> {
             record("D1/D2 live guard confrontation refusal caused actual player damage " + health + " -> " + mc.player.getHealth());
+            command("effect give @s minecraft:resistance 15 4 true");
+        });
+        add(120, () -> {
+            long refusals = MESSAGES.subList(mark, MESSAGES.size()).stream()
+                    .filter(message -> message.keys.contains("mcacrime.msg.guardaggro.resisting")).count();
+            require(refusals == 1 && !saw("mcacrime.challenge.refused"), "expected one refusal notice: " + messages());
+            record("Refusing a guard displayed one chat notice across repeated pursuit scans");
             screenshot("extended-guard-force.png"); commands("kill @e[type=mca:male_villager]", "crime clearheat @s");
         });
     }

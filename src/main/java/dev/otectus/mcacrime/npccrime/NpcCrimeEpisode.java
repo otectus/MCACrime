@@ -1,11 +1,11 @@
 package dev.otectus.mcacrime.npccrime;
 
+import dev.otectus.mcacrime.util.BlockPosNbt;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.NbtUtils;
 import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.Nullable;
 
-import javax.annotation.Nullable;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.UUID;
@@ -14,41 +14,28 @@ import java.util.UUID;
  * One serious NPC crime, from the moment its actor and victim are reserved to its end (0.8.0 review F3).
  *
  * <pre>
- * RESERVED → APPROACHING → THREAT → ACTION → FLEEING / HOLDING → COMPLETED | INTERRUPTED | RECOVERED
+ * RESERVED → APPROACHING → THREAT → ACTION → ESCORTING / FLEEING / HOLDING → COMPLETED | INTERRUPTED | RECOVERED
  * </pre>
- *
- * <p>Every act of one episode commits under an incident id derived from the episode's own id and the act, so the
- * attempt, the theft, the injury, the killing and the captivity are distinct records where they are distinct acts,
- * and one act is never committed twice: not by a second blow, a restart, or a second judge of the same damage.
  *
  * <p>Deadlines are world (overworld) game time. Nothing is replayed after an unload or a restart: an episode found
  * mid-act on load ends as {@link Stage#INTERRUPTED}, and a held captive is released.
- *
- * @param id          stable identity
- * @param kind        what the episode is
- * @param actor       the villager offender
- * @param victim      the victim (player or villager)
- * @param victimIsPlayer whether the victim is a player
- * @param dimension   where it happens
- * @param villageId   the village it was scheduled in
- * @param stage       where it is
- * @param stageAt     game time the stage began
- * @param startedAt   game time it was reserved
- * @param destination a kidnapper's holding place, else null
- * @param lethal      whether this episode may kill (decided at scheduling from the server's switch)
- * @param hits        blows landed so far
- * @param outcome     what happened, for history: stole, harmed, killed, held, or empty
  */
 public record NpcCrimeEpisode(UUID id, Kind kind, UUID actor, UUID victim, boolean victimIsPlayer,
                               ResourceLocation dimension, int villageId, Stage stage, long stageAt, long startedAt,
-                              @Nullable BlockPos destination, boolean lethal, int hits, String outcome) {
+                              @Nullable BlockPos destination, boolean lethal, int hits, String outcome,
+                              long captivityDeadline, int escortRetries, @Nullable UUID ransomDemandId,
+                              int holdReactionTicks) {
+
+    public NpcCrimeEpisode(UUID id, Kind kind, UUID actor, UUID victim, boolean victimIsPlayer,
+                           ResourceLocation dimension, int villageId, Stage stage, long stageAt, long startedAt,
+                           @Nullable BlockPos destination, boolean lethal, int hits, String outcome) {
+        this(id, kind, actor, victim, victimIsPlayer, dimension, villageId, stage, stageAt, startedAt,
+                destination, lethal, hits, outcome, 0L, 0, null, 0);
+    }
 
     public enum Kind {
-        /** An opportunist takes something real from a villager. */
         THEFT,
-        /** A violent offender threatens and attacks a player or an adult villager. */
         ASSAULT,
-        /** A kidnapper restrains somebody and carries them off. */
         KIDNAP;
 
         public String id() {
@@ -66,7 +53,7 @@ public record NpcCrimeEpisode(UUID id, Kind kind, UUID actor, UUID victim, boole
     }
 
     public enum Stage {
-        RESERVED, APPROACHING, THREAT, ACTION, FLEEING, HOLDING, COMPLETED, INTERRUPTED, RECOVERED;
+        RESERVED, APPROACHING, THREAT, ACTION, ESCORTING, FLEEING, HOLDING, COMPLETED, INTERRUPTED, RECOVERED;
 
         public boolean ended() {
             return this == COMPLETED || this == INTERRUPTED || this == RECOVERED;
@@ -86,31 +73,61 @@ public record NpcCrimeEpisode(UUID id, Kind kind, UUID actor, UUID victim, boole
         outcome = outcome == null ? "" : outcome;
         hits = Math.max(0, hits);
         destination = destination == null ? null : destination.immutable();
+        captivityDeadline = Math.max(0L, captivityDeadline);
+        escortRetries = Math.max(0, escortRetries);
+        holdReactionTicks = Math.max(0, holdReactionTicks);
     }
 
     public boolean live() {
         return !stage.ended();
     }
 
+    /** Advances stages while keeping {@link #startedAt} and {@link #captivityDeadline} strictly fixed. */
     public NpcCrimeEpisode to(Stage next, long now) {
         return new NpcCrimeEpisode(id, kind, actor, victim, victimIsPlayer, dimension, villageId, next, now, startedAt,
-                destination, lethal, hits, outcome);
+                destination, lethal, hits, outcome, captivityDeadline, escortRetries, ransomDemandId, holdReactionTicks);
     }
 
     public NpcCrimeEpisode withDestination(@Nullable BlockPos next) {
         return new NpcCrimeEpisode(id, kind, actor, victim, victimIsPlayer, dimension, villageId, stage, stageAt,
-                startedAt, next, lethal, hits, outcome);
+                startedAt, next, lethal, hits, outcome, captivityDeadline, escortRetries, ransomDemandId,
+                holdReactionTicks);
     }
 
     public NpcCrimeEpisode hit() {
         return new NpcCrimeEpisode(id, kind, actor, victim, victimIsPlayer, dimension, villageId, stage, stageAt,
-                startedAt, destination, lethal, hits + 1, outcome);
+                startedAt, destination, lethal, hits + 1, outcome, captivityDeadline, escortRetries, ransomDemandId,
+                holdReactionTicks);
     }
 
     public NpcCrimeEpisode withOutcome(String add) {
         String next = outcome.isEmpty() ? add : outcome.contains(add) ? outcome : outcome + "," + add;
         return new NpcCrimeEpisode(id, kind, actor, victim, victimIsPlayer, dimension, villageId, stage, stageAt,
-                startedAt, destination, lethal, hits, next);
+                startedAt, destination, lethal, hits, next, captivityDeadline, escortRetries, ransomDemandId,
+                holdReactionTicks);
+    }
+
+    public NpcCrimeEpisode withCaptivityDeadline(long deadline) {
+        return new NpcCrimeEpisode(id, kind, actor, victim, victimIsPlayer, dimension, villageId, stage, stageAt,
+                startedAt, destination, lethal, hits, outcome, deadline, escortRetries, ransomDemandId,
+                holdReactionTicks);
+    }
+
+    public NpcCrimeEpisode withEscortRetry() {
+        return new NpcCrimeEpisode(id, kind, actor, victim, victimIsPlayer, dimension, villageId, stage, stageAt,
+                startedAt, destination, lethal, hits, outcome, captivityDeadline, escortRetries + 1, ransomDemandId,
+                holdReactionTicks);
+    }
+
+    public NpcCrimeEpisode withRansomDemand(@Nullable UUID demandId) {
+        return new NpcCrimeEpisode(id, kind, actor, victim, victimIsPlayer, dimension, villageId, stage, stageAt,
+                startedAt, destination, lethal, hits, outcome, captivityDeadline, escortRetries, demandId,
+                holdReactionTicks);
+    }
+
+    public NpcCrimeEpisode withHoldReactionTicks(int ticks) {
+        return new NpcCrimeEpisode(id, kind, actor, victim, victimIsPlayer, dimension, villageId, stage, stageAt,
+                startedAt, destination, lethal, hits, outcome, captivityDeadline, escortRetries, ransomDemandId, ticks);
     }
 
     /** The incident id of one act of this episode: stable, so each act commits at most once. */
@@ -131,11 +148,23 @@ public record NpcCrimeEpisode(UUID id, Kind kind, UUID actor, UUID victim, boole
         tag.putLong("stageAt", stageAt);
         tag.putLong("startedAt", startedAt);
         if (destination != null) {
-            tag.put("destination", dev.otectus.mcacrime.util.BlockPosNbt.write(destination));
+            tag.put("destination", BlockPosNbt.write(destination));
         }
         tag.putBoolean("lethal", lethal);
         tag.putInt("hits", hits);
         tag.putString("outcome", outcome);
+        if (captivityDeadline > 0L) {
+            tag.putLong("captivityDeadline", captivityDeadline);
+        }
+        if (escortRetries > 0) {
+            tag.putInt("escortRetries", escortRetries);
+        }
+        if (ransomDemandId != null) {
+            tag.putUUID("ransomDemandId", ransomDemandId);
+        }
+        if (holdReactionTicks > 0) {
+            tag.putInt("holdReactionTicks", holdReactionTicks);
+        }
         return tag;
     }
 
@@ -151,7 +180,10 @@ public record NpcCrimeEpisode(UUID id, Kind kind, UUID actor, UUID victim, boole
         return new NpcCrimeEpisode(tag.getUUID("id"), Kind.parse(tag.getString("kind")), tag.getUUID("actor"),
                 tag.getUUID("victim"), tag.getBoolean("victimIsPlayer"), dimension, tag.getInt("village"),
                 Stage.parse(tag.getString("stage")), tag.getLong("stageAt"), tag.getLong("startedAt"),
-                tag.contains("destination") ? dev.otectus.mcacrime.util.BlockPosNbt.read(tag, "destination") : null,
-                tag.getBoolean("lethal"), tag.getInt("hits"), tag.getString("outcome"));
+                tag.contains("destination") ? BlockPosNbt.read(tag, "destination") : null,
+                tag.getBoolean("lethal"), tag.getInt("hits"), tag.getString("outcome"),
+                tag.getLong("captivityDeadline"), tag.getInt("escortRetries"),
+                tag.hasUUID("ransomDemandId") ? tag.getUUID("ransomDemandId") : null,
+                tag.getInt("holdReactionTicks"));
     }
 }

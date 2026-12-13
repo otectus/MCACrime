@@ -35,12 +35,22 @@ public final class JusticeService {
     private JusticeService() {}
 
     public static LegalDecision forGuard(ServerLevel level, LivingEntity guard, ServerPlayer player) {
+        return forJurisdiction(level, player, jurisdiction(level, guard));
+    }
+
+    public static CrimeCommunityKey jurisdiction(ServerLevel level, LivingEntity guard) {
+        return ReportService.jurisdictionOf(level, guard);
+    }
+
+    public static boolean questionsMask(ServerPlayer player) {
         var c = McaCrimeConfig.COMMON;
-        // Challenging a mask wearer is a challenge and nothing more: the guard walks over and asks.
-        // It is off by default, because on a server that has not opted in a mask is a hat.
-        boolean maskWorn = c.maskEnabled.get() && c.guardsChallengeMaskWearers.get()
+        return c.maskEnabled.get() && c.guardsChallengeMaskWearers.get()
                 && dev.otectus.mcacrime.mask.Masks.isMasked(player);
-        CrimeCommunityKey jurisdiction = ReportService.jurisdictionOf(level, guard);
+    }
+
+    public static LegalDecision forJurisdiction(ServerLevel level, ServerPlayer player,
+                                                @Nullable CrimeCommunityKey jurisdiction) {
+        boolean maskWorn = questionsMask(player);
         var evidence = dev.otectus.mcacrime.api.jurisdiction.JurisdictionPolicies.resolve(
                 level.getServer(), jurisdiction, player.getUUID());
         Settings settings = Settings.resolve(level.getServer());
@@ -53,10 +63,21 @@ public final class JusticeService {
         // stands; nothing about it widens to any other jurisdiction.
         UUID decree = dev.otectus.mcacrime.decree.DecreeService.enforceableHere(player,
                 jurisdiction).map(dev.otectus.mcacrime.decree.Decree::id).orElse(null);
-        return evaluate(CrimeWorldData.get(level.getServer()), player.getUUID(),
+        CrimeWorldData data = CrimeWorldData.get(level.getServer());
+        LegalDecision decision = evaluate(data, player.getUUID(),
                 jurisdiction, level.getGameTime(), settings,
                 LegalTarget.isEscapedPrisoner(player), LegalTarget.isHoldingCaptive(player),
                 wanted, LegalTarget.isResistingArrest(player), maskWorn, decree);
+        if (data.isReadOnlyFutureData() || data.isLoadFailed()) return decision;
+        boolean red = LegalTarget.redTargetingAllowed(player)
+                && CrimeState.getBand(player) == dev.otectus.mcacrime.crime.Band.RED;
+        boolean masked = LegalTarget.isMaskedPursuit(player);
+        if (!red && !masked) return decision;
+        var reasons = EnumSet.noneOf(LegalDecision.Basis.class);
+        reasons.addAll(decision.basis());
+        if (red) reasons.add(LegalDecision.Basis.RED_BAND);
+        if (masked) reasons.add(LegalDecision.Basis.MASKED_PURSUIT);
+        return new LegalDecision(decision.offender(), jurisdiction, decision.cases(), reasons, decision.decree());
     }
 
     public static LegalDecision evaluate(MinecraftServer server, UUID offender,

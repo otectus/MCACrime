@@ -169,6 +169,8 @@ public final class CrimeWorldData extends SavedData {
     /** How long an ended decree is kept: thirty in-game days, the transaction receipts' window. */
     private static final long DECREE_RETENTION_TICKS = 30L * 24000L;
     private static final int MAX_QUARANTINE = 256;
+    /** Global ceiling on stored crime ledger records; oldest archived/terminal rows evict first. */
+    private static final int MAX_LEDGER_RECORDS = 4096;
     /** Ticks in a Minecraft day, the unit terminal-receipt retention is expressed in. */
     private static final long TICKS_PER_DAY = 24000L;
     /** How long a finished receipt is kept before the maintenance sweep forgets it. */
@@ -180,6 +182,10 @@ public final class CrimeWorldData extends SavedData {
     private final Map<UUID, CrimeRecord> ledger = new LinkedHashMap<>();
     /** offender -> record ids, rebuilt on load. Not serialised: it is derivable from the ledger. */
     private final Map<UUID, List<UUID>> byOffender = new LinkedHashMap<>();
+    /** sentenceId -> caseIds, rebuilt on load. Derived from {@code ledger}. */
+    private final Map<UUID, List<UUID>> casesBySentenceId = new LinkedHashMap<>();
+    /** scopeKey -> active caseIds, rebuilt on load. Derived from {@code ledger}. */
+    private final Map<String, List<UUID>> activeCaseIdsByScope = new LinkedHashMap<>();
     /** Assigned jail anchors (§7.4 command-based assignment). */
     private final List<JailAnchor> jailAnchors = new ArrayList<>();
     /** Cells this mod built, by prisoner. A player can only be held in one place at a time. */
@@ -200,10 +206,14 @@ public final class CrimeWorldData extends SavedData {
     private final Map<UUID, CrimeReport> reports = new LinkedHashMap<>();
     /** suspect -> report ids. Rebuilt on load. */
     private final Map<UUID, List<UUID>> reportsBySuspect = new LinkedHashMap<>();
+    /** incidentId -> report ids. Rebuilt on load. */
+    private final Map<UUID, List<UUID>> reportsByIncident = new LinkedHashMap<>();
     /** Day-window counters used by profitable hostile actions. */
     private final Map<String, Long> actionCounters = new LinkedHashMap<>();
     /** Finite village authority balances, keyed by dimension-aware community. */
     private final Map<String, Long> villageTreasuries = new LinkedHashMap<>();
+    /** Tracked NPC captor ransom escrow balances, keyed by captor villager UUID (0.9.7). */
+    private final Map<UUID, Long> npcRansomEscrow = new LinkedHashMap<>();
     /** Completed economic transaction ids; bounds replay in the persisted world. */
     private final Set<UUID> transactionReceipts = new LinkedHashSet<>();
     /** Pending cross-mod writes, keyed by operation id. */
@@ -244,7 +254,7 @@ public final class CrimeWorldData extends SavedData {
      * of reach — an unloaded chunk, almost always — and it leaves again the moment a retry restores
      * the rest.
      */
-    private final Map<UUID, HoldingCell> pendingCellRestorations = new LinkedHashMap<>();
+    private final Map<HoldingCell.RestorationKey, HoldingCell> pendingCellRestorations = new LinkedHashMap<>();
     /**
      * Civic facilities an operator has assigned, keyed by assignment id (0.7.3, schema 13).
      *
@@ -311,6 +321,9 @@ public final class CrimeWorldData extends SavedData {
     /** Case attachments (0.8.0 review I1). */
     private final dev.otectus.mcacrime.evidence.EvidenceStore evidenceStore =
             new dev.otectus.mcacrime.evidence.EvidenceStore(() -> !frozen(), this::setDirty);
+    /** Case metadata, audits, offline reconciliations and sentence shares (0.9.7). */
+    private final dev.otectus.mcacrime.ledger.CaseManagementStore caseManagementStore =
+            new dev.otectus.mcacrime.ledger.CaseManagementStore(() -> !frozen(), this::setDirty);
 
     /** How old a world may be when MCA: Crime first sees it and still count as new: one in-game day. */
     public static final long NEW_WORLD_TICKS = 24_000L;
@@ -457,7 +470,7 @@ public final class CrimeWorldData extends SavedData {
     }
 
     private List<Object> reviewStores() {
-        return List.of(permanentJailStore, guardStore, npcCrimeStore, evidenceStore);
+        return List.of(permanentJailStore, guardStore, npcCrimeStore, evidenceStore, caseManagementStore);
     }
 
     private void reconcileStolenGoodsCustody(MinecraftServer server) {
@@ -627,8 +640,12 @@ public final class CrimeWorldData extends SavedData {
         if (record == null || frozen() || ledger.containsKey(record.id())) {
             return false;
         }
+        if (ledger.size() >= MAX_LEDGER_RECORDS) {
+            evictOneTerminalLedgerRecord();
+        }
         ledger.put(record.id(), record);
         byOffender.computeIfAbsent(record.offender(), k -> new ArrayList<>()).add(record.id());
+        indexCaseDerived(record);
         setDirty();
         return true;
     }
@@ -641,9 +658,165 @@ public final class CrimeWorldData extends SavedData {
         if (record == null || frozen() || !ledger.containsKey(record.id())) {
             return false;
         }
-        ledger.put(record.id(), record);
+        CrimeRecord previous = ledger.put(record.id(), record);
+        unindexCaseDerived(previous);
+        indexCaseDerived(record);
+        caseManagementStore.bumpWorldRevision();
         setDirty();
         return true;
+    }
+
+    public List<CrimeRecord> recordsForSentence(@Nullable UUID sentenceId) {
+        if (sentenceId == null) {
+            return List.of();
+        }
+        List<UUID> ids = casesBySentenceId.get(sentenceId);
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        List<CrimeRecord> out = new ArrayList<>(ids.size());
+        for (UUID id : ids) {
+            CrimeRecord rec = ledger.get(id);
+            if (rec != null) {
+                out.add(rec);
+            }
+        }
+        return out;
+    }
+
+    public List<CrimeRecord> activeRecordsInScope(@Nullable String scopeKey) {
+        if (scopeKey == null || scopeKey.isBlank()) {
+            return List.of();
+        }
+        List<UUID> ids = activeCaseIdsByScope.get(scopeKey);
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        List<CrimeRecord> out = new ArrayList<>(ids.size());
+        for (UUID id : ids) {
+            CrimeRecord rec = ledger.get(id);
+            if (rec != null && rec.actionable()) {
+                out.add(rec);
+            }
+        }
+        return out;
+    }
+
+    public List<CrimeRecord> allActiveRecords() {
+        List<CrimeRecord> out = new ArrayList<>();
+        for (CrimeRecord rec : ledger.values()) {
+            if (rec != null && rec.actionable()) {
+                out.add(rec);
+            }
+        }
+        return out;
+    }
+
+    public List<CrimeRecord> allRecords() {
+        return List.copyOf(ledger.values());
+    }
+
+    /** Explicit administrative permanent purge of one case row (distinct from dismissal). */
+    public boolean purgeCaseRecord(@Nullable UUID caseId) {
+        if (caseId == null || frozen()) {
+            return false;
+        }
+        CrimeRecord removed = ledger.remove(caseId);
+        if (removed == null) {
+            return false;
+        }
+        List<UUID> offList = byOffender.get(removed.offender());
+        if (offList != null) {
+            offList.remove(caseId);
+            if (offList.isEmpty()) {
+                byOffender.remove(removed.offender());
+            }
+        }
+        unindexCaseDerived(removed);
+        caseManagementStore.removeMetadata(caseId);
+        if (reports.values().removeIf(r -> caseId.equals(r.incidentId()))) {
+            rebuildReportIndex();
+        }
+        setDirty();
+        return true;
+    }
+
+    private static String scopeKeyOf(@Nullable CrimeCommunityKey community) {
+        return community == null ? "wilderness" : community.asString();
+    }
+
+    private void indexCaseDerived(@Nullable CrimeRecord record) {
+        if (record == null) {
+            return;
+        }
+        if (record.sentenceId() != null) {
+            List<UUID> list = casesBySentenceId.computeIfAbsent(record.sentenceId(), k -> new ArrayList<>());
+            if (!list.contains(record.id())) {
+                list.add(record.id());
+            }
+        }
+        if (record.actionable()) {
+            String scope = scopeKeyOf(record.community());
+            List<UUID> active = activeCaseIdsByScope.computeIfAbsent(scope, k -> new ArrayList<>());
+            if (!active.contains(record.id())) {
+                active.add(record.id());
+            }
+        }
+    }
+
+    private void unindexCaseDerived(@Nullable CrimeRecord previous) {
+        if (previous == null) {
+            return;
+        }
+        if (previous.sentenceId() != null) {
+            List<UUID> bySentence = casesBySentenceId.get(previous.sentenceId());
+            if (bySentence != null) {
+                bySentence.remove(previous.id());
+                if (bySentence.isEmpty()) {
+                    casesBySentenceId.remove(previous.sentenceId());
+                }
+            }
+        }
+        String scope = scopeKeyOf(previous.community());
+        List<UUID> active = activeCaseIdsByScope.get(scope);
+        if (active != null) {
+            active.remove(previous.id());
+            if (active.isEmpty()) {
+                activeCaseIdsByScope.remove(scope);
+            }
+        }
+    }
+
+    private void evictOneTerminalLedgerRecord() {
+        UUID victimId = null;
+        for (CrimeRecord candidate : ledger.values()) {
+            if (candidate != null && !candidate.actionable()) {
+                var meta = caseManagementStore.metadata(candidate.id());
+                if (meta != null && meta.archived()) {
+                    victimId = candidate.id();
+                    break;
+                }
+                if (victimId == null) {
+                    victimId = candidate.id();
+                }
+            }
+        }
+        if (victimId == null) {
+            return;
+        }
+        CrimeRecord removed = ledger.remove(victimId);
+        if (removed == null) {
+            return;
+        }
+        List<UUID> offList = byOffender.get(removed.offender());
+        if (offList != null) {
+            offList.remove(victimId);
+            if (offList.isEmpty()) {
+                byOffender.remove(removed.offender());
+            }
+        }
+        unindexCaseDerived(removed);
+        caseManagementStore.removeMetadata(victimId);
     }
 
     public boolean containsRecord(UUID id) {
@@ -997,6 +1170,48 @@ public final class CrimeWorldData extends SavedData {
         return true;
     }
 
+    public long npcRansomEscrowBalance(@org.jetbrains.annotations.Nullable UUID captorId) {
+        return captorId == null ? 0L : Math.max(0L, npcRansomEscrow.getOrDefault(captorId, 0L));
+    }
+
+    public boolean creditNpcRansomEscrow(@org.jetbrains.annotations.Nullable UUID captorId, long amount) {
+        if (frozen() || captorId == null || amount <= 0L) {
+            return false;
+        }
+        npcRansomEscrow.merge(captorId, amount, (a, b) -> {
+            try {
+                return Math.addExact(Math.max(0L, a), b);
+            } catch (ArithmeticException overflow) {
+                return Long.MAX_VALUE;
+            }
+        });
+        setDirty();
+        return true;
+    }
+
+    public long debitNpcRansomEscrow(@org.jetbrains.annotations.Nullable UUID captorId, long amount) {
+        if (frozen() || captorId == null || amount <= 0L) {
+            return 0L;
+        }
+        long current = npcRansomEscrowBalance(captorId);
+        long moved = Math.min(current, amount);
+        if (moved <= 0L) {
+            return 0L;
+        }
+        long remaining = current - moved;
+        if (remaining == 0L) {
+            npcRansomEscrow.remove(captorId);
+        } else {
+            npcRansomEscrow.put(captorId, remaining);
+        }
+        setDirty();
+        return moved;
+    }
+
+    public Map<UUID, Long> npcRansomEscrowView() {
+        return Map.copyOf(npcRansomEscrow);
+    }
+
     public boolean hasTransactionReceipt(UUID id) { return transactionReceipts.contains(id); }
 
     public boolean recordTransactionReceipt(UUID id) {
@@ -1110,16 +1325,28 @@ public final class CrimeWorldData extends SavedData {
             return false;
         }
         reports.put(report.reportId(), report);
-        reportsBySuspect.computeIfAbsent(report.suspectId(), k -> new ArrayList<>()).add(report.reportId());
+        if (report.suspectId() != null) {
+            reportsBySuspect.computeIfAbsent(report.suspectId(), k -> new ArrayList<>()).add(report.reportId());
+        }
+        reportsByIncident.computeIfAbsent(report.incidentId(), k -> new ArrayList<>()).add(report.reportId());
         while (reports.size() > MAX_REPORTS) {
             UUID oldest = reports.keySet().iterator().next();
             CrimeReport dropped = reports.remove(oldest);
             if (dropped != null) {
-                List<UUID> bySuspect = reportsBySuspect.get(dropped.suspectId());
-                if (bySuspect != null) {
-                    bySuspect.remove(oldest);
-                    if (bySuspect.isEmpty()) {
-                        reportsBySuspect.remove(dropped.suspectId());
+                if (dropped.suspectId() != null) {
+                    List<UUID> bySuspect = reportsBySuspect.get(dropped.suspectId());
+                    if (bySuspect != null) {
+                        bySuspect.remove(oldest);
+                        if (bySuspect.isEmpty()) {
+                            reportsBySuspect.remove(dropped.suspectId());
+                        }
+                    }
+                }
+                List<UUID> byIncident = reportsByIncident.get(dropped.incidentId());
+                if (byIncident != null) {
+                    byIncident.remove(oldest);
+                    if (byIncident.isEmpty()) {
+                        reportsByIncident.remove(dropped.incidentId());
                     }
                 }
             }
@@ -1129,7 +1356,10 @@ public final class CrimeWorldData extends SavedData {
     }
 
     /** Reports naming this suspect, oldest first. */
-    public List<CrimeReport> reportsAgainst(UUID suspect) {
+    public List<CrimeReport> reportsAgainst(@Nullable UUID suspect) {
+        if (suspect == null) {
+            return List.of();
+        }
         List<UUID> ids = reportsBySuspect.get(suspect);
         if (ids == null || ids.isEmpty()) {
             return List.of();
@@ -1144,6 +1374,42 @@ public final class CrimeWorldData extends SavedData {
         return out;
     }
 
+    public List<CrimeReport> reportsForIncident(@Nullable UUID incidentId) {
+        if (incidentId == null) {
+            return List.of();
+        }
+        List<UUID> ids = reportsByIncident.get(incidentId);
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        List<CrimeReport> out = new ArrayList<>(ids.size());
+        for (UUID id : ids) {
+            CrimeReport report = reports.get(id);
+            if (report != null) {
+                out.add(report);
+            }
+        }
+        return out;
+    }
+
+    public List<CrimeReport> allReports() {
+        return List.copyOf(reports.values());
+    }
+
+    public int removeReportsForIncident(@Nullable UUID incidentId) {
+        if (incidentId == null || frozen()) {
+            return 0;
+        }
+        int before = reports.size();
+        reports.values().removeIf(r -> incidentId.equals(r.incidentId()));
+        int removed = before - reports.size();
+        if (removed > 0) {
+            rebuildReportIndex();
+            setDirty();
+        }
+        return removed;
+    }
+
     public int reportCount() {
         return reports.size();
     }
@@ -1154,6 +1420,11 @@ public final class CrimeWorldData extends SavedData {
      * a different fact from "nobody saw it", and dialogue and the case file both need the difference.
      */
     public int pruneObservations(long gameTime) {
+        return pruneObservations(gameTime, 30L * TICKS_PER_DAY);
+    }
+
+    /** Same as {@link #pruneObservations(long)}, retaining reports linked to actionable cases up to {@code reportMaxRetentionTicks}. */
+    public int pruneObservations(long gameTime, long reportMaxRetentionTicks) {
         int changed = 0;
         for (Map.Entry<UUID, CrimeObservation> entry : observations.entrySet()) {
             CrimeObservation observation = entry.getValue();
@@ -1163,7 +1434,13 @@ public final class CrimeWorldData extends SavedData {
             }
         }
         int before = reports.size();
-        reports.values().removeIf(report -> report.expired(gameTime));
+        reports.values().removeIf(report -> {
+            CrimeRecord linked = ledger.get(report.incidentId());
+            if (linked != null && linked.actionable()) {
+                return reportMaxRetentionTicks > 0L && (gameTime - report.filedAt()) >= reportMaxRetentionTicks;
+            }
+            return report.expired(gameTime);
+        });
         if (reports.size() != before) {
             rebuildReportIndex();
             changed += before - reports.size();
@@ -1202,8 +1479,13 @@ public final class CrimeWorldData extends SavedData {
 
     private void rebuildReportIndex() {
         reportsBySuspect.clear();
-        reports.forEach((id, report) ->
-                reportsBySuspect.computeIfAbsent(report.suspectId(), k -> new ArrayList<>()).add(id));
+        reportsByIncident.clear();
+        reports.forEach((id, report) -> {
+            if (report.suspectId() != null) {
+                reportsBySuspect.computeIfAbsent(report.suspectId(), k -> new ArrayList<>()).add(id);
+            }
+            reportsByIncident.computeIfAbsent(report.incidentId(), k -> new ArrayList<>()).add(id);
+        });
     }
 
     // --- integration outbox ---
@@ -1563,6 +1845,10 @@ public final class CrimeWorldData extends SavedData {
         return offender == null ? null : warrants.get(offender);
     }
 
+    public List<Warrant> allWarrants() {
+        return List.copyOf(warrants.values());
+    }
+
     public CapacityResult putWarrant(Warrant warrant) {
         if (warrant == null || frozen()) {
             return CapacityResult.FULL;
@@ -1800,11 +2086,17 @@ public final class CrimeWorldData extends SavedData {
         return removed;
     }
 
-    /** Everything still owed to {@code owner}, oldest first. Never null. */
-    /** Every escrow lot, read-only, for bounded passes that stop early (0.8.0 review F4). */
+    /**
+     * Every escrow lot, read-only, for bounded passes that stop early (0.8.0 review F4).
+     *
+     * <p>A live view: it must not be iterated across anything that closes or adds a lot (delivery,
+     * {@link #removePropertyLot}, {@link #putPropertyLot} of a new id). Snapshot what you need first.
+     */
     public Collection<PropertyLot> propertyLotsView() {
         return java.util.Collections.unmodifiableCollection(propertyEscrow.values());
     }
+
+    /** Everything still owed to {@code owner}, oldest first. Never null. */
 
     public List<PropertyLot> propertyEscrowFor(UUID owner) {
         List<PropertyLot> out = new ArrayList<>();
@@ -1856,31 +2148,29 @@ public final class CrimeWorldData extends SavedData {
         return new ArrayList<>(pendingCellRestorations.values());
     }
 
-    /** The unfinished restoration for {@code prisoner}, or null when nothing is outstanding. */
+    /** The oldest unfinished restoration for this prisoner, when present. */
     @Nullable
     public HoldingCell pendingCellRestoration(UUID prisoner) {
-        return prisoner == null ? null : pendingCellRestorations.get(prisoner);
+        return pendingCellRestorations.values().stream()
+                .filter(cell -> cell.prisoner().equals(prisoner)).findFirst().orElse(null);
     }
 
-    /**
-     * Records that part of a cell could not be put back.
-     *
-     * <p>Not capacity-checked against a ceiling of its own: an entry here is always the remains of a
-     * cell that was already in {@code holdingCells}, so the roster cap has already bounded it.
-     */
+    /** Active cells reserve enough journal space to finish restoring after an unload. */
+    public boolean hasHoldingCellSpace() {
+        return !frozen() && holdingCells.size() + pendingCellRestorations.size() < 2 * MAX_HOLDING_CELLS
+                && holdingCells.size() < MAX_HOLDING_CELLS;
+    }
+
     public void putPendingCellRestoration(HoldingCell remains) {
         if (remains == null || remains.prisoner() == null || frozen()) {
             return;
         }
-        pendingCellRestorations.put(remains.prisoner(), remains);
+        pendingCellRestorations.put(remains.restorationKey(), remains);
         setDirty();
     }
 
-    public void removePendingCellRestoration(UUID prisoner) {
-        if (prisoner == null || frozen()) {
-            return;
-        }
-        if (pendingCellRestorations.remove(prisoner) != null) {
+    public void removePendingCellRestoration(HoldingCell.RestorationKey key) {
+        if (key != null && !frozen() && pendingCellRestorations.remove(key) != null) {
             setDirty();
         }
     }
@@ -2783,6 +3073,11 @@ public final class CrimeWorldData extends SavedData {
         CompoundTag treasuryTag = new CompoundTag();
         villageTreasuries.forEach(treasuryTag::putLong);
         tag.put("villageTreasuries", treasuryTag);
+        if (!npcRansomEscrow.isEmpty()) {
+            CompoundTag escrowTag = new CompoundTag();
+            npcRansomEscrow.forEach((uuid, balance) -> escrowTag.putLong(uuid.toString(), balance));
+            tag.put("npcRansomEscrow", escrowTag);
+        }
         ListTag receiptTag = new ListTag();
         transactionReceipts.forEach(id -> {
             CompoundTag receipt = new CompoundTag();
@@ -2893,6 +3188,7 @@ public final class CrimeWorldData extends SavedData {
         guardStore.save(tag);
         npcCrimeStore.save(tag);
         evidenceStore.save(tag);
+        caseManagementStore.save(tag);
 
         // 0.7.5 (schema 15) physical state. Each list is skipped when a newer jar's unrecognised shape
         // for it was stashed into `reserved` on load -- that copy is re-emitted verbatim below instead,
@@ -3040,6 +3336,7 @@ public final class CrimeWorldData extends SavedData {
             }
             data.ledger.put(record.id(), record);
             data.byOffender.computeIfAbsent(record.offender(), k -> new ArrayList<>()).add(record.id());
+            data.indexCaseDerived(record);
         }
         if (repairedDuplicates > 0) {
             McaCrime.LOGGER.warn("MCA: Crime found {} crime record(s) sharing an id with an earlier record. "
@@ -3117,6 +3414,19 @@ public final class CrimeWorldData extends SavedData {
         counterTag.getAllKeys().forEach(key -> data.actionCounters.put(key, Math.max(0L, counterTag.getLong(key))));
         CompoundTag treasuryTag = tag.getCompound("villageTreasuries");
         treasuryTag.getAllKeys().forEach(key -> data.villageTreasuries.put(key, Math.max(0L, treasuryTag.getLong(key))));
+        if (tag.contains("npcRansomEscrow", Tag.TAG_COMPOUND)) {
+            CompoundTag escrowTag = tag.getCompound("npcRansomEscrow");
+            for (String key : escrowTag.getAllKeys()) {
+                try {
+                    long bal = Math.max(0L, escrowTag.getLong(key));
+                    if (bal > 0L) {
+                        data.npcRansomEscrow.put(UUID.fromString(key), bal);
+                    }
+                } catch (IllegalArgumentException ignored) {
+                    data.quarantine("npc ransom escrow: " + key, escrowTag);
+                }
+            }
+        }
         ListTag receiptTag = tag.getList("transactionReceipts", Tag.TAG_COMPOUND);
         for (int i = 0; i < receiptTag.size(); i++) {
             CompoundTag receipt = receiptTag.getCompound(i);
@@ -3143,7 +3453,11 @@ public final class CrimeWorldData extends SavedData {
                 CrimeReport report = CrimeReport.load(reportList.getCompound(i));
                 if (!data.reports.containsKey(report.reportId())) {
                     data.reports.put(report.reportId(), report);
-                    data.reportsBySuspect.computeIfAbsent(report.suspectId(), k -> new ArrayList<>())
+                    if (report.suspectId() != null) {
+                        data.reportsBySuspect.computeIfAbsent(report.suspectId(), k -> new ArrayList<>())
+                                .add(report.reportId());
+                    }
+                    data.reportsByIncident.computeIfAbsent(report.incidentId(), k -> new ArrayList<>())
                             .add(report.reportId());
                 }
             } catch (RuntimeException e) {
@@ -3353,7 +3667,7 @@ public final class CrimeWorldData extends SavedData {
         for (int i = 0; i < pendingCellList.size(); i++) {
             HoldingCell remains = HoldingCell.load(pendingCellList.getCompound(i));
             if (remains != null) {
-                data.pendingCellRestorations.put(remains.prisoner(), remains);
+                data.pendingCellRestorations.put(remains.restorationKey(), remains);
             } else {
                 data.quarantine("pending cell restoration", pendingCellList.getCompound(i));
             }
@@ -3440,6 +3754,10 @@ public final class CrimeWorldData extends SavedData {
         data.guardStore.load(tag, data::quarantine);
         data.npcCrimeStore.load(tag, data::quarantine);
         data.evidenceStore.load(tag, data::quarantine);
+        data.caseManagementStore.load(tag, data::quarantine);
+        if (!data.ledger.isEmpty()) {
+            data.backfillMissingCaseMetadataOnLoad();
+        }
 
         // 0.7.5 (schema 15). Absent reads as empty in every world written before this release.
         readPhysicalTable(data, tag, "physicalRestraints", PhysicalRestraintState::load,
@@ -3539,5 +3857,67 @@ public final class CrimeWorldData extends SavedData {
      */
     private static UUID deriveRepairId(UUID original, int ordinal) {
         return UUID.nameUUIDFromBytes((original + ":dup:" + ordinal).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void backfillMissingCaseMetadataOnLoad() {
+        boolean anyMissing = false;
+        for (UUID id : ledger.keySet()) {
+            if (caseManagementStore.metadata(id) == null) {
+                anyMissing = true;
+                break;
+            }
+        }
+        if (!anyMissing) {
+            return;
+        }
+        Set<UUID> warranted = new java.util.HashSet<>();
+        for (Warrant warrant : warrants.values()) {
+            if (warrant != null) {
+                warranted.addAll(warrant.recordIds());
+            }
+        }
+        List<CrimeRecord> ordered = new ArrayList<>(ledger.values());
+        ordered.sort(java.util.Comparator.comparingLong(CrimeRecord::timeCommitted)
+                .thenComparing(r -> r.id().toString()));
+        for (CrimeRecord record : ordered) {
+            if (caseManagementStore.metadata(record.id()) != null) {
+                continue;
+            }
+            String scope = scopeKeyOf(record.community());
+            int num = caseManagementStore.nextCaseNumber(scope);
+            boolean publicId = record.sentenceId() != null || warranted.contains(record.id())
+                    || record.resolution() == dev.otectus.mcacrime.ledger.Resolution.SERVED
+                    || record.resolution() == dev.otectus.mcacrime.ledger.Resolution.FINED
+                    || record.resolution() == dev.otectus.mcacrime.ledger.Resolution.PARDONED
+                    || record.resolution() == dev.otectus.mcacrime.ledger.Resolution.DISMISSED;
+            String detection = record.context().getOrDefault(CrimeContext.DETECTION, "");
+            if ("jailbreak".equals(detection) || "cuff_escape".equals(detection) || "command".equals(detection)
+                    || "custody".equals(detection) || "guard_arrest".equals(detection)
+                    || "npc_snapshot".equals(detection)) {
+                publicId = true;
+            }
+            boolean hasLead = false;
+            if (!publicId) {
+                for (CrimeReport rep : reportsForIncident(record.id())) {
+                    if (rep.suspectId() != null) {
+                        if (record.offender().equals(rep.suspectId()) && rep.confidence() >= 0.6F) {
+                            publicId = true;
+                            break;
+                        }
+                        if (rep.confidence() > 0.0F) {
+                            hasLead = true;
+                        }
+                    }
+                }
+            }
+            var attr = publicId ? dev.otectus.mcacrime.ledger.CaseMetadata.Attribution.PUBLICLY_IDENTIFIED
+                    : (hasLead ? dev.otectus.mcacrime.ledger.CaseMetadata.Attribution.LEAD_ONLY
+                            : dev.otectus.mcacrime.ledger.CaseMetadata.Attribution.UNIDENTIFIED);
+            String victimName = record.context().getOrDefault(CrimeContext.VICTIM_NAME, "");
+            var meta = new dev.otectus.mcacrime.ledger.CaseMetadata(
+                    record.id(), num, scope, attr, publicId ? Math.max(0L, record.timeCommitted()) : 0L,
+                    "", victimName, "", false, false, 0L, 0L, 0L, false, 0);
+            caseManagementStore.backfillMetadataOnLoad(meta);
+        }
     }
 }

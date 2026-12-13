@@ -61,6 +61,7 @@ public final class CrimeReconciler {
             dev.otectus.mcacrime.bounty.BountyService.collect(player);
         }
         CrimeState.recomputeDerived(player);
+        dev.otectus.mcacrime.ledger.CaseLifecycleService.drainPendingForPlayer(player);
         JailService.reconcileOnLogin(player); // free a player whose jail became unusable (§7.4 no softlock)
         CustodyService.reconcileOnLogin(player); // free a kidnapping captive whose captor is gone (§8.4)
         // Finish an arrest whose escort was interrupted by the logout, a restart, or a death. The walk

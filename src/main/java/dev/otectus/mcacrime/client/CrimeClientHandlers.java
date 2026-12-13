@@ -44,7 +44,16 @@ public final class CrimeClientHandlers {
     }
 
     public static void onCaptiveStatus(CaptiveStatusS2CPacket msg) {
-        ClientCaptiveData.update(msg.captive(), msg.lawful(), msg.captor(), msg.capRemainingTicks());
+        boolean wasCaptive = ClientCaptiveData.captive();
+        ClientCaptiveData.update(msg.captive(), msg.lawful(), msg.captor(), msg.capRemainingTicks(),
+                msg.ransomAmount(), msg.ransomCurrencyText(), msg.ransomContact(),
+                msg.ransomExpiresRemainingTicks(), msg.ransomStatus());
+        if (!wasCaptive && msg.captive()) {
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft.screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) {
+                minecraft.setScreen(null);
+            }
+        }
     }
 
     /**
@@ -230,5 +239,23 @@ public final class CrimeClientHandlers {
                 instanceof dev.otectus.mcacrime.client.screen.LockpickScreen screen) {
             screen.acceptResult(msg);
         }
+    }
+
+    public static void onCaseRegistryPage(dev.otectus.mcacrime.network.CaseRegistryPageS2CPacket msg) {
+        ClientCaseRegistryData.acceptPage(msg);
+        if (msg.openScreen()) {
+            Minecraft mc = Minecraft.getInstance();
+            dev.otectus.mcacrime.compat.TownsteadDialogueState.markExternalClose(mc.screen);
+            mc.setScreen(new dev.otectus.mcacrime.client.screen.CaseRegistryScreen(
+                    mc.screen, msg.tab(), msg.scopeKey()));
+        }
+    }
+
+    public static void onCaseDetail(dev.otectus.mcacrime.network.CaseDetailS2CPacket msg) {
+        ClientCaseRegistryData.acceptDetail(msg);
+    }
+
+    public static void onCaseViewInvalidated(dev.otectus.mcacrime.network.CaseViewInvalidatedS2CPacket msg) {
+        ClientCaseRegistryData.invalidate(msg.worldCaseRevision());
     }
 }

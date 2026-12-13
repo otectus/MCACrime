@@ -1,0 +1,216 @@
+{
+  "style": "desert",
+  "size": "standard",
+  "elevation_mode": "surface",
+  "width": 9,
+  "depth": 9,
+  "max_support_drop": 4,
+  "entrance_door": [
+    4,
+    0,
+    1
+  ],
+  "release_point": [
+    4,
+    0,
+    -1
+  ],
+  "approach_path": [
+    [
+      4,
+      -1,
+      0
+    ],
+    [
+      4,
+      -1,
+      -1
+    ]
+  ],
+  "guard_desk": [
+    2,
+    0,
+    2
+  ],
+  "cells": [
+    {
+      "index": 0,
+      "door": [
+        2,
+        0,
+        4
+      ],
+      "hinge": "left",
+      "door_facing": "north",
+      "stand": [
+        2,
+        0,
+        5
+      ],
+      "bunk_foot": [
+        1,
+        0,
+        6
+      ],
+      "bunk_facing": "south",
+      "min": [
+        1,
+        0,
+        5
+      ],
+      "max": [
+        3,
+        2,
+        7
+      ]
+    },
+    {
+      "index": 1,
+      "door": [
+        6,
+        0,
+        4
+      ],
+      "hinge": "right",
+      "door_facing": "north",
+      "stand": [
+        6,
+        0,
+        5
+      ],
+      "bunk_foot": [
+        7,
+        0,
+        6
+      ],
+      "bunk_facing": "south",
+      "min": [
+        5,
+        0,
+        5
+      ],
+      "max": [
+        7,
+        2,
+        7
+      ]
+    }
+  ],
+  "palette": {
+    ".": "EMPTY",
+    "u": "SUPPORT_PILLAR",
+    "F": "FOUNDATION",
+    "f": "FLOOR_EXTERIOR",
+    "C": "FLOOR_CELL",
+    "W": "WALL_PRIMARY",
+    "A": "WALL_ACCENT",
+    "K": "WALL_CELL",
+    "P": "PILLAR",
+    "R": "ROOF_PRIMARY",
+    "Q": "ROOF_SLAB",
+    "N": "ROOF_STAIRS_NORTH",
+    "S": "ROOF_STAIRS_SOUTH",
+    "e": "ROOF_STAIRS_EAST",
+    "w": "ROOF_STAIRS_WEST",
+    "H": "PORCH_FENCE",
+    "s": "PORCH_STAIRS",
+    "D": "DESK_BLOCK",
+    "c": "SEAT_STAIRS",
+    "L": "LANTERN",
+    "M": "LAMP",
+    "b": "BARS_EXTERIOR",
+    "B": "BARS_INTERIOR",
+    "G": "BARS_GAP",
+    "g": "GLASS_SHUTTER",
+    "E": "ENTRANCE_DOOR",
+    "O": "CELL_DOOR",
+    "1": "BUNK_SOUTH",
+    "t": "PATH_BLOCK"
+  },
+  "layers": [
+    {
+      "y": -1,
+      "rows": [
+        "  FfsfF  ",
+        "FFFFFFFFF",
+        "FfffffffF",
+        "FfffffffF",
+        "KCCCCCCCK",
+        "KCCCCCCCK",
+        "KCCCCCCCK",
+        "KCCCCCCCK",
+        "KKKKKKKKK"
+      ]
+    },
+    {
+      "y": 0,
+      "rows": [
+        "  H...H  ",
+        "PAAWEWAAP",
+        "PcD.....W",
+        "P.......P",
+        "KKOBKBOKK",
+        "K.......K",
+        "K1.....1K",
+        "K1.....1K",
+        "KKKKKKKKK"
+      ]
+    },
+    {
+      "y": 1,
+      "rows": [
+        "   ...   ",
+        "PWbWEWbWP",
+        "b.......b",
+        "P.......P",
+        "KKOGKGOKK",
+        "K.......K",
+        "b...B...b",
+        "K.......K",
+        "KKKbbbKKK"
+      ]
+    },
+    {
+      "y": 2,
+      "rows": [
+        "  H L H  ",
+        "PAAWAWAAP",
+        "P.......P",
+        "P.......P",
+        "KKBBKBBKK",
+        "K.......K",
+        "K...B...K",
+        "K.......K",
+        "KKKKKKKKK"
+      ]
+    },
+    {
+      "y": 3,
+      "rows": [
+        "  QQQQQ  ",
+        "RRRRMRRRR",
+        "RRRRRRRRR",
+        "RRRRRRRRR",
+        "RRRRRRRRR",
+        "RRRRRRRRR",
+        "RRMKKKMRR",
+        "RRRRRRRRR",
+        "RRRRRRRRR"
+      ]
+    },
+    {
+      "y": 4,
+      "rows": [
+        "         ",
+        "Q A Q A Q",
+        "         ",
+        "A       A",
+        "         ",
+        "A       A",
+        "         ",
+        "A       A",
+        "Q A Q A Q"
+      ]
+    }
+  ]
+}

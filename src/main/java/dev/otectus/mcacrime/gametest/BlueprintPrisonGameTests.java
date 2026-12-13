@@ -277,4 +277,22 @@ public final class BlueprintPrisonGameTests {
     public static void crimeBarsAndACellDoorInside(GameTestHelper helper) {
         scanAndCheck(helper, Materials.CRIME, Bars.HUNG_INSIDE, true, "Crime, bars and a cell door inside");
     }
+
+    @GameTest(template = "blueprint_pair", timeoutTicks = 200)
+    public static void templatesAndPermanentJailDoorHealthValidateCleanly(GameTestHelper helper) {
+        var templates = dev.otectus.mcacrime.facility.JailTemplateLoader.all();
+        helper.assertTrue(templates.size() >= 16, "Expected >= 16 built-in jail templates, found " + templates.size());
+        for (var tpl : templates.values()) {
+            var errors = dev.otectus.mcacrime.facility.JailTemplateValidator.validate(tpl);
+            helper.assertTrue(errors.isEmpty(), "Template " + tpl.id() + " failed validation: " + errors);
+        }
+        BlockPos doorLower = helper.absolutePos(new BlockPos(4, 2, 8));
+        BlockState doorBase = CrimeBlocks.CELL_DOOR.get().defaultBlockState().setValue(DoorBlock.FACING, Direction.NORTH);
+        helper.getLevel().setBlockAndUpdate(doorLower, doorBase.setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER));
+        helper.getLevel().setBlockAndUpdate(doorLower.above(), doorBase.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER));
+        var healthySlot = new dev.otectus.mcacrime.facility.PermanentJail.Slot(0, doorLower.north(), doorLower, true);
+        helper.assertTrue(dev.otectus.mcacrime.facility.PermanentJails.isSlotDoorHealthy(helper.getLevel(), healthySlot),
+                "Placed double-half CELL_DOOR should report healthy");
+        helper.succeed();
+    }
 }

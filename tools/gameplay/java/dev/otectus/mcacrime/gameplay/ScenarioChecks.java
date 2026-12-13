@@ -45,6 +45,7 @@ final class ScenarioChecks {
 
     static void received(Component message, int tick) {
         ExtendedScenarioChecks.received(message);
+        V097GameplayChecks.onSystemMessage(message);
         Set<String> keys = new LinkedHashSet<>();
         List<String> args = new ArrayList<>();
         collect(message, keys, args);
@@ -80,6 +81,7 @@ final class ScenarioChecks {
     private ExtendedScenarioChecks extended;
     /** 0.8.0: the mask rendering evidence (contact sheets, two-client observation, restart). */
     private MaskScenarioChecks masks;
+    private V097GameplayChecks v097;
 
     ScenarioChecks(Minecraft mc, String role, Path output, Consumer<String> pass, Consumer<String> note, Runnable finish) {
         this.mc = mc;
@@ -93,10 +95,15 @@ final class ScenarioChecks {
     }
 
     int step() {
-        return masks != null ? masks.step() : extended == null ? step : extended.step();
+        return v097 != null ? v097.step() : masks != null ? masks.step() : extended == null ? step : extended.step();
     }
 
     void tick(int now) {
+        if (role.startsWith("v097-")) {
+            if (v097 == null) v097 = new V097GameplayChecks(mc, role, output, sync, pass, finish);
+            v097.tick(now);
+            return;
+        }
         if (role.startsWith("masks-")) {
             if (masks == null) masks = new MaskScenarioChecks(mc, role, output, sync, pass, finish);
             masks.tick(now);

@@ -8,6 +8,7 @@ import dev.otectus.mcacrime.crime.Band;
 import dev.otectus.mcacrime.enforcement.ChallengeResponse;
 import dev.otectus.mcacrime.item.weapon.WeaponPolicySnapshot;
 import dev.otectus.mcacrime.job.CriminalJob;
+import dev.otectus.mcacrime.ledger.CaseAccessPolicy;
 import dev.otectus.mcacrime.ledger.Resolution;
 import io.netty.buffer.Unpooled;
 import net.minecraft.core.RegistryAccess;
@@ -374,5 +375,64 @@ class PayloadCodecTest {
                 new GuardChallengeS2CPacket(true, null, null, null, -1, -1L, false, -1L);
         assertTrue(challenge.chargeCount() == 0 && challenge.assessedFine() == 0L
                 && challenge.remainingTicks() == 0L);
+    }
+
+    @Test
+    void caseRegistryPayloadsRoundTripAndRejectMalformedInputs() {
+        RequestCaseRegistryPageC2SPacket reqPage = new RequestCaseRegistryPageC2SPacket(
+                CaseAccessPolicy.Tab.MY_REPORTS, CaseAccessPolicy.Filter.WANTED,
+                "minecraft:overworld/1", "theft", 2);
+        assertEquals(reqPage, roundTrip(RequestCaseRegistryPageC2SPacket.STREAM_CODEC, reqPage));
+
+        RequestCaseDetailC2SPacket reqDetail = new RequestCaseDetailC2SPacket(UUID.randomUUID());
+        assertEquals(reqDetail, roundTrip(RequestCaseDetailC2SPacket.STREAM_CODEC, reqDetail));
+
+        UpdateNewsPreferenceC2SPacket newsPref = new UpdateNewsPreferenceC2SPacket(true, 0b1010);
+        assertEquals(newsPref, roundTrip(UpdateNewsPreferenceC2SPacket.STREAM_CODEC, newsPref));
+
+        CaseViewInvalidatedS2CPacket invalidated = new CaseViewInvalidatedS2CPacket(42L);
+        assertEquals(invalidated, roundTrip(CaseViewInvalidatedS2CPacket.STREAM_CODEC, invalidated));
+
+        var row = new CaseAccessPolicy.SummaryRow(
+                UUID.randomUUID(), 12, "minecraft:overworld/1", "Oakbridge", id("theft"),
+                Resolution.UNRESOLVED, "unidentified", "", "at_large", "", 48000L, true, false);
+        var jail = new CaseAccessPolicy.PublicJailView(
+                UUID.randomUUID(), "Oakbridge Gaol", "Oakbridge", 10, 65, 20, "north", 32, 1, 4);
+        CaseRegistryPageS2CPacket page = new CaseRegistryPageS2CPacket(
+                CaseAccessPolicy.Tab.JAILS_AND_HISTORY, CaseAccessPolicy.Filter.ALL_ACTIVE,
+                "minecraft:overworld/1", "Oakbridge", 0, 2, 11, 9L, true, 0b1111, true,
+                List.of(row), List.of(jail));
+        assertEquals(page, roundTrip(CaseRegistryPageS2CPacket.STREAM_CODEC, page));
+
+        var detail = new CaseAccessPolicy.DetailView(
+                row.caseId(), 12, "Oakbridge", id("theft"), Resolution.UNRESOLVED,
+                "publicly_identified", "Rowan Vale", "Alder", "Mill",
+                "imprisoned", "Oakbridge Gaol", 48000L, 49000L, 25L, "25 Emeralds", 1200L,
+                true, false, false, "Day 3 · conf 90%", List.of("witness: Mill"), List.of("committed:3"));
+        CaseDetailS2CPacket detailPacket = new CaseDetailS2CPacket(row.caseId(), true, detail, 9L);
+        assertEquals(detailPacket, roundTrip(CaseDetailS2CPacket.STREAM_CODEC, detailPacket));
+
+        CaseDetailS2CPacket unavailable = new CaseDetailS2CPacket(UUID.randomUUID(), false, null, 9L);
+        assertEquals(unavailable, roundTrip(CaseDetailS2CPacket.STREAM_CODEC, unavailable));
+
+        // Negative bounds checks
+        RegistryFriendlyByteBuf badTab = buffer();
+        badTab.writeVarInt(CaseAccessPolicy.Tab.values().length);
+        assertThrows(io.netty.handler.codec.DecoderException.class,
+                () -> RequestCaseRegistryPageC2SPacket.STREAM_CODEC.decode(badTab));
+
+        RegistryFriendlyByteBuf badPage = buffer();
+        badPage.writeVarInt(0);
+        badPage.writeVarInt(0);
+        badPage.writeUtf("wilderness", 128);
+        badPage.writeUtf("", 48);
+        badPage.writeVarInt(10_001);
+        assertThrows(io.netty.handler.codec.DecoderException.class,
+                () -> RequestCaseRegistryPageC2SPacket.STREAM_CODEC.decode(badPage));
+
+        RegistryFriendlyByteBuf badRev = buffer();
+        badRev.writeVarLong(-1L);
+        assertThrows(io.netty.handler.codec.DecoderException.class,
+                () -> CaseViewInvalidatedS2CPacket.STREAM_CODEC.decode(badRev));
     }
 }

@@ -414,6 +414,7 @@ public final class MaskMatrixGameTests {
             data.getPendingMaskedHeat().add(new PlayerCrimeData.PendingMaskedHeat(
                     McaCrime.id("assault"), "gametest-mask", 9, now));
             data.setMaskedPursuitUntilTick(now + 20_000);
+            data.setMaskedPursuitDimension(helper.getLevel().dimension().location());
             outlaw.setItemSlot(EquipmentSlot.HEAD, MaskColors.sample(mask(MaskVariant.HALF_VEIL), DyeColor.GRAY));
             String before = legal(data);
 

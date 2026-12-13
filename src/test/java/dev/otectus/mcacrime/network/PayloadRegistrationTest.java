@@ -53,11 +53,18 @@ class PayloadRegistrationTest {
         // 0.7.8: the royal decree screen and its answer.
         EXPECTED.put(DecreeMenuS2CPacket.TYPE, "decree_menu");
         EXPECTED.put(DecreeActionC2SPacket.TYPE, "decree_action");
+        // 0.9.7: Case Registry & news preferences.
+        EXPECTED.put(RequestCaseRegistryPageC2SPacket.TYPE, "request_case_registry_page");
+        EXPECTED.put(CaseRegistryPageS2CPacket.TYPE, "case_registry_page");
+        EXPECTED.put(RequestCaseDetailC2SPacket.TYPE, "request_case_detail");
+        EXPECTED.put(CaseDetailS2CPacket.TYPE, "case_detail");
+        EXPECTED.put(UpdateNewsPreferenceC2SPacket.TYPE, "update_news_preference");
+        EXPECTED.put(CaseViewInvalidatedS2CPacket.TYPE, "case_view_invalidated");
     }
 
     @Test
-    void thereAreTwentySixPayloads() {
-        assertEquals(26, EXPECTED.size());
+    void thereAreThirtyTwoPinnedPayloads() {
+        assertEquals(32, EXPECTED.size());
     }
 
     @Test

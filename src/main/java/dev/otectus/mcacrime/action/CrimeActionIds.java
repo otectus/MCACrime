@@ -7,6 +7,7 @@ public final class CrimeActionIds {
     public static final ResourceLocation MUG = McaCrime.id("mug");
     public static final ResourceLocation RESTRAIN = McaCrime.id("restrain");
     public static final ResourceLocation ESCAPE = McaCrime.id("escape");
+    public static final ResourceLocation CALL_FOR_HELP = McaCrime.id("call_for_help");
     public static final ResourceLocation RANSOM = McaCrime.id("ransom");
     public static final ResourceLocation PAY_RANSOM = McaCrime.id("pay_ransom");
     public static final ResourceLocation SETTLE_CASE = McaCrime.id("settle_case");
@@ -29,6 +30,7 @@ public final class CrimeActionIds {
     public static final ResourceLocation GUARD_ENLIST = McaCrime.id("guard_enlist");
     public static final ResourceLocation GUARD_HANDOVER = McaCrime.id("guard_handover");
     public static final ResourceLocation GUARD_INTERVIEW = McaCrime.id("guard_interview");
+    public static final ResourceLocation INSPECT_CASES = McaCrime.id("inspect_cases");
 
     private CrimeActionIds() {}
 }

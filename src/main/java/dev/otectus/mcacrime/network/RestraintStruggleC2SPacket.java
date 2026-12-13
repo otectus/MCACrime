@@ -67,7 +67,9 @@ public record RestraintStruggleC2SPacket(long sessionId, RestraintSlot slot, int
             if (input.isEmpty()) {
                 return; // an input kind this build does not have; refused, not guessed at
             }
-            EscapeService.struggle(sender, msg.sessionId, msg.slot, input.get(), msg.inputSeq);
+            var attempt = EscapeService.struggleFromClient(
+                    sender, msg.sessionId, msg.slot, input.get(), msg.inputSeq);
+            dev.otectus.mcacrime.captivity.CustodyService.reportEscapeAttempt(sender, attempt, true);
         });
     }
 }
