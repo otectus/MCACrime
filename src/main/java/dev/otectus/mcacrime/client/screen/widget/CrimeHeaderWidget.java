@@ -1,5 +1,7 @@
 package dev.otectus.mcacrime.client.screen.widget;
 
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicChrome;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeGuiTheme;
 import dev.otectus.mcacrime.client.screen.CrimeSprites;
 import dev.otectus.mcacrime.client.screen.PanelColours;
 import dev.otectus.mcacrime.client.screen.ScreenText;
@@ -34,6 +36,12 @@ public final class CrimeHeaderWidget extends AbstractWidget {
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         Font font = Minecraft.getInstance().font;
         int textY = getY() + (getHeight() - font.lineHeight) / 2;
+        if (CrimeGuiTheme.isCinematic()) {
+            CrimeCinematicChrome.drawSectionHeader(graphics, font, null,
+                    getMessage().copy().withStyle(style -> style.withBold(true)),
+                    getX(), textY, getWidth(), 1.0F);
+            return;
+        }
         ScreenText.drawFitted(graphics, font, getMessage().copy().withStyle(style -> style.withBold(true)),
                 getX(), textY, getWidth(), PanelColours.TEXT_MUTED);
 

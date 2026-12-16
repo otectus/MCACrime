@@ -242,8 +242,9 @@ public final class HoldingCellService {
             ServerPlayer player = server.getPlayerList().getPlayer(prisoner);
             Entity npc = player == null ? level.getEntity(prisoner) : null;
             Entity inside = player != null ? player : npc;
-            boolean occupant = inside != null && JailRegion.contains(cell.anchor(), cell.radius(), cell.dim(),
-                    inside.blockPosition(), inside.level().dimension().location());
+            JailAnchor cellAnchor = cell.toAnchor();
+            boolean occupant = inside != null && JailRegion.contains(cellAnchor.pos(), cellAnchor.radius(),
+                    cellAnchor.dim(), inside.blockPosition(), inside.level().dimension().location());
             // Outside the door, not an arbitrary side: a prisoner let out of a cell walks out of it. When
             // that spot is unusable the search widens (0.7.7) rather than giving up: a prisoner the law
             // has released must never be left standing in a cell that will not come down.

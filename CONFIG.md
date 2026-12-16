@@ -1537,6 +1537,16 @@ list is here only for anyone who followed the release along.
 | `hudOffsetY` | `4` | `-4096 … 4096` | Vertical nudge inward from the anchored edge — down from a top anchor, up from a bottom one. Clamped the same way. |
 | `crimeButtonAnchor` | `BOTTOM` | `BOTTOM`, `TOP_RIGHT` | Where the Crime button sits on MCA's interaction screen. `BOTTOM` measures MCA's own widgets and drops in underneath them (stepping one column left if the bottom edge fills up); `TOP_RIGHT` is the corner placement used before 0.5.1, kept for MCA builds whose panel reaches the bottom of the screen. |
 | `patrolWaypointStyle` | `FULL` | `FULL`, `MINIMAL`, `HUD_ONLY`, `OFF` | Client visual guidance for active guard patrol waypoints: world beacon + particles + HUD (`FULL`), muted beacon + HUD (`MINIMAL`), HUD tracker only (`HUD_ONLY`), or disabled (`OFF`). |
+| `guiStyle` | `CINEMATIC` | `CINEMATIC`, `VANILLA` | Interface theme for screens and HUD plates: `CINEMATIC` dark charcoal/bronze/parchment RPG UI, or `VANILLA` classic dark-grey fallback. |
+| `guiBackgroundOpacity` | `0.45` | `0.0 … 0.9` | Dimming opacity behind `CINEMATIC` screens so the world stays visible behind menus. |
+| `guiAnimations` | `true` | — | Smooth open/hover/toast motion in `CINEMATIC` interfaces. |
+| `guiReducedMotion` | `false` | — | Accessibility toggle that snaps motion immediately while keeping `CINEMATIC` art. |
+| `guiSounds` | `true` | — | Play subtle click, gavel, and legal notice UI sounds. |
+| `guiSoundVolume` | `0.55` | `0.0 … 1.0` | Volume multiplier for client UI and notification sounds. |
+| `hudScale` | `1.0` | `0.5 … 1.75` | Scale multiplier for HUD panels and legal notification toasts. |
+| `hudOpacity` | `0.90` | `0.25 … 1.0` | Opacity multiplier for HUD plates and legal notification toasts. |
+| `notificationsEnabled` | `true` | — | Show consolidated HUD legal event toasts (wanted, custody, challenge, case notices). |
+| `notificationDurationSeconds` | `4.5` | `1.5 … 12.0` | Seconds each notification toast remains visible. |
 | `showNpcMuggingHud` | `true` | — | Show the bar and the hint line while a thief is mugging you. Presentation only — with it off the mugging still runs, and drawing a weapon still stops it. |
 | `maskHidesNameTag` | `true` | — | Hide the nameplate of a player wearing a mask. Presentation only: the server still knows who they are. |
 | `sandParticles` | `NORMAL` | `NORMAL`, `REDUCED`, `OFF` | How much dust a sand burst throws up. Presentation only: a blinded NPC is exactly as blind either way. |

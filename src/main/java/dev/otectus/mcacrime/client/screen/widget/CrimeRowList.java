@@ -1,5 +1,9 @@
 package dev.otectus.mcacrime.client.screen.widget;
 
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicChrome;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicPalette;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicTextures;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeGuiTheme;
 import dev.otectus.mcacrime.client.screen.CrimeSprites;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -143,7 +147,11 @@ public class CrimeRowList extends ContainerObjectSelectionList<CrimeRowList.Row>
     /** The sunken area the rows sit in — drawn where vanilla would have blitted its menu background. */
     @Override
     protected void renderListBackground(GuiGraphics graphics) {
-        CrimeSprites.well(graphics, getX(), getY(), getWidth(), getHeight());
+        if (CrimeGuiTheme.isCinematic()) {
+            CrimeCinematicChrome.drawSectionWell(graphics, getX(), getY(), getWidth(), getHeight(), 1.0F);
+        } else {
+            CrimeSprites.well(graphics, getX(), getY(), getWidth(), getHeight());
+        }
     }
 
     /**
@@ -174,8 +182,14 @@ public class CrimeRowList extends ContainerObjectSelectionList<CrimeRowList.Row>
         int thumbHeight = Mth.clamp(span * span / getMaxPosition(), 32, span - 8);
         int thumbY = Math.max(getY(), (int) getScrollAmount() * (span - thumbHeight) / maxScroll + getY());
 
-        CrimeSprites.scrollTrack(graphics, scrollbarX, getY(), span);
-        CrimeSprites.scrollThumb(graphics, scrollbarX, thumbY, thumbHeight);
+        if (CrimeGuiTheme.isCinematic()) {
+            graphics.fill(scrollbarX, getY() + 2, scrollbarX + 6, getY() + span - 2,
+                    CrimeCinematicPalette.SCROLL_TRACK_BG);
+            CrimeCinematicTextures.drawScrollThumb(graphics, scrollbarX, thumbY, thumbHeight, 1.0F);
+        } else {
+            CrimeSprites.scrollTrack(graphics, scrollbarX, getY(), span);
+            CrimeSprites.scrollThumb(graphics, scrollbarX, thumbY, thumbHeight);
+        }
     }
 
     /** Adds a row. Public because {@code addEntry} is not, and screens build their own lists. */

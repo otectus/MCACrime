@@ -129,5 +129,6 @@ public final class CrimeClientSetup {
     @SubscribeEvent
     public static void onLoggedOut(ClientPlayerNetworkEvent.LoggingOut event) {
         ClientCaches.clearAll();
+        dev.otectus.mcacrime.client.hud.CrimeNotificationFeed.clear();
     }
 }

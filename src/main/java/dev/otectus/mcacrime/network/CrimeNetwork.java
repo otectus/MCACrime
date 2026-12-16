@@ -50,7 +50,7 @@ public final class CrimeNetwork {
     // 23 (0.8.1) adds guard commission and patrol waypoint sync; 24 (0.9.0) adds server-formatted currency
     // text to ledger & bail packets; 25 (0.9.7) adds Case Registry pagination, detail, news preferences,
     // and live invalidation. Update clients and server together.
-    private static final String PROTOCOL_VERSION = "26";
+    private static final String PROTOCOL_VERSION = "27";
 
     private CrimeNetwork() {
     }

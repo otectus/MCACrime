@@ -46,8 +46,12 @@ public final class CrimeRenderLayers {
     public static void onRegisterLayerDefinitions(EntityRenderersEvent.RegisterLayerDefinitions event) {
         // Eight worn models, registered from the same table the layer draws from, so a definition
         // cannot be drawable without being registered or registered without being drawable.
-        RestraintModels.all().forEach((definitionId, worn) ->
-                event.registerLayerDefinition(worn.layer(), () -> RestraintModels.create(definitionId)));
+        RestraintModels.all().forEach((definitionId, worn) -> {
+            event.registerLayerDefinition(worn.layer(), () -> RestraintModels.create(definitionId));
+            if (worn.slimLayer() != null) {
+                event.registerLayerDefinition(worn.slimLayer(), () -> RestraintModels.createSlim(definitionId));
+            }
+        });
     }
 
     @SubscribeEvent

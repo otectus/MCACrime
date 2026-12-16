@@ -614,7 +614,7 @@ final class V097GameplayChecks {
                                 lvl.setBlock(plotCenter.offset(dx, -2, dz), Blocks.DIRT.defaultBlockState(), 2 | 16);
                                 lvl.setBlock(plotCenter.offset(dx, -1, dz), topBlock, 2 | 16);
                                 for (int dy = 0; dy <= 10; dy++) {
-                                    boolean inCompactCutout = dx >= 4 && dx <= 11 && dz >= -5 && dz <= 5;
+                                    boolean inCompactCutout = dx >= 4 && dx <= 13 && dz >= -5 && dz <= 5;
                                     boolean borderWall = s.compactOnly() && !inCompactCutout && dy < 5;
                                     lvl.setBlock(plotCenter.offset(dx, dy, dz),
                                             borderWall ? Blocks.OAK_PLANKS.defaultBlockState() : Blocks.AIR.defaultBlockState(), 2 | 16);

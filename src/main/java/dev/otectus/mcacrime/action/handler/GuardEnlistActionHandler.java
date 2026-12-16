@@ -24,7 +24,7 @@ import java.util.UUID;
  */
 public final class GuardEnlistActionHandler implements CrimeActionHandler {
     private static final ActionDescriptor DESCRIPTOR = ActionDescriptor.of(CrimeActionIds.GUARD_ENLIST,
-            ActionCategory.SPECIAL, ActionLegality.LAWFUL, ActionDuration.INSTANT, false, ActionRequirement.AUTHORITY);
+            ActionCategory.ENFORCE, ActionLegality.LAWFUL, ActionDuration.INSTANT, false, ActionRequirement.AUTHORITY);
 
     @Override
     public ActionDescriptor descriptor() {

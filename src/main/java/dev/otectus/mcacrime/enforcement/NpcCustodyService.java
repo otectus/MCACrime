@@ -345,12 +345,13 @@ public final class NpcCustodyService {
         BlockPos hold = null;
         if (cell != null) {
             hold = SafeCustodyDestination.resolveHoldingCellInterior(level, cell, thief).orElse(null);
+        } else if (permanent.isPresent()) {
+            hold = dev.otectus.mcacrime.facility.PermanentJails
+                    .resolveSlotStand(level, permanent.get().slot(), thief).orElse(null);
         } else if (hasValidDestination) {
             int radius = McaCrimeConfig.COMMON.jailRadiusDefault.get();
-            BlockPos slotAnchor = permanent.isPresent() ? permanent.get().slot().stand() : near;
-            int boundRadius = permanent.isPresent() ? 1 : Math.max(1, radius);
             hold = SafeCustodyDestination.resolveRegionDestination(
-                    level, slotAnchor, boundRadius, slotAnchor, thief).orElse(null);
+                    level, near, Math.max(1, radius), near, thief).orElse(null);
         }
         if (hold != null && permanent.isPresent()
                 && !dev.otectus.mcacrime.facility.PermanentJails.onArrived(server, captiveId, sentenceId)) {

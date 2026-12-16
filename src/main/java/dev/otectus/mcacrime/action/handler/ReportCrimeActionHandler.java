@@ -23,7 +23,7 @@ import java.util.UUID;
 /** Peaceful guard action that opens the server-authored report picker. */
 public final class ReportCrimeActionHandler implements CrimeActionHandler {
     private static final ActionDescriptor DESCRIPTOR = ActionDescriptor.of(CrimeActionIds.REPORT_CRIME,
-            ActionCategory.RESOLVE, ActionLegality.LAWFUL, ActionDuration.INSTANT, false);
+            ActionCategory.REPORT, ActionLegality.LAWFUL, ActionDuration.INSTANT, false);
 
     @Override public ActionDescriptor descriptor() { return DESCRIPTOR; }
 

@@ -5,6 +5,7 @@ import dev.otectus.mcacrime.state.CrimeAttachments;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.event.entity.EntityTeleportEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -42,8 +43,7 @@ public final class ContainmentHandler {
         }
         ResourceLocation posDim = player.level().dimension().location();
         if (refuses(JailConfine.mode(jail), jail.isCuffEscape(),
-                JailRegion.contains(jail.getJailAnchor(), jail.getJailRadius(), jail.getJailDim(),
-                        event.getPos(), posDim))) {
+                JailConfine.isInsideJailShell(player.getServer(), jail, event.getPos(), posDim))) {
             event.setCanceled(true); // can't mine out of a CONTAINMENT/REINFORCED jail
         }
     }
@@ -62,8 +62,8 @@ public final class ContainmentHandler {
             return;
         }
         ResourceLocation dim = player.level().dimension().location();
-        BlockPos target = BlockPos.containing(event.getTargetX(), event.getTargetY(), event.getTargetZ());
-        if (!JailRegion.contains(jail.getJailAnchor(), jail.getJailRadius(), jail.getJailDim(), target, dim)) {
+        Vec3 target = new Vec3(event.getTargetX(), event.getTargetY(), event.getTargetZ());
+        if (!JailConfine.isInsideJail(player.getServer(), jail, target, dim)) {
             event.setCanceled(true);
         }
     }

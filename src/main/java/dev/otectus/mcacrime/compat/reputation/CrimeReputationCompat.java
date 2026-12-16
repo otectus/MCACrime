@@ -33,6 +33,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 
 import org.jetbrains.annotations.Nullable;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -44,6 +45,7 @@ import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /**
  * The MCA: Reputation adapter — <b>the only file in this mod that imports {@code mcareputation}</b>.
@@ -174,20 +176,92 @@ public final class CrimeReputationCompat implements ReputationOps {
         return writesAccepted();
     }
 
+    @Nullable
+    private static volatile IntegrationProbe integrationProbe;
+
+    private static IntegrationProbe integrationProbe() {
+        IntegrationProbe cached = integrationProbe;
+        if (cached != null) {
+            return cached;
+        }
+        IntegrationProbe resolved = IntegrationProbe.resolve(
+                McaReputationApi.class.getClassLoader());
+        integrationProbe = resolved;
+        return resolved;
+    }
+
     private static boolean writesAccepted() {
-        try {
-            if (!McaReputationApi.isEnabled()) {
+        return integrationProbe().isAccepted(McaReputationApi::isEnabled, SOURCE);
+    }
+
+    /**
+     * Cached one-time reflective check for whether MCA: Reputation accepts Crime writes.
+     * Kept nested so tests without the compile-only Reputation API jar can verify the fallback chain
+     * without triggering {@link CrimeReputationCompat} static initializers.
+     */
+    static final class IntegrationProbe {
+        @Nullable final Method apiIsIntegrationEnabled;
+        @Nullable final Method configCrimeIntegrationEnabled;
+
+        IntegrationProbe(@Nullable Method apiIsIntegrationEnabled,
+                         @Nullable Method configCrimeIntegrationEnabled) {
+            this.apiIsIntegrationEnabled = apiIsIntegrationEnabled;
+            this.configCrimeIntegrationEnabled = configCrimeIntegrationEnabled;
+        }
+
+        static IntegrationProbe resolve(ClassLoader loader) {
+            Method apiMethod = null;
+            try {
+                Class<?> apiClass = Class.forName(
+                        "dev.otectus.mcareputation.api.McaReputationApi", false, loader);
+                apiMethod = apiClass.getMethod("isIntegrationEnabled", ResourceLocation.class);
+            } catch (Throwable ignored) {
+            }
+            Method configMethod = null;
+            if (apiMethod == null) {
+                try {
+                    Class<?> configClass = Class.forName(
+                            "dev.otectus.mcareputation.McaReputationConfig", false, loader);
+                    configMethod = configClass.getMethod("crimeIntegrationEnabled");
+                } catch (Throwable ignored) {
+                }
+            }
+            return new IntegrationProbe(apiMethod, configMethod);
+        }
+
+        boolean isAccepted(BooleanSupplier apiEnabled, ResourceLocation source) {
+            return checkIntegrationEnabled(apiEnabled, apiIsIntegrationEnabled,
+                    configCrimeIntegrationEnabled, source);
+        }
+
+        static boolean checkIntegrationEnabled(
+                BooleanSupplier apiEnabled,
+                @Nullable Method apiIsIntegrationEnabled,
+                @Nullable Method configCrimeIntegrationEnabled,
+                ResourceLocation source) {
+            boolean enabled;
+            try {
+                enabled = apiEnabled.getAsBoolean();
+            } catch (Throwable t) {
                 return false;
             }
-            // Bytecode-verified zero-side-effect probe: McaReputationApi.resolve checks integrationEnabled(SOURCE)
-            // before calling ReputationService.resolve, returning Reason.DISABLED when enableCrimeIntegration=false.
-            ResolutionResult probe = McaReputationApi.resolve(null, null, null, null, IncidentStatus.ATONED, SOURCE);
-            return probe == null || probe.reason() != ResolutionResult.Reason.DISABLED;
-        } catch (Throwable t) {
-            try {
-                return McaReputationApi.isEnabled();
-            } catch (Throwable inner) {
+            if (!enabled) {
                 return false;
+            }
+            try {
+                if (apiIsIntegrationEnabled != null) {
+                    return Boolean.TRUE.equals(apiIsIntegrationEnabled.invoke(null, source));
+                }
+                if (configCrimeIntegrationEnabled != null) {
+                    return Boolean.TRUE.equals(configCrimeIntegrationEnabled.invoke(null));
+                }
+                return true;
+            } catch (Throwable t) {
+                try {
+                    return apiEnabled.getAsBoolean();
+                } catch (Throwable inner) {
+                    return false;
+                }
             }
         }
     }

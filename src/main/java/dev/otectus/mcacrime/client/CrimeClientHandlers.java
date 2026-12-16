@@ -2,7 +2,12 @@ package dev.otectus.mcacrime.client;
 
 import dev.otectus.mcacrime.McaCrimeConfig;
 import dev.otectus.mcacrime.action.ActionMenuKind;
+import dev.otectus.mcacrime.client.gui.cinematic.CinematicUiSounds;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeGuiTheme;
+import dev.otectus.mcacrime.client.hud.CrimeNotificationFeed;
 import dev.otectus.mcacrime.compat.TownsteadDialogueState;
+import net.minecraft.Util;
+import net.minecraft.network.chat.Component;
 import dev.otectus.mcacrime.network.BailQuoteS2CPacket;
 import dev.otectus.mcacrime.network.BandBulkSyncS2CPacket;
 import dev.otectus.mcacrime.network.BandSyncS2CPacket;
@@ -31,8 +36,34 @@ public final class CrimeClientHandlers {
     }
 
     public static void onSelfStatus(SelfStatusS2CPacket msg) {
+        boolean wasSynced = ClientSelfData.synced();
+        boolean wasWanted = ClientSelfData.wanted();
+        boolean wasLegalTarget = ClientSelfData.legalTarget();
         ClientSelfData.update(msg.karma(), msg.heat(), msg.band(), msg.wanted(),
                 msg.jailRemainingTicks(), msg.jailPaused(), msg.legalTarget());
+        if (!wasSynced || !CrimeGuiTheme.notificationsEnabled()) {
+            return;
+        }
+        long now = Util.getMillis();
+        long dur = CrimeGuiTheme.notificationDurationMs();
+        if (!wasWanted && msg.wanted()) {
+            CrimeNotificationFeed.push("wanted_state",
+                    Component.translatable("gui.mcacrime.notify.wanted.title"),
+                    Component.translatable("gui.mcacrime.notify.wanted.detail"),
+                    CrimeNotificationFeed.Severity.DANGER, now, dur);
+            CinematicUiSounds.playAlert();
+        } else if (wasWanted && !msg.wanted()) {
+            CrimeNotificationFeed.push("wanted_state",
+                    Component.translatable("gui.mcacrime.notify.cleared.title"),
+                    Component.translatable("gui.mcacrime.notify.cleared.detail"),
+                    CrimeNotificationFeed.Severity.SUCCESS, now, dur);
+            CinematicUiSounds.playNotice();
+        } else if (!wasLegalTarget && msg.legalTarget()) {
+            CrimeNotificationFeed.push("legal_target",
+                    Component.translatable("gui.mcacrime.notify.legal_target.title"),
+                    Component.translatable("gui.mcacrime.notify.legal_target.detail"),
+                    CrimeNotificationFeed.Severity.WARNING, now, dur);
+        }
     }
 
     public static void onBandSync(BandSyncS2CPacket msg) {
@@ -53,6 +84,23 @@ public final class CrimeClientHandlers {
             if (minecraft.screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) {
                 minecraft.setScreen(null);
             }
+            if (CrimeGuiTheme.notificationsEnabled()) {
+                CrimeNotificationFeed.push("custody_state",
+                        Component.translatable(msg.lawful()
+                                ? "gui.mcacrime.notify.arrested.title"
+                                : "gui.mcacrime.notify.captured.title"),
+                        Component.translatable(msg.lawful()
+                                ? "gui.mcacrime.notify.arrested.detail"
+                                : "gui.mcacrime.notify.captured.detail"),
+                        msg.lawful() ? CrimeNotificationFeed.Severity.WARNING : CrimeNotificationFeed.Severity.DANGER,
+                        Util.getMillis(), CrimeGuiTheme.notificationDurationMs());
+            }
+        } else if (wasCaptive && !msg.captive() && CrimeGuiTheme.notificationsEnabled()) {
+            CrimeNotificationFeed.push("custody_state",
+                    Component.translatable("gui.mcacrime.notify.released.title"),
+                    Component.translatable("gui.mcacrime.notify.released.detail"),
+                    CrimeNotificationFeed.Severity.SUCCESS,
+                    Util.getMillis(), CrimeGuiTheme.notificationDurationMs());
         }
     }
 
@@ -71,18 +119,22 @@ public final class CrimeClientHandlers {
                 && !(current instanceof CrimeInteractionScreen)
                 && !dev.otectus.mcacrime.compat.mca.client.McaInteractionScreenBridge
                         .isInteractScreen(current.getClass().getName())
+                && !dev.otectus.mcacrime.client.compat.ConversationsClientBridge.isConversationsScreen(current)
                 && !current.getClass().getName().endsWith(".RpgDialogueScreen")) {
             return;
         }
         boolean captivePanel = msg.kind() == ActionMenuKind.CAPTIVE
                 && McaCrimeConfig.CLIENT.captiveScreenToggle.get();
+        boolean rpgDialogue = current != null && current.getClass().getName().endsWith(".RpgDialogueScreen");
         // The screen being replaced may be a settlement mod's dialogue, which does not treat removal as
         // an ending: it queues itself to reopen over whatever took its place and only restores the
         // camera and the HUD on an explicit close. Saying so here is what makes this an explicit close.
         TownsteadDialogueState.markExternalClose(current);
+        releaseCombatUseState(minecraft);
+        net.minecraft.client.gui.screens.Screen parent = rpgDialogue ? null : current;
         minecraft.setScreen(captivePanel
-                ? new CaptiveActionScreen(msg, current)
-                : new CrimeInteractionScreen(msg, current));
+                ? new CaptiveActionScreen(msg, parent)
+                : new CrimeInteractionScreen(msg, parent));
     }
 
     /** A bail price the player asked for: shown on its own screen, never applied by the client. */
@@ -119,10 +171,26 @@ public final class CrimeClientHandlers {
             boolean sameEncounter = previous != null && previous.open()
                     && previous.encounterId().equals(msg.encounterId());
             if (!sameEncounter || !(minecraft.screen instanceof GuardChallengeScreen)) {
+                if (CrimeGuiTheme.notificationsEnabled()) {
+                    CrimeNotificationFeed.push("guard_challenge",
+                            Component.translatable("gui.mcacrime.notify.challenge.title"),
+                            msg.guardName(),
+                            CrimeNotificationFeed.Severity.WARNING,
+                            Util.getMillis(), CrimeGuiTheme.notificationDurationMs());
+                }
                 // A timed demand from somebody standing in front of the player. Whatever it takes the
                 // screen away from has to be told that it was taken, or a dialogue queues itself back on
                 // top of the challenge and the player answers a guard they can no longer see.
-                TownsteadDialogueState.markExternalClose(minecraft.screen);
+                net.minecraft.client.gui.screens.Screen oldScreen = minecraft.screen;
+                TownsteadDialogueState.markExternalClose(oldScreen);
+                if (oldScreen != null && dev.otectus.mcacrime.compat.mca.client.McaInteractionScreenBridge
+                        .isInteractScreen(oldScreen.getClass().getName())) {
+                    try {
+                        oldScreen.onClose();
+                    } catch (RuntimeException ignored) {
+                    }
+                }
+                releaseCombatUseState(minecraft);
                 minecraft.setScreen(new GuardChallengeScreen());
             } else if (minecraft.screen instanceof GuardChallengeScreen screen) {
                 screen.refreshOffer();
@@ -186,6 +254,13 @@ public final class CrimeClientHandlers {
         ClientWeaponPolicy.set(msg.policy());
     }
 
+    public static void onServerRules(dev.otectus.mcacrime.network.ServerRulesS2CPacket msg) {
+        dev.otectus.mcacrime.network.ServerRulesView.set(msg);
+        if (Minecraft.getInstance().screen instanceof dev.otectus.mcacrime.client.screen.FieldGuideScreen guide) {
+            guide.refreshRules();
+        }
+    }
+
     /** Opens the field guide (0.8.0 review B1) at the chapter the server named, or where the reader left it. */
     public static void onOpenGuide(dev.otectus.mcacrime.network.OpenGuideS2CPacket msg) {
         Minecraft minecraft = Minecraft.getInstance();
@@ -221,8 +296,16 @@ public final class CrimeClientHandlers {
     // --- lockpicking (0.7.5 M3.3) -----------------------------------------------------------------
 
     public static void onLockpickBegin(dev.otectus.mcacrime.network.LockpickBeginS2CPacket msg) {
-        net.minecraft.client.Minecraft.getInstance().setScreen(
-                new dev.otectus.mcacrime.client.screen.LockpickScreen(msg));
+        Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        releaseCombatUseState(mc);
+        mc.setScreen(new dev.otectus.mcacrime.client.screen.LockpickScreen(msg));
+    }
+
+    private static void releaseCombatUseState(Minecraft mc) {
+        if (mc != null && mc.player != null && mc.player.isUsingItem() && mc.gameMode != null) {
+            mc.gameMode.releaseUsingItem(mc.player);
+        }
+        net.minecraft.client.KeyMapping.releaseAll();
     }
 
     /** A new phase, or a corrected meter. Ignored unless that exact session's dial is open. */
@@ -257,5 +340,12 @@ public final class CrimeClientHandlers {
 
     public static void onCaseViewInvalidated(dev.otectus.mcacrime.network.CaseViewInvalidatedS2CPacket msg) {
         ClientCaseRegistryData.invalidate(msg.worldCaseRevision());
+        if (CrimeGuiTheme.notificationsEnabled() && ClientSelfData.synced()) {
+            CrimeNotificationFeed.push("case_update",
+                    Component.translatable("gui.mcacrime.notify.case_updated.title"),
+                    Component.translatable("gui.mcacrime.notify.case_updated.detail"),
+                    CrimeNotificationFeed.Severity.INFO,
+                    Util.getMillis(), CrimeGuiTheme.notificationDurationMs());
+        }
     }
 }

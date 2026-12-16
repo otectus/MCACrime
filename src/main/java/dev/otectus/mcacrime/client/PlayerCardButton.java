@@ -1,5 +1,9 @@
 package dev.otectus.mcacrime.client;
 
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicPalette;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicTextures;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeGuiTheme;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeNineSlice;
 import dev.otectus.mcacrime.client.screen.CrimeSprites;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -9,20 +13,11 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 
 /**
- * The small button inside the inventory that opens the reputation card.
- *
- * <p>It used to be a drawn square with a hand-written {@code within()} hit test and a cancelled
- * {@code MouseButtonPressed.Pre} event. That worked, but it was invisible to everything except a
- * mouse: no Tab focus, no narration, no click sound, and a permanent risk that cancelling the event
- * ate a click meant for an inventory slot. As a real widget handed to Forge through
- * {@code ScreenEvent.Init.Post#addListener}, all of that is vanilla's problem instead of ours —
- * including the click routing, since {@code AbstractContainerScreen.mouseClicked} offers the event
- * to its children before it looks at any slot.
+ * Toggle button in the player's inventory screen opening/closing the Criminal Record / Standing card.
  */
 final class PlayerCardButton extends AbstractButton {
 
-    /** Matches the sprite. The old drawn square was 11px; the texture is 12. */
-    static final int SIZE = 12;
+    static final int SIZE = 14;
 
     private final AbstractContainerScreen<?> screen;
     private final int offsetX;
@@ -38,17 +33,38 @@ final class PlayerCardButton extends AbstractButton {
 
     @Override
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        // Positioned every frame rather than once at init. Opening the recipe book slides the whole
-        // inventory sideways by changing leftPos without re-running init(), so a position captured
-        // when the screen was built would leave the button stranded beside the GUI it belongs to.
         setX(screen.getGuiLeft() + offsetX);
         setY(screen.getGuiTop() + offsetY);
 
-        CrimeSprites.cardButton(graphics, getX(), getY(), isHovered(), PlayerCardScreenHooks.isOpen());
+        if (CrimeGuiTheme.isCinematic()) {
+            boolean open = PlayerCardScreenHooks.isOpen();
+            var tex = open ? CrimeCinematicTextures.ROW_SELECTED_CYAN
+                    : (isHovered() ? CrimeCinematicTextures.BUTTON_HOVER : CrimeCinematicTextures.BUTTON_IDLE);
+            CrimeNineSlice.draw(graphics, tex, 96, open ? 28 : 24, 4, getX(), getY(), SIZE, SIZE);
+            CrimeCinematicTextures.Icon icon = ClientSelfData.wanted() || ClientSelfData.legalTarget()
+                    ? CrimeCinematicTextures.Icon.SKULL
+                    : CrimeCinematicTextures.Icon.BADGE;
+            CrimeCinematicTextures.drawIcon(graphics, icon, getX() + 2, getY() + 2, 10, 1.0F);
+            int dot;
+            if (ClientSelfData.wanted() || ClientSelfData.legalTarget()) {
+                dot = CrimeCinematicPalette.DARK_RED;
+            } else {
+                dot = switch (ClientSelfData.band()) {
+                    case BLUE -> CrimeCinematicPalette.DARK_GREEN;
+                    case RED -> CrimeCinematicPalette.DARK_RED;
+                    case GREY -> CrimeCinematicPalette.GOLD_MID;
+                };
+            }
+            graphics.fill(getX() + SIZE - 4, getY() + 1, getX() + SIZE, getY() + 5, 0xFF140F0B);
+            graphics.fill(getX() + SIZE - 3, getY() + 2, getX() + SIZE - 1, getY() + 4, dot);
+            if (isHovered()) {
+                graphics.fill(getX(), getY(), getX() + SIZE, getY() + 1, CrimeCinematicPalette.GOLD_BRIGHT);
+            }
+            return;
+        }
 
-        // The band colour on the button itself, so a player's standing is legible without opening
-        // the card at all.
-        int inset = (SIZE - CrimeSprites.CHIP) / 2;
+        CrimeSprites.cardButton(graphics, getX(), getY(), isHovered(), PlayerCardScreenHooks.isOpen());
+        int inset = (12 - CrimeSprites.CHIP) / 2;
         CrimeSprites.chip(graphics, getX() + inset, getY() + inset,
                 NameColors.rgb(ClientSelfData.band()), true);
     }

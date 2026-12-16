@@ -22,10 +22,24 @@ public final class EscapeActionHandler implements CrimeActionHandler {
 
     private static final ActionDescriptor DESCRIPTOR = ActionDescriptor.self(CrimeActionIds.ESCAPE,
             ActionCategory.RESTRAIN, ActionLegality.CONTEXTUAL, ActionDuration.LONG, false);
+    private static final ActionDescriptor LAWFUL_DESCRIPTOR = ActionDescriptor.self(CrimeActionIds.ESCAPE,
+            ActionCategory.RESTRAIN, ActionLegality.LAWFUL, ActionDuration.LONG, false);
+    private static final ActionDescriptor CRIMINAL_DESCRIPTOR = ActionDescriptor.self(CrimeActionIds.ESCAPE,
+            ActionCategory.RESTRAIN, ActionLegality.CRIMINAL, ActionDuration.LONG, false);
 
     @Override
     public ActionDescriptor descriptor() {
         return DESCRIPTOR;
+    }
+
+    @Override
+    public ActionDescriptor descriptorFor(CrimeActor actor, LivingEntity target, ServerLevel level) {
+        if (actor == null || level == null) {
+            return DESCRIPTOR;
+        }
+        return CustodyRegistry.get(level.getServer(), actor.id())
+                .map(c -> c.isLawful() ? CRIMINAL_DESCRIPTOR : LAWFUL_DESCRIPTOR)
+                .orElse(DESCRIPTOR);
     }
 
     @Override

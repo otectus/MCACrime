@@ -29,7 +29,7 @@ import java.util.UUID;
 public final class RoyalDecreeActionHandler implements CrimeActionHandler {
 
     private static final ActionDescriptor DESCRIPTOR = ActionDescriptor.of(CrimeActionIds.ROYAL_DECREE,
-            ActionCategory.SPECIAL, ActionLegality.LAWFUL, ActionDuration.INSTANT, false,
+            ActionCategory.ENFORCE, ActionLegality.LAWFUL, ActionDuration.INSTANT, false,
             ActionRequirement.AUTHORITY);
 
     @Override

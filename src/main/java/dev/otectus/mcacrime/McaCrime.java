@@ -1,5 +1,6 @@
 package dev.otectus.mcacrime;
 
+import com.electronwill.nightconfig.core.CommentedConfig;
 import com.mojang.logging.LogUtils;
 import dev.otectus.mcacrime.compat.LocksReforgedBridge;
 import dev.otectus.mcacrime.compat.McaQuestsBridge;
@@ -18,10 +19,12 @@ import net.minecraft.resources.ResourceLocation;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.IConfigSpec;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
 import net.neoforged.fml.event.config.ModConfigEvent;
+import net.neoforged.neoforge.common.ModConfigSpec;
 import org.slf4j.Logger;
 
 import java.util.List;
@@ -89,8 +92,12 @@ public final class McaCrime {
     private void onConfigReload(net.neoforged.fml.event.config.ModConfigEvent.Reloading event) {
         migrateClientHud(event.getConfig());
         if (!MOD_ID.equals(event.getConfig().getModId())
-                || event.getConfig().getSpec() != McaCrimeConfig.COMMON_SPEC) return;
+                || event.getConfig().getSpec() != McaCrimeConfig.COMMON_SPEC) {
+            canonicalizeEnums(event.getConfig());
+            return;
+        }
         applyRestraintPreset();
+        canonicalizeEnums(event.getConfig());
         net.minecraft.server.MinecraftServer running =
                 net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
         Runnable refresh = () -> {
@@ -147,6 +154,32 @@ public final class McaCrime {
         if (MOD_ID.equals(event.getConfig().getModId())
                 && event.getConfig().getSpec() == McaCrimeConfig.COMMON_SPEC) {
             applyRestraintPreset();
+        }
+        canonicalizeEnums(event.getConfig());
+    }
+
+    private void canonicalizeEnums(ModConfig config) {
+        if (config == null || !MOD_ID.equals(config.getModId())) {
+            return;
+        }
+        if (!(config.getSpec() instanceof ModConfigSpec spec)) {
+            return;
+        }
+        try {
+            IConfigSpec.ILoadedConfig loaded = config.getLoadedConfig();
+            CommentedConfig data = loaded == null ? null : loaded.config();
+            if (data == null) {
+                return;
+            }
+            int rewritten = McaCrimeConfig.canonicalizeEnumValues(spec.getSpec(), data);
+            if (rewritten > 0) {
+                LOGGER.debug("MCA: Crime normalised {} enum value(s) in {} to their constant names",
+                        rewritten, config.getFileName());
+            }
+        } catch (Throwable t) {
+            LOGGER.warn("MCA: Crime could not normalise enum values in {}; "
+                    + "settings still apply, though a config editor may warn until restart",
+                    config.getFileName(), t);
         }
     }
 

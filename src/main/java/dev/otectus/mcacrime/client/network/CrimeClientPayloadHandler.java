@@ -82,7 +82,7 @@ public final class CrimeClientPayloadHandler implements CrimeClientPayloadRouter
 
     @Override
     public void onServerRules(dev.otectus.mcacrime.network.ServerRulesS2CPacket payload) {
-        dev.otectus.mcacrime.network.ServerRulesView.set(payload);
+        CrimeClientHandlers.onServerRules(payload);
     }
 
     @Override

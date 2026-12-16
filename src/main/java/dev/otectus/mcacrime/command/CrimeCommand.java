@@ -1233,8 +1233,7 @@ public final class CrimeCommand {
                     continue;
                 }
                 boolean doorOk = dev.otectus.mcacrime.facility.PermanentJails.isSlotDoorHealthy(level, slot);
-                boolean standOk = dev.otectus.mcacrime.jail.SafeCustodyDestination.validate(level, slot.stand(), 1)
-                        .isPresent();
+                boolean standOk = dev.otectus.mcacrime.facility.PermanentJails.isSlotStandHealthy(level, slot);
                 if (!doorOk) brokenDoor++;
                 if (!standOk) obstructedStand++;
                 if (doorOk && standOk) validSlots++;

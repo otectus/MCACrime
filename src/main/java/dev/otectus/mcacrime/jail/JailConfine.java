@@ -7,11 +7,13 @@ import dev.otectus.mcacrime.ledger.SentenceResolutionService;
 import dev.otectus.mcacrime.network.CrimeNetwork;
 import dev.otectus.mcacrime.state.PlayerCrimeData;
 import dev.otectus.mcacrime.state.world.CrimeWorldData;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
 
@@ -111,8 +113,7 @@ public final class JailConfine {
             return;
         }
         ResourceLocation posDim = player.level().dimension().location();
-        boolean inRegion = JailRegion.contains(jail.getJailAnchor(), jail.getJailRadius(), jail.getJailDim(),
-                player.blockPosition(), posDim);
+        boolean inRegion = isInsideJail(server, jail, player);
         if (inRegion) {
             if (jail.isEscaped()) {
                 if (dev.otectus.mcacrime.facility.PermanentJails.isPermanentAnchor(
@@ -199,6 +200,55 @@ public final class JailConfine {
     }
 
     /**
+     * Single source of truth for whether a jailed player is inside their assigned cell or jail region.
+     * Permanent cell slots use continuous {@code Slot.containsPosition} so prisoners can roam their
+     * entire cell freely and lean against thin bars without triggering false confinement teleports.
+     */
+    public static boolean isInsideJail(@Nullable MinecraftServer server, @Nullable JailState jail,
+                                       ServerPlayer player) {
+        if (player == null) {
+            return false;
+        }
+        return isInsideJail(server, jail, player.position(), player.level().dimension().location());
+    }
+
+    /** Continuous position containment check for a jailed player. */
+    public static boolean isInsideJail(@Nullable MinecraftServer server, @Nullable JailState jail,
+                                       @Nullable Vec3 pos, @Nullable ResourceLocation posDim) {
+        if (jail == null || !jail.hasValidAnchor() || pos == null || posDim == null
+                || !jail.getJailDim().equals(posDim)) {
+            return false;
+        }
+        if (!jail.isTemporaryCell()) {
+            var match = dev.otectus.mcacrime.facility.PermanentJails.slotForAnchor(
+                    server, jail.getJailDim(), jail.getJailAnchor());
+            if (match.isPresent()) {
+                return match.get().slot().containsPosition(pos);
+            }
+        }
+        return JailRegion.contains(jail.getJailAnchor(), jail.getJailRadius(), jail.getJailDim(),
+                BlockPos.containing(pos), posDim);
+    }
+
+    /** Shell check (interior plus enclosing walls/floor/ceiling/door) for block-break containment. */
+    public static boolean isInsideJailShell(@Nullable MinecraftServer server, @Nullable JailState jail,
+                                            @Nullable BlockPos blockPos, @Nullable ResourceLocation posDim) {
+        if (jail == null || !jail.hasValidAnchor() || blockPos == null || posDim == null
+                || !jail.getJailDim().equals(posDim)) {
+            return false;
+        }
+        if (!jail.isTemporaryCell()) {
+            var match = dev.otectus.mcacrime.facility.PermanentJails.slotForAnchor(
+                    server, jail.getJailDim(), jail.getJailAnchor());
+            if (match.isPresent()) {
+                return match.get().slot().containsShell(blockPos);
+            }
+        }
+        return JailRegion.contains(jail.getJailAnchor(), jail.getJailRadius(), jail.getJailDim(),
+                blockPos, posDim);
+    }
+
+    /**
      * Whether an escaped prisoner is in fact back where the sentence holds them (0.7.7): inside the jail
      * region, inside the built cell when the sentence has one, and held in lawful custody.
      */
@@ -213,8 +263,7 @@ public final class JailConfine {
                 return false;
             }
         }
-        boolean inRegion = JailRegion.contains(jail.getJailAnchor(), jail.getJailRadius(), jail.getJailDim(),
-                player.blockPosition(), player.level().dimension().location());
+        boolean inRegion = isInsideJail(server, jail, player);
         var custody = CrimeWorldData.get(server).getCustody(player.getUUID());
         return inRegion && custody != null && custody.isLawful();
     }

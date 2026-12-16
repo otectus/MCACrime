@@ -234,7 +234,7 @@ public final class JailFacilityCommand {
                 String health = !slot.valid() ? "INVALID"
                         : !loaded ? "UNLOADED"
                         : !PermanentJails.isSlotDoorHealthy(level, slot) ? "BROKEN_DOOR"
-                        : SafeCustodyDestination.validate(level, slot.stand(), 1).isEmpty() ? "OBSTRUCTED_STAND"
+                        : !PermanentJails.isSlotStandHealthy(level, slot) ? "OBSTRUCTED_STAND"
                         : "OK";
                 String occText = occ == null ? "free"
                         : (occ.occupied() ? "occupied by " : "reserved for ") + occ.prisoner().toString().substring(0, 8);
