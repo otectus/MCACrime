@@ -2,22 +2,22 @@
   "style": "savanna",
   "size": "compact",
   "elevation_mode": "surface",
-  "width": 7,
-  "depth": 7,
+  "width": 9,
+  "depth": 9,
   "max_support_drop": 4,
   "entrance_door": [
-    3,
+    4,
     0,
     0
   ],
   "release_point": [
-    3,
+    4,
     0,
     -1
   ],
   "approach_path": [
     [
-      3,
+      4,
       -1,
       -1
     ]
@@ -31,63 +31,63 @@
     {
       "index": 0,
       "door": [
-        1,
+        2,
         0,
-        2
+        3
       ],
       "hinge": "left",
       "door_facing": "north",
       "stand": [
-        1,
-        0,
-        3
-      ],
-      "bunk_foot": [
         2,
         0,
-        4
+        5
       ],
-      "bunk_facing": "south",
+      "bunk_foot": [
+        1,
+        0,
+        7
+      ],
+      "bunk_facing": "east",
       "min": [
         1,
         0,
-        3
+        4
       ],
       "max": [
+        3,
         2,
-        2,
-        5
+        7
       ]
     },
     {
       "index": 1,
       "door": [
-        5,
+        6,
         0,
-        2
+        3
       ],
       "hinge": "right",
       "door_facing": "north",
       "stand": [
-        5,
+        6,
         0,
-        3
+        5
       ],
       "bunk_foot": [
-        4,
+        6,
+        0,
+        7
+      ],
+      "bunk_facing": "east",
+      "min": [
+        5,
         0,
         4
       ],
-      "bunk_facing": "south",
-      "min": [
-        4,
-        0,
-        3
-      ],
       "max": [
-        5,
+        7,
         2,
-        5
+        7
       ]
     }
   ],
@@ -119,80 +119,92 @@
     "g": "GLASS_SHUTTER",
     "E": "ENTRANCE_DOOR",
     "O": "CELL_DOOR",
-    "1": "BUNK_SOUTH",
+    "1": "BUNK_EAST",
     "t": "PATH_BLOCK"
   },
   "layers": [
     {
       "y": -1,
       "rows": [
-        "FFFFFFF",
-        "FfffffF",
-        "KCCCCCK",
-        "KCCCCCK",
-        "KCCCCCK",
-        "KCCCCCK",
-        "KKKKKKK"
+        "FFFFFFFFF",
+        "FfffffffF",
+        "FfffffffF",
+        "KCCCCCCCK",
+        "KCCCCCCCK",
+        "KCCCCCCCK",
+        "KCCCCCCCK",
+        "KCCCCCCCK",
+        "KKKKKKKKK"
       ]
     },
     {
       "y": 0,
       "rows": [
-        "PAWEWAP",
-        "PD....P",
-        "KOBKBOK",
-        "K..K..K",
-        "K.1K1.K",
-        "K.1K1.K",
-        "KKKKKKK"
+        "PAWWEWWAP",
+        "PD......P",
+        "P.......P",
+        "KKOBKBOKK",
+        "K...K...K",
+        "K...K...K",
+        "K...K...K",
+        "K11.K.11K",
+        "KKKKKKKKK"
       ]
     },
     {
       "y": 1,
       "rows": [
-        "PbWEWbP",
-        "b.....b",
-        "KOGKGOK",
-        "K..K..K",
-        "b..B..b",
-        "K..K..K",
-        "KKbKbKK"
+        "PbWWEWWbP",
+        "b.......b",
+        "P.......P",
+        "KKOGKGOKK",
+        "K...B...K",
+        "b...K...b",
+        "K...B...K",
+        "K...K...K",
+        "KKKbKbKKK"
       ]
     },
     {
       "y": 2,
       "rows": [
-        "PAWAWAP",
-        "P.....P",
-        "KBBKBBK",
-        "K..K..K",
-        "K..B..K",
-        "K..K..K",
-        "KKKKKKK"
+        "PAAWAWAAP",
+        "P.......P",
+        "P.......P",
+        "KKBBKBBKK",
+        "K...B...K",
+        "K...K...K",
+        "K...B...K",
+        "K...K...K",
+        "KKKKKKKKK"
       ]
     },
     {
       "y": 3,
       "rows": [
-        "eRRMRRw",
-        "eRRRRRw",
-        "eRRRRRw",
-        "eRRRRRw",
-        "eRMKMRw",
-        "eRRRRRw",
-        "SSSSSSS"
+        "eRRRRRRRw",
+        "eRRRMRRRw",
+        "eRRRRRRRw",
+        "eRRRRRRRw",
+        "eRRRRRRRw",
+        "eRMRKRMRw",
+        "eRRRRRRRw",
+        "eRRRRRRRw",
+        "SSSSSSSSS"
       ]
     },
     {
       "y": 4,
       "rows": [
-        " eRRRw ",
-        " eRRRw ",
-        " eRRRw ",
-        " eRRRw ",
-        " eRRRw ",
-        " eRRRw ",
-        " eSSSw "
+        " eRRRRRw ",
+        " eRRRRRw ",
+        " eRRRRRw ",
+        " eRRRRRw ",
+        " eRRRRRw ",
+        " eRRRRRw ",
+        " eRRRRRw ",
+        " eRRRRRw ",
+        " eSSSSSw "
       ]
     }
   ]

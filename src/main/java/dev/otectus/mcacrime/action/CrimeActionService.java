@@ -356,8 +356,9 @@ public final class CrimeActionService {
         ActionMenuSession menu = new ActionMenuSession(UUID.randomUUID(), actor.getUUID(), targetId,
                 level.dimension().location(), 1, now + MENU_TTL, offered);
         MENUS.put(actor.getUUID(), menu);
+        ActionMenuContext context = ActionMenuContextBuilder.build(actor, target, level, kind);
         CrimeNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> actor), new ActionMenuS2CPacket(
-                menu.id(), menu.revision(), targetId, kind, describe(target), actions));
+                menu.id(), menu.revision(), targetId, kind, describe(target), actions, context));
         return true;
     }
 

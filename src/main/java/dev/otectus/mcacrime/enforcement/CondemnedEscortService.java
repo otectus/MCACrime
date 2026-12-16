@@ -433,9 +433,7 @@ public final class CondemnedEscortService {
                 var jail = dev.otectus.mcacrime.state.CrimeCapabilities.get(player)
                         .map(dev.otectus.mcacrime.state.PlayerCrimeData::getJail).orElse(null);
                 if (jail != null && !jail.isEscaped() && jail.hasValidAnchor()
-                        && !dev.otectus.mcacrime.jail.JailRegion.contains(jail.getJailAnchor(),
-                                jail.getJailRadius(), jail.getJailDim(), player.blockPosition(),
-                                player.level().dimension().location())) {
+                        && !dev.otectus.mcacrime.jail.JailConfine.isInsideJail(server, jail, player)) {
                     dev.otectus.mcacrime.jail.JailService.recapture(player);
                 }
             }

@@ -15,6 +15,7 @@ public final class ClientSelfData {
     private static volatile long jailRemainingTicks;
     private static volatile boolean jailPaused;
     private static volatile boolean legalTarget;
+    private static volatile boolean synced;
 
     private ClientSelfData() {
     }
@@ -28,6 +29,7 @@ public final class ClientSelfData {
         ClientSelfData.jailRemainingTicks = jailRemainingTicks;
         ClientSelfData.jailPaused = jailPaused;
         ClientSelfData.legalTarget = legalTarget;
+        ClientSelfData.synced = true;
     }
 
     public static void clear() {
@@ -38,6 +40,11 @@ public final class ClientSelfData {
         jailRemainingTicks = 0L;
         jailPaused = false;
         legalTarget = false;
+        synced = false;
+    }
+
+    public static boolean synced() {
+        return synced;
     }
 
     public static long karma() {

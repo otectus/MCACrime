@@ -1,6 +1,10 @@
 package dev.otectus.mcacrime.client.hud;
 
 import dev.otectus.mcacrime.client.ClientPhysicalRestraintData;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicPalette;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicTextures;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeGuiTheme;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeNineSlice;
 import dev.otectus.mcacrime.client.screen.CrimeSprites;
 import dev.otectus.mcacrime.client.screen.ScreenText;
 import dev.otectus.mcacrime.restraint.PhysicalRestraintView;
@@ -15,56 +19,23 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * The restraint panel: what is on you, how worn it is, and what you can do about it (0.7.5 M2.10).
- *
- * <p>Laid out through {@link CrimeHudLayout} like every other panel in this mod, and drawn from the
- * existing {@link CrimeSprites} sheet, so it sits with the status indicator and the jail clock rather
- * than beside them in a different visual language.
- *
- * <p>The escape hint is the reason this exists at all. A restrained player is the one player who
- * cannot experiment their way to an answer — their hands are the thing that has been taken away — so
- * the panel says, in words, which input frees them and roughly how far along they are. The source
- * puts the same information in a screen behind a keybind, which a player who has never opened it does
- * not know exists.
- *
- * <p>Presentation only. The durability shown is the bounded fraction the server chose to publish, not
- * a number this client can act on: the server owns every point of it, and a client that lied about
- * this fraction would change what a bar looks like and nothing else.
+ * The restraint HUD panel: shows equipped restraints, durability, and escape/help input hints.
  */
 public final class RestraintHudSection {
 
-    /** The panel's inner padding, matching {@code CrimeHudOverlays}. */
-    private static final int PAD = 3;
-
-    /** How tall one slot row is: a text line plus its bar. */
-    private static final int ROW_HEIGHT = 16;
-
-    private static final int BAR_WIDTH = 60;
+    private static final int PAD = 4;
+    private static final int ROW_HEIGHT = 17;
+    private static final int BAR_WIDTH = 66;
 
     private RestraintHudSection() {
     }
 
-    /**
-     * One line of the panel.
-     *
-     * @param label    the restraint's own name
-     * @param fraction how much of it is left, 0..1
-     * @param keyless  true when this restraint can be peeled off without a key
-     */
     public record Row(Component label, float fraction, boolean keyless) {
         public Row(Component label, float fraction) {
             this(label, fraction, false);
         }
     }
 
-    /**
-     * The rows to draw for {@code subject}, in slot order, empty when nothing is worn.
-     *
-     * <p>Pure, and separate from the drawing for the reason every layout in this mod is: the
-     * interesting assertions — that the panel is empty when nothing is worn, that it grows by exactly
-     * one row per occupied slot, that a slot the client has no definition for still gets a line rather
-     * than disappearing — are about the list, not about pixels.
-     */
     public static List<Row> rows(UUID subject) {
         PhysicalRestraintView view = ClientPhysicalRestraintData.get(subject).orElse(null);
         List<Row> rows = new ArrayList<>(3);
@@ -85,14 +56,6 @@ public final class RestraintHudSection {
                 .orElse(false);
     }
 
-    /**
-     * The name to show for a definition id.
-     *
-     * <p>A definition this build does not have still gets a line, labelled by its slot, rather than
-     * being skipped: "something is on your arms and this client does not know what" is a far better
-     * answer for a player than an arm restraint that is invisible in the panel and very much present
-     * in the game.
-     */
     private static Component name(net.minecraft.resources.ResourceLocation definitionId) {
         if (RestraintDefinitions.exists(definitionId)) {
             return Component.translatable("mcacrime.restraint." + definitionId.getPath() + ".name");
@@ -100,13 +63,15 @@ public final class RestraintHudSection {
         return Component.translatable("mcacrime.hud.restraint.title");
     }
 
-    /** The panel's height for {@code rowCount} rows, or 0 when there is nothing to draw. */
     public static int height(int rowCount) {
-        return rowCount <= 0 ? 0 : PAD * 2 + 10 + rowCount * ROW_HEIGHT + 10;
+        return rowCount <= 0 ? 0 : PAD * 2 + 12 + rowCount * ROW_HEIGHT + 11;
     }
 
-    /** The panel's width, which is fixed: a ragged panel that resizes per restraint reads as a glitch. */
     public static int width(Minecraft mc) {
+        return width(mc, List.of());
+    }
+
+    public static int width(Minecraft mc, List<Row> rows) {
         int titleWidth = Math.max(
                 mc.font.width(Component.translatable("mcacrime.hud.restraint.detained")),
                 Math.max(
@@ -115,34 +80,64 @@ public final class RestraintHudSection {
         int hintWidth = Math.max(
                 mc.font.width(Component.translatable("mcacrime.hud.restraint.struggle")),
                 mc.font.width(Component.translatable("mcacrime.hud.restraint.help_required")));
-        return PAD * 2 + Math.max(BAR_WIDTH, Math.max(titleWidth, hintWidth));
+        int rowLabelW = 0;
+        for (Row row : rows) {
+            rowLabelW = Math.max(rowLabelW, mc.font.width(row.label()));
+        }
+        int iconLead = CrimeGuiTheme.isCinematic() ? 14 : 0;
+        return PAD * 2 + Math.max(BAR_WIDTH, Math.max(Math.max(titleWidth + iconLead, hintWidth), rowLabelW));
     }
 
-    /** Draws the panel at the origin of the current pose. */
-    public static void render(GuiGraphics graphics, Minecraft mc, List<Row> rows, boolean held,
-                              boolean detained) {
+    public static void render(GuiGraphics graphics, Minecraft mc, List<Row> rows, boolean held, boolean detained) {
         if (rows.isEmpty()) {
             return;
         }
-        int boxW = width(mc);
+        boolean cinematic = CrimeGuiTheme.isCinematic();
+        float alpha = CrimeGuiTheme.hudOpacity();
+        int boxW = width(mc, rows);
         int boxH = height(rows.size());
         int contentW = Math.max(BAR_WIDTH, boxW - PAD * 2);
-        CrimeSprites.hudPlate(graphics, 0, 0, boxW, boxH);
+
+        if (cinematic) {
+            CrimeNineSlice.draw(graphics, CrimeCinematicTextures.HUD_PLATE, 64, 32, 6, 0, 0, boxW, boxH, alpha);
+            CrimeCinematicTextures.drawIcon(graphics,
+                    detained ? CrimeCinematicTextures.Icon.JAIL_BARS : CrimeCinematicTextures.Icon.SHACKLES,
+                    PAD, PAD - 1, 10, alpha);
+        } else {
+            CrimeSprites.hudPlate(graphics, 0, 0, boxW, boxH);
+        }
+
         Component title = detained
                 ? Component.translatable("mcacrime.hud.restraint.detained")
                 : held ? Component.translatable("mcacrime.hud.restraint.held")
                 : Component.translatable("mcacrime.hud.restraint.title");
-        ScreenText.drawFitted(graphics, mc.font, title, PAD, PAD, contentW, 0xFFFFB060);
+        int titleX = PAD + (cinematic ? 13 : 0);
+        int titleCol = cinematic ? CrimeCinematicPalette.withAlpha(CrimeCinematicPalette.DARK_AMBER, alpha) : 0xFFFFB060;
+        ScreenText.drawFitted(graphics, mc.font, title, titleX, PAD, Math.max(20, boxW - titleX - PAD), titleCol);
 
-        int y = PAD + 10;
+        int y = PAD + 12;
+        int labelCol = cinematic ? CrimeCinematicPalette.withAlpha(CrimeCinematicPalette.TEXT_PRIMARY, alpha) : 0xFFCCCCCC;
         for (Row row : rows) {
-            ScreenText.drawFitted(graphics, mc.font, row.label(), PAD, y, contentW, 0xFFCCCCCC);
-            CrimeSprites.bar(graphics, PAD, y + 9, BAR_WIDTH, row.fraction());
+            ScreenText.drawFitted(graphics, mc.font, row.label(), PAD, y, contentW, labelCol);
+            if (cinematic) {
+                int barW = Math.max(BAR_WIDTH, contentW);
+                graphics.fill(PAD, y + 10, PAD + barW, y + 14,
+                        CrimeCinematicPalette.withAlpha(CrimeCinematicPalette.PROGRESS_TRACK_BG, alpha));
+                int filled = Math.round(barW * Math.max(0.0F, Math.min(1.0F, row.fraction())));
+                int fillCol = row.fraction() > 0.35F
+                        ? CrimeCinematicPalette.GOLD_BRIGHT : CrimeCinematicPalette.DARK_RED;
+                if (filled > 0) {
+                    graphics.fill(PAD, y + 10, PAD + filled, y + 14, CrimeCinematicPalette.withAlpha(fillCol, alpha));
+                }
+            } else {
+                CrimeSprites.bar(graphics, PAD, y + 9, BAR_WIDTH, row.fraction());
+            }
             y += ROW_HEIGHT;
         }
-        boolean canStruggle = rows.stream().anyMatch(Row::keyless); // third field reused cleanly for breakability
+        boolean canStruggle = rows.stream().anyMatch(Row::keyless);
         Component hint = Component.translatable(
                 canStruggle ? "mcacrime.hud.restraint.struggle" : "mcacrime.hud.restraint.help_required");
-        ScreenText.drawFitted(graphics, mc.font, hint, PAD, y + 1, contentW, 0xFFA8B3BD);
+        int hintCol = cinematic ? CrimeCinematicPalette.withAlpha(CrimeCinematicPalette.TEXT_SECONDARY, alpha) : 0xFFA8B3BD;
+        ScreenText.drawFitted(graphics, mc.font, hint, PAD, y + 1, contentW, hintCol);
     }
 }

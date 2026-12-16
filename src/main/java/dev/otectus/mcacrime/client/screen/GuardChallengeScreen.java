@@ -1,12 +1,21 @@
 package dev.otectus.mcacrime.client.screen;
 
 import dev.otectus.mcacrime.client.ClientChallengeData;
+import dev.otectus.mcacrime.client.gui.cinematic.CinematicActionButton;
+import dev.otectus.mcacrime.client.gui.cinematic.CinematicUiSounds;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicChrome;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicPalette;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicTextures;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeGuiTheme;
 import dev.otectus.mcacrime.enforcement.ChallengeResponse;
 import dev.otectus.mcacrime.network.CrimeNetwork;
 import dev.otectus.mcacrime.network.GuardChallengeResponseC2SPacket;
 import dev.otectus.mcacrime.util.TickFormat;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
@@ -14,38 +23,30 @@ import net.minecraft.util.FormattedCharSequence;
 import java.util.UUID;
 
 /**
- * The screen a guard's challenge opens (spec §13.2).
+ * The guard challenge confrontation screen: CINEMATIC official warrant notice by default, with
+ * VANILLA fallback preserved cleanly.
  *
- * <p>It states the jurisdiction and how many charges are outstanding, and offers only the responses
- * that actually apply — "Pay the fine" is absent, not greyed, when the charges are not finable, because
- * a disabled button on a timer reads as something you failed to reach in time.
- *
- * <p>Closing the screen is not refusing. The window keeps running on the server and expiry is what
- * counts as refusal, so a player who hits Escape to look around has not thereby answered; that is why
- * there is no "Back" button pretending to be neutral, and why the countdown is the most prominent
- * thing on the panel.
- *
- * <p>Every position comes from {@link ChallengePanelLayout} rather than from constants here. The
- * countdown used to be drawn at a y computed from the panel height, which put it inside the last
- * button, and before {@code super.render()}, which let the button paint over it — so the timer this
- * class describes as its whole point was invisible whenever all four responses were offered.
+ * <p>Render order invariant checked by {@code ScreenRenderLifecycleTest}:
+ * {@code super.render} -> {@code drawStatusLine} -> {@code ClientChallengeData.menuDisplayed},
+ * each occurring exactly once in {@link #render}.
  */
 public final class GuardChallengeScreen extends Screen {
 
-    /** The challenge's own colour: this screen is a timer, and the timer is the point. */
     private static final int URGENT = 0xFF5555;
-    /** Below this many ticks the countdown turns red. */
     private static final long URGENT_TICKS = 60L;
 
     private ChallengePanelLayout layout = ChallengePanelLayout.of(4);
     private int panelLeft;
     private int panelTop;
     private long revision;
-    private Button payButton;
+    private AbstractButton payButton;
     private boolean paymentPending;
 
     public GuardChallengeScreen() {
         super(Component.translatable("gui.mcacrime.challenge.title"));
+        if (CrimeGuiTheme.isCinematic()) {
+            CinematicUiSounds.playAlert();
+        }
     }
 
     @Override
@@ -56,50 +57,56 @@ public final class GuardChallengeScreen extends Screen {
             onClose();
             return;
         }
-        // Three responses when the charges cannot be settled with money, four when they can. The panel
-        // is sized to what it actually shows rather than to the worst case, so the three-button form
-        // does not carry an empty strip where a button would have been.
         layout = ChallengePanelLayout.of(challenge.canPay() ? 4 : 3);
         panelLeft = (width - layout.panelWidth()) / 2;
-        panelTop = (height - layout.panelHeight()) / 2;
+        panelTop = Math.max(CrimeGuiTheme.isCinematic() ? 28 : 10,
+                (height - layout.panelHeight()) / 2 + (CrimeGuiTheme.isCinematic() ? 6 : 0));
 
         UUID encounter = challenge.encounterId();
         revision = challenge.revision();
         int index = 0;
         addResponse(encounter, ChallengeResponse.SURRENDER,
-                Component.translatable(ChallengeResponse.SURRENDER.labelKey()), index++);
+                Component.translatable(ChallengeResponse.SURRENDER.labelKey()),
+                CinematicActionButton.Variant.STANDARD, CrimeCinematicTextures.Icon.HAND_STOP, index++);
         if (challenge.canPay()) {
             addResponse(encounter, ChallengeResponse.PAY_FINE,
                     Component.translatable("gui.mcacrime.challenge.pay_fine.amount", challenge.assessedFineText()),
-                    index++);
+                    CinematicActionButton.Variant.STANDARD, CrimeCinematicTextures.Icon.COIN, index++);
         }
         addResponse(encounter, ChallengeResponse.ASK_CHARGES,
-                Component.translatable(ChallengeResponse.ASK_CHARGES.labelKey()), index++);
+                Component.translatable(ChallengeResponse.ASK_CHARGES.labelKey()),
+                CinematicActionButton.Variant.STANDARD, CrimeCinematicTextures.Icon.SCROLL, index++);
         addResponse(encounter, ChallengeResponse.REFUSE,
-                Component.translatable(ChallengeResponse.REFUSE.labelKey()), index);
+                Component.translatable(ChallengeResponse.REFUSE.labelKey()),
+                CinematicActionButton.Variant.DANGER, CrimeCinematicTextures.Icon.BOOT, index);
     }
 
-    private void addResponse(UUID encounter, ChallengeResponse response, Component label, int index) {
-        Button button = addRenderableWidget(Button.builder(label, b -> respond(encounter, response))
-                .bounds(panelLeft + layout.contentLeft(), panelTop + layout.buttonY(index),
-                        layout.buttonWidth(), layout.buttonHeight())
-                .build());
+    private void addResponse(UUID encounter, ChallengeResponse response, Component label,
+                             CinematicActionButton.Variant variant, CrimeCinematicTextures.Icon icon, int index) {
+        int x = panelLeft + layout.contentLeft();
+        int y = panelTop + layout.buttonY(index);
+        int w = layout.buttonWidth();
+        int h = layout.buttonHeight();
+        AbstractButton button;
+        if (CrimeGuiTheme.isCinematic()) {
+            button = new CinematicActionButton(x, y, w, h, label, variant, icon, b -> respond(encounter, response));
+        } else {
+            button = Button.builder(label, b -> respond(encounter, response)).bounds(x, y, w, h).build();
+        }
+        button.setTooltip(Tooltip.create(Component.translatable(
+                "gui.mcacrime.challenge.tip." + response.name().toLowerCase(java.util.Locale.ROOT))));
+        addRenderableWidget(button);
         if (response == ChallengeResponse.PAY_FINE) {
             payButton = button;
             payButton.active = !paymentPending;
         }
     }
 
-    /** Called on a new offer or a payment failure acknowledgment for the same encounter. */
     public void refreshOffer() {
         paymentPending = false;
         rebuildWidgets();
     }
 
-    /**
-     * Sends the answer. Asking for the charges deliberately leaves the screen open, because the whole
-     * point of asking is to decide afterwards.
-     */
     private void respond(UUID encounter, ChallengeResponse response) {
         if (response == ChallengeResponse.PAY_FINE) {
             if (paymentPending) return;
@@ -109,14 +116,10 @@ public final class GuardChallengeScreen extends Screen {
         CrimeNetwork.CHANNEL.sendToServer(new GuardChallengeResponseC2SPacket(encounter, response, revision));
         if (response != ChallengeResponse.PAY_FINE && response.closesEncounter() && minecraft != null) {
             minecraft.setScreen(null);
-            net.minecraft.client.KeyMapping.releaseAll();
+            KeyMapping.releaseAll();
         }
     }
 
-    /**
-     * Never pauses. A challenge is a timer, and a screen that stopped the integrated server's clock
-     * would let a singleplayer player think about surrendering indefinitely.
-     */
     @Override
     public boolean isPauseScreen() {
         return false;
@@ -125,67 +128,90 @@ public final class GuardChallengeScreen extends Screen {
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         if (!ClientChallengeData.active() && minecraft != null) {
-            // The server closed the encounter under us — paid, surrendered, or the guard gave up.
             minecraft.setScreen(null);
+            KeyMapping.releaseAll();
             return;
         }
         renderBackground(graphics);
 
         super.render(graphics, mouseX, mouseY, partialTick);
 
-        // Draw the countdown after the widgets so they cannot cover it. Acknowledge the menu only
-        // after the complete frame; background drawing must never render widgets or start the timer.
         drawStatusLine(graphics, ClientChallengeData.current());
         ClientChallengeData.menuDisplayed();
     }
 
-    /**
-     * Draw only the background and panel. Forge 1.20.1 needs the explicit call from render();
-     * 1.21.1 calls its background hook from Screen.render(), so calling render() here would recurse.
-     */
     @Override
     public void renderBackground(GuiGraphics graphics) {
-        super.renderBackground(graphics);
         var challenge = ClientChallengeData.current();
-        CrimeSprites.panel(graphics, panelLeft, panelTop, layout.panelWidth(), layout.panelHeight());
+        if (!CrimeGuiTheme.isCinematic()) {
+            super.renderBackground(graphics);
+            CrimeSprites.panel(graphics, panelLeft, panelTop, layout.panelWidth(), layout.panelHeight());
+            CrimeSprites.chip(graphics, panelLeft + layout.panelWidth() - 18, panelTop + 7, URGENT, true);
+            ScreenText.drawFitted(graphics, font, title, panelLeft + 10, panelTop + layout.titleY(),
+                    layout.panelWidth() - 32, PanelColours.TEXT);
+            if (challenge != null) {
+                ScreenText.drawFitted(graphics, font, challenge.guardName(), panelLeft + 10,
+                        panelTop + layout.guardNameY(), layout.panelWidth() - 20, PanelColours.TEXT_MUTED);
+                ScreenText.drawFitted(graphics, font,
+                        challenge.chargeCount() > 0
+                                ? Component.translatable("gui.mcacrime.challenge.charges", challenge.chargeCount())
+                                : Component.translatable("gui.mcacrime.challenge.detention"),
+                        panelLeft + 10, panelTop + layout.chargesY(), layout.panelWidth() - 20, PanelColours.TEXT);
+            }
+            return;
+        }
 
-        // The panel used to carry its urgency as a red bar along its top edge. On a light panel that
-        // reads as decoration, so the red moves to a chip beside the title, where it reads as a state.
-        CrimeSprites.chip(graphics, panelLeft + layout.panelWidth() - 18, panelTop + 7, URGENT, true);
+        CrimeCinematicChrome.drawBackdropDim(graphics, width, height, 1.0F);
+        CrimeCinematicChrome.drawPanelFrame(graphics, panelLeft, panelTop,
+                layout.panelWidth(), layout.panelHeight(), 1.0F);
+        CrimeCinematicChrome.drawHeaderBanner(graphics, font,
+                panelLeft + layout.panelWidth() / 2, panelTop, layout.panelWidth() - 18, title, 1.0F);
 
-        ScreenText.drawFitted(graphics, font, title, panelLeft + 10, panelTop + layout.titleY(),
-                layout.panelWidth() - 32, PanelColours.TEXT);
+        int cardX = panelLeft + 10;
+        int cardY = panelTop + layout.guardNameY() - 3;
+        int cardW = layout.panelWidth() - 20;
+        int cardH = (layout.statusY() + 12) - cardY;
+        CrimeCinematicChrome.drawParchmentCard(graphics, cardX, cardY, cardW, cardH, 1.0F);
+        CrimeCinematicTextures.drawWaxSeal(graphics, CrimeCinematicTextures.SealStyle.CRIMSON,
+                cardX + cardW - 20, cardY + 5, 13, 1.0F);
+
         if (challenge != null) {
-            ScreenText.drawFitted(graphics, font, challenge.guardName(), panelLeft + 10,
-                    panelTop + layout.guardNameY(), layout.panelWidth() - 20, PanelColours.TEXT_MUTED);
+            ScreenText.drawFitted(graphics, font, challenge.guardName().copy().withStyle(s -> s.withBold(true)),
+                    cardX + 7, panelTop + layout.guardNameY() + 1, cardW - 30,
+                    CrimeCinematicPalette.PARCHMENT_INK, false);
             ScreenText.drawFitted(graphics, font,
                     challenge.chargeCount() > 0
                             ? Component.translatable("gui.mcacrime.challenge.charges", challenge.chargeCount())
                             : Component.translatable("gui.mcacrime.challenge.detention"),
-                    panelLeft + 10, panelTop + layout.chargesY(), layout.panelWidth() - 20, PanelColours.TEXT);
+                    cardX + 7, panelTop + layout.chargesY(), cardW - 14,
+                    CrimeCinematicPalette.PARCHMENT_RED, false);
         }
     }
 
-    /** The jurisdiction on the left and the countdown on the right, sharing one line above the buttons. */
     private void drawStatusLine(GuiGraphics graphics, dev.otectus.mcacrime.network.GuardChallengeS2CPacket challenge) {
         long remaining = ClientChallengeData.remainingTicks();
         Component countdown = Component.translatable("gui.mcacrime.challenge.remaining",
                 TickFormat.clock(remaining));
-        int maxStatusW = layout.panelWidth() - 20;
+        boolean cinematic = CrimeGuiTheme.isCinematic();
+        int leftEdge = panelLeft + (cinematic ? 17 : 10);
+        int rightEdge = panelLeft + layout.panelWidth() - (cinematic ? 17 : 10);
+        int maxStatusW = Math.max(20, rightEdge - leftEdge);
         FormattedCharSequence fittedCountdown = ScreenText.fit(font, countdown, maxStatusW);
         int countdownWidth = font.width(fittedCountdown);
         int y = panelTop + layout.statusY();
-        graphics.drawString(font, fittedCountdown, panelLeft + layout.panelWidth() - 10 - countdownWidth, y,
-                remaining < URGENT_TICKS ? PanelColours.onPanel(URGENT) : PanelColours.TEXT_MUTED, false);
+
+        int timerColor = cinematic
+                ? (remaining < URGENT_TICKS ? CrimeCinematicPalette.PARCHMENT_RED : CrimeCinematicPalette.PARCHMENT_AMBER)
+                : (remaining < URGENT_TICKS ? PanelColours.onPanel(URGENT) : PanelColours.TEXT_MUTED);
+        graphics.drawString(font, fittedCountdown, rightEdge - countdownWidth, y, timerColor, false);
 
         if (challenge == null) {
             return;
         }
         Component jurisdiction = Component.translatable("gui.mcacrime.challenge.jurisdiction",
                 challenge.jurisdiction());
-        // The two share a line, so the village name yields to the countdown rather than running under
-        // it: a truncated place name is readable, two overlapping strings are not.
         int available = Math.max(0, maxStatusW - countdownWidth - 6);
-        ScreenText.drawFitted(graphics, font, jurisdiction, panelLeft + 10, y, available, PanelColours.TEXT_MUTED);
+        int jurisColor = cinematic ? CrimeCinematicPalette.PARCHMENT_INK_MUTED : PanelColours.TEXT_MUTED;
+        ScreenText.drawFitted(graphics, font, jurisdiction, leftEdge, y, available, jurisColor, false);
     }
 }

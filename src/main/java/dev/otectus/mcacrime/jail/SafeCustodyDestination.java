@@ -65,6 +65,14 @@ public final class SafeCustodyDestination {
      * block is lava is not a gap.
      */
     public static boolean isSafeStand(BlockProbe probe, BlockPos feet) {
+        return isStructurallySafeStand(probe, feet) && probe.test(BlockProbe.Check.UNOCCUPIED, feet);
+    }
+
+    /**
+     * Structural standability check (loaded, in world border, 2-high passable, supported, non-hazardous)
+     * ignoring temporary occupancy so an already-seated prisoner never marks their own cell damaged.
+     */
+    public static boolean isStructurallySafeStand(BlockProbe probe, BlockPos feet) {
         if (probe == null || feet == null) {
             return false;
         }
@@ -76,8 +84,88 @@ public final class SafeCustodyDestination {
                 && probe.test(BlockProbe.Check.PASSABLE, head)
                 && probe.test(BlockProbe.Check.SUPPORTED, feet)
                 && probe.test(BlockProbe.Check.SAFE, feet)
-                && probe.test(BlockProbe.Check.SAFE, head)
-                && probe.test(BlockProbe.Check.UNOCCUPIED, feet);
+                && probe.test(BlockProbe.Check.SAFE, head);
+    }
+
+    /** Live structural standability check ignoring entity occupancy. */
+    public static boolean isStructurallySafeStand(ServerLevel level, BlockPos feet) {
+        return level != null && isStructurallySafeStand(probe(level), feet);
+    }
+
+    /**
+     * Nearest structurally safe stand within {@code searchRadius} blocks vertically of {@code anchor},
+     * ignoring entity occupancy.
+     */
+    public static Optional<BlockPos> validateStructural(BlockProbe probe, BlockPos anchor, int searchRadius) {
+        if (probe == null || anchor == null) {
+            return Optional.empty();
+        }
+        if (isStructurallySafeStand(probe, anchor)) {
+            return Optional.of(anchor);
+        }
+        for (int dy = 1; dy <= Math.max(0, searchRadius); dy++) {
+            BlockPos up = anchor.above(dy);
+            if (isStructurallySafeStand(probe, up)) {
+                return Optional.of(up);
+            }
+            BlockPos down = anchor.below(dy);
+            if (isStructurallySafeStand(probe, down)) {
+                return Optional.of(down);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Live structural validation ignoring entity occupancy. */
+    public static Optional<BlockPos> validateStructural(ServerLevel level, BlockPos anchor, int searchRadius) {
+        return level == null ? Optional.empty() : validateStructural(probe(level), anchor, searchRadius);
+    }
+
+    /**
+     * True when at least one position inside the inclusive box {@code [min..max]} is structurally safe
+     * to stand on (checked at {@code preferred} first), ignoring temporary entity occupancy.
+     */
+    public static boolean hasStructurallySafeStandInBox(BlockProbe probe, BlockPos min, BlockPos max,
+                                                        @javax.annotation.Nullable BlockPos preferred) {
+        if (probe == null || min == null || max == null) {
+            return false;
+        }
+        int minX = Math.min(min.getX(), max.getX());
+        int minY = Math.min(min.getY(), max.getY());
+        int minZ = Math.min(min.getZ(), max.getZ());
+        int maxX = Math.max(min.getX(), max.getX());
+        int maxY = Math.max(min.getY(), max.getY());
+        int maxZ = Math.max(min.getZ(), max.getZ());
+        AABB boxAabb = new AABB(minX, minY, minZ, maxX + 1, maxY + 1, maxZ + 1);
+        if (preferred != null && inInclusiveBox(preferred, minX, minY, minZ, maxX, maxY, maxZ)
+                && enclosedIn(boxAabb, standingBox(preferred))
+                && isStructurallySafeStand(probe, preferred)) {
+            return true;
+        }
+        for (int y = minY; y <= maxY; y++) {
+            for (int x = minX; x <= maxX; x++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    BlockPos cand = new BlockPos(x, y, z);
+                    if (enclosedIn(boxAabb, standingBox(cand)) && isStructurallySafeStand(probe, cand)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Live box-interior structural check ignoring entity occupancy. */
+    public static boolean hasStructurallySafeStandInBox(ServerLevel level, BlockPos min, BlockPos max,
+                                                        @javax.annotation.Nullable BlockPos preferred) {
+        return level != null && hasStructurallySafeStandInBox(probe(level), min, max, preferred);
+    }
+
+    private static boolean inInclusiveBox(BlockPos pos, int minX, int minY, int minZ,
+                                          int maxX, int maxY, int maxZ) {
+        return pos.getX() >= minX && pos.getX() <= maxX
+                && pos.getY() >= minY && pos.getY() <= maxY
+                && pos.getZ() >= minZ && pos.getZ() <= maxZ;
     }
 
     /**
@@ -274,6 +362,75 @@ public final class SafeCustodyDestination {
                 feet -> bodyClear(level, feet, arriving));
     }
 
+    /** Resolves a safe standing position strictly inside inclusive box {@code [min..max]} (pure probe). */
+    public static Optional<BlockPos> resolveBoxInterior(BlockProbe probe, BlockPos min, BlockPos max,
+                                                         @javax.annotation.Nullable BlockPos preferred) {
+        return resolveBoxInterior(probe, min, max, preferred, feet -> true);
+    }
+
+    /**
+     * Resolves a safe standing position strictly inside {@code [min..max]}, preferring {@code preferred}
+     * (if inside the box), then floor-level tiles outward from it so a prisoner never lands on a roof,
+     * corridor, or adjacent cell.
+     */
+    static Optional<BlockPos> resolveBoxInterior(BlockProbe probe, BlockPos min, BlockPos max,
+                                                 @javax.annotation.Nullable BlockPos preferred,
+                                                 java.util.function.Predicate<BlockPos> bodyClear) {
+        if (probe == null || min == null || max == null) {
+            return Optional.empty();
+        }
+        int minX = Math.min(min.getX(), max.getX());
+        int minY = Math.min(min.getY(), max.getY());
+        int minZ = Math.min(min.getZ(), max.getZ());
+        int maxX = Math.max(min.getX(), max.getX());
+        int maxY = Math.max(min.getY(), max.getY());
+        int maxZ = Math.max(min.getZ(), max.getZ());
+        AABB boxAabb = new AABB(minX, minY, minZ, maxX + 1, maxY + 1, maxZ + 1);
+        if (preferred != null && inInclusiveBox(preferred, minX, minY, minZ, maxX, maxY, maxZ)
+                && enclosedIn(boxAabb, standingBox(preferred))
+                && isSafeStand(probe, preferred) && bodyClear.test(preferred)) {
+            return Optional.of(preferred.immutable());
+        }
+        BlockPos ref = preferred != null && inInclusiveBox(preferred, minX, minY, minZ, maxX, maxY, maxZ)
+                ? preferred
+                : new BlockPos((minX + maxX) / 2, minY, (minZ + maxZ) / 2);
+        int refY = ref.getY();
+        java.util.List<BlockPos> candidates = new java.util.ArrayList<>();
+        for (int y = minY; y <= maxY; y++) {
+            for (int x = minX; x <= maxX; x++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    BlockPos cand = new BlockPos(x, y, z);
+                    if (enclosedIn(boxAabb, standingBox(cand))) {
+                        candidates.add(cand);
+                    }
+                }
+            }
+        }
+        candidates.sort(java.util.Comparator
+                .comparingInt((BlockPos p) -> Math.abs(p.getY() - refY))
+                .thenComparingDouble(p -> p.distSqr(ref))
+                .thenComparingInt(BlockPos::getY)
+                .thenComparingInt(BlockPos::getX)
+                .thenComparingInt(BlockPos::getZ));
+        for (BlockPos cand : candidates) {
+            if (isSafeStand(probe, cand) && bodyClear.test(cand)) {
+                return Optional.of(cand);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Live bounded stand strictly inside a permanent cell's interior box {@code [min..max]}. */
+    public static Optional<BlockPos> resolveBoxInterior(
+            ServerLevel level, BlockPos min, BlockPos max, @javax.annotation.Nullable BlockPos preferred,
+            @javax.annotation.Nullable net.minecraft.world.entity.Entity arriving) {
+        if (level == null || min == null || max == null) {
+            return Optional.empty();
+        }
+        BlockProbe p = arriving instanceof Player pl ? probe(level, pl) : probe(level);
+        return resolveBoxInterior(p, min, max, preferred, feet -> bodyClear(level, feet, arriving));
+    }
+
     /** No block collision and no other living body in the standing box at {@code feet}. */
     private static boolean bodyClear(ServerLevel level, BlockPos feet,
                                      @javax.annotation.Nullable net.minecraft.world.entity.Entity arriving) {
@@ -298,6 +455,15 @@ public final class SafeCustodyDestination {
      * in the middle of any decorated village. A throwing probe answers false — a destination this code
      * cannot inspect is not a destination it may use.
      */
+    /** Live structural probe ignoring entity occupancy. */
+    public static BlockProbe structuralProbe(ServerLevel level) {
+        if (level == null) {
+            return (check, pos) -> false;
+        }
+        BlockProbe base = probe(level);
+        return (check, pos) -> check == BlockProbe.Check.UNOCCUPIED || base.test(check, pos);
+    }
+
     private static BlockProbe probe(ServerLevel level) {
         return probe(level, null);
     }

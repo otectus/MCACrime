@@ -1,5 +1,9 @@
 package dev.otectus.mcacrime.client.screen.widget;
 
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicChrome;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicPalette;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicTextures;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeGuiTheme;
 import dev.otectus.mcacrime.client.screen.CrimeSprites;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -140,20 +144,15 @@ public class CrimeRowList extends ContainerObjectSelectionList<CrimeRowList.Row>
         return scrollbarX;
     }
 
-    /** The sunken area the rows sit in — drawn where vanilla would have blitted its dirt. */
     @Override
     protected void renderBackground(GuiGraphics graphics) {
-        CrimeSprites.well(graphics, getLeft(), getTop(), getWidth(), getBottom() - getTop());
+        if (CrimeGuiTheme.isCinematic()) {
+            CrimeCinematicChrome.drawSectionWell(graphics, getLeft(), getTop(), getWidth(), getBottom() - getTop(), 1.0F);
+        } else {
+            CrimeSprites.well(graphics, getLeft(), getTop(), getWidth(), getBottom() - getTop());
+        }
     }
 
-    /**
-     * Draws the mod's scrollbar over vanilla's.
-     *
-     * <p>Overdrawn rather than prevented, because the only way to prevent it is to reimplement
-     * {@code render()} — and {@code render()} maintains the private {@code hovered} field that every
-     * row's hover state and the list's narration priority both read. Losing that to tidy away six
-     * pixels would be a bad trade. The geometry below is vanilla's own, so the two register exactly.
-     */
     @Override
     protected void renderDecorations(GuiGraphics graphics, int mouseX, int mouseY) {
         int maxScroll = getMaxScroll();
@@ -164,8 +163,14 @@ public class CrimeRowList extends ContainerObjectSelectionList<CrimeRowList.Row>
         int thumbHeight = Mth.clamp(span * span / getMaxPosition(), 32, span - 8);
         int thumbY = Math.max(getTop(), (int) getScrollAmount() * (span - thumbHeight) / maxScroll + getTop());
 
-        CrimeSprites.scrollTrack(graphics, scrollbarX, getTop(), span);
-        CrimeSprites.scrollThumb(graphics, scrollbarX, thumbY, thumbHeight);
+        if (CrimeGuiTheme.isCinematic()) {
+            graphics.fill(scrollbarX, getTop() + 2, scrollbarX + 6, getBottom() - 2,
+                    CrimeCinematicPalette.SCROLL_TRACK_BG);
+            CrimeCinematicTextures.drawScrollThumb(graphics, scrollbarX, thumbY, thumbHeight, 1.0F);
+        } else {
+            CrimeSprites.scrollTrack(graphics, scrollbarX, getTop(), span);
+            CrimeSprites.scrollThumb(graphics, scrollbarX, thumbY, thumbHeight);
+        }
     }
 
     /** Adds a row. Public because {@code addEntry} is not, and screens build their own lists. */

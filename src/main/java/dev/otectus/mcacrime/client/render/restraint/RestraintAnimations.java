@@ -42,18 +42,22 @@ import java.util.UUID;
  */
 public final class RestraintAnimations {
 
-    /** Arms bound in front: forward, wrists together, hands visible. */
-    private static final float FRONT_X_ROT = -0.7F;
-    private static final float FRONT_Z_ROT = 0.18F;
+    /** Arms bound in front: forward, wrists brought cleanly together in front of torso. */
+    private static final float FRONT_X_ROT = -0.78F;
+    private static final float FRONT_Y_ROT = 0.44F;
+    private static final float FRONT_Z_ROT = 0.26F;
 
-    /** Arms bound behind: down, tucked in, pushed past the torso. */
-    private static final float BEHIND_Y_ROT = 0.35F;
-    private static final float BEHIND_Z_ROT = 0.45F;
-    /** How far behind its animated pivot a bound arm sits, in model units. An offset, never an origin. */
-    private static final float BEHIND_Z_OFFSET = 2.0F;
+    /** Arms bound behind: angled back and inward behind the lower torso, shoulders attached. */
+    private static final float BEHIND_X_ROT = 0.44F;
+    private static final float BEHIND_Y_ROT = 0.34F;
+    private static final float BEHIND_Z_ROT = 0.36F;
+    /** Subtle setback from this frame's animated pivot so shoulders stay flush with the torso. */
+    private static final float BEHIND_Z_OFFSET = 0.5F;
 
-    /** Legs bound: ankles pulled together. Radians, model space. */
-    private static final float LEGS_Z_ROT = 0.12F;
+    /** Legs bound: ankles drawn slightly inward. Radians, model space. */
+    private static final float LEGS_Z_ROT = 0.04F;
+    /** Maximum stride angle when walking in leg shackles. */
+    private static final float SHACKLED_MAX_STRIDE = 0.22F;
 
     /** Hands held at a device's boards: forward at shoulder height, a little inward. */
     private static final float BOARD_X_ROT = -1.45F;
@@ -91,17 +95,23 @@ public final class RestraintAnimations {
     /**
      * What to draw for one subject.
      *
-     * @param arms     which arm pose, if any
-     * @param legsTied whether the legs are drawn bound together
-     * @param hooded   whether the head carries a hood, for the first-person overlay
-     * @param device   which device pose, if any; it outranks {@code arms}
+     * @param arms       which arm pose, if any
+     * @param legsTied   whether the legs are drawn bound together
+     * @param hooded     whether the head carries a hood, for the first-person overlay
+     * @param device     which device pose, if any; it outranks {@code arms}
+     * @param legsLocked whether walking stride is completely frozen (e.g. leg cuffs/tape or gallows)
      */
-    public record Pose(ArmPose arms, boolean legsTied, boolean hooded, DevicePose device) {
+    public record Pose(ArmPose arms, boolean legsTied, boolean hooded, DevicePose device,
+                       boolean legsLocked) {
 
-        public static final Pose FREE = new Pose(ArmPose.FREE, false, false, DevicePose.NONE);
+        public static final Pose FREE = new Pose(ArmPose.FREE, false, false, DevicePose.NONE, false);
 
         public Pose(ArmPose arms, boolean legsTied, boolean hooded) {
-            this(arms, legsTied, hooded, DevicePose.NONE);
+            this(arms, legsTied, hooded, DevicePose.NONE, false);
+        }
+
+        public Pose(ArmPose arms, boolean legsTied, boolean hooded, DevicePose device) {
+            this(arms, legsTied, hooded, device, false);
         }
 
         public Pose {
@@ -138,6 +148,7 @@ public final class RestraintAnimations {
         }
         ArmPose arms = ArmPose.FREE;
         boolean legs = false;
+        boolean legsLocked = false;
         boolean hooded = false;
         for (RestraintSlot slot : RestraintSlot.values()) {
             RestraintDefinition definition = view.slot(slot)
@@ -151,7 +162,12 @@ public final class RestraintAnimations {
                 // Loose gear only upgrades the pose from free: "behind the back" is the stricter
                 // answer and a second, weaker restraint must not relax it.
                 case ARMS_LOOSE -> arms = arms == ArmPose.FREE ? ArmPose.ARMS_TIED_FRONT : arms;
-                case LEGS_BOUND -> legs = true;
+                case LEGS_BOUND -> {
+                    legs = true;
+                    if (!definition.restrictions().voluntaryMovement()) {
+                        legsLocked = true;
+                    }
+                }
                 case HOODED -> hooded = true;
                 case DETAINED, NONE -> {
                 }
@@ -160,7 +176,7 @@ public final class RestraintAnimations {
                 hooded = true;
             }
         }
-        return new Pose(arms, legs, hooded, devicePose(view.device()));
+        return new Pose(arms, legs, hooded, devicePose(view.device()), legsLocked);
     }
 
     /** Which pose a device descriptor imposes. A bunk occupies without posing. */
@@ -274,12 +290,23 @@ public final class RestraintAnimations {
         }
         if (legs) {
             if (riding) {
-                // Seated legs are already forward; binding draws the knees together instead of tilting them.
+                // Seated legs are already forward; keep knees aligned straight ahead.
                 model.rightLeg.yRot = 0.0F;
                 model.leftLeg.yRot = 0.0F;
+                model.rightLeg.zRot = 0.0F;
+                model.leftLeg.zRot = 0.0F;
             } else {
-                model.rightLeg.zRot = LEGS_Z_ROT;
-                model.leftLeg.zRot = -LEGS_Z_ROT;
+                model.rightLeg.zRot = -LEGS_Z_ROT;
+                model.leftLeg.zRot = LEGS_Z_ROT;
+                if (pose.legsLocked() || device == DevicePose.GALLOWS) {
+                    model.rightLeg.xRot = 0.0F;
+                    model.leftLeg.xRot = 0.0F;
+                } else {
+                    model.rightLeg.xRot = net.minecraft.util.Mth.clamp(
+                            model.rightLeg.xRot, -SHACKLED_MAX_STRIDE, SHACKLED_MAX_STRIDE);
+                    model.leftLeg.xRot = net.minecraft.util.Mth.clamp(
+                            model.leftLeg.xRot, -SHACKLED_MAX_STRIDE, SHACKLED_MAX_STRIDE);
+                }
             }
         }
         copyOverlays(model, armOverlays, legOverlays);
@@ -309,15 +336,14 @@ public final class RestraintAnimations {
     }
 
     private static void armsBehind(HumanoidModel<?> model) {
-        // Follow the torso's lean (crouching tilts it), so the hands stay against the back.
+        // Follow the torso's lean (crouching tilts it), so the hands stay angled behind the lower back.
         float lean = model.body.xRot;
-        model.rightArm.xRot = lean;
-        model.rightArm.yRot = -BEHIND_Y_ROT;
-        model.rightArm.zRot = BEHIND_Z_ROT;
-        model.leftArm.xRot = lean;
-        model.leftArm.yRot = BEHIND_Y_ROT;
-        model.leftArm.zRot = -BEHIND_Z_ROT;
-        // An offset from this frame's animated pivot, never an absolute origin (review R02).
+        model.rightArm.xRot = BEHIND_X_ROT + lean;
+        model.rightArm.yRot = BEHIND_Y_ROT;
+        model.rightArm.zRot = -BEHIND_Z_ROT;
+        model.leftArm.xRot = BEHIND_X_ROT + lean;
+        model.leftArm.yRot = -BEHIND_Y_ROT;
+        model.leftArm.zRot = BEHIND_Z_ROT;
         model.rightArm.z += BEHIND_Z_OFFSET;
         model.leftArm.z += BEHIND_Z_OFFSET;
     }
@@ -325,12 +351,11 @@ public final class RestraintAnimations {
     private static void armsFront(HumanoidModel<?> model) {
         float lean = model.body.xRot;
         model.rightArm.xRot = FRONT_X_ROT + lean;
-        model.rightArm.yRot = 0.0F;
-        model.rightArm.zRot = FRONT_Z_ROT;
+        model.rightArm.yRot = -FRONT_Y_ROT;
+        model.rightArm.zRot = -FRONT_Z_ROT;
         model.leftArm.xRot = FRONT_X_ROT + lean;
-        model.leftArm.yRot = 0.0F;
-        model.leftArm.zRot = -FRONT_Z_ROT;
-        // The pivots stay where the animation put them.
+        model.leftArm.yRot = FRONT_Y_ROT;
+        model.leftArm.zRot = FRONT_Z_ROT;
     }
 
     /** The overlay parts that follow the arms (or the legs) on this model, right then left. */

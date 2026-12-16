@@ -961,3 +961,13 @@ Every section below lists keys verbatim as they appear in `mcacrime-common.toml`
 | `maskHidesNameTag` | Boolean | Default: `true` | Hide the nameplate of a player wearing a mask. Presentation only: the server still knows who they are, and turning this off changes nothing but what you see. |
 | `sandParticles` | Enum | Default: `NORMAL` | How much dust a sand burst throws up. Presentation only: REDUCED and OFF change nothing the server decides, and a blinded NPC is exactly as blind either way. |
 | `patrolWaypointStyle` | Enum | Default: `FULL` | Client visual guidance for active guard patrol waypoints: world beacon + particles + HUD (`FULL`), muted beacon + HUD (`MINIMAL`), HUD tracker only (`HUD_ONLY`), or disabled (`OFF`). |
+| `guiStyle` | Enum | Default: `CINEMATIC` | Visual theme for MCA: Crime interfaces and HUD overlays: `CINEMATIC` (charcoal/bronze/parchment RPG UI) or `VANILLA` fallback. |
+| `guiBackgroundOpacity` | Double | Default: `0.45` (Range: `0.0` .. `0.9`) | Dimming opacity behind `CINEMATIC` screens so the world remains visible behind them. |
+| `guiAnimations` | Boolean | Default: `true` | Enable smooth transitions and focus highlights in `CINEMATIC` screens and notifications. |
+| `guiReducedMotion` | Boolean | Default: `false` | Accessibility setting to snap transitions immediately while keeping `CINEMATIC` visuals. |
+| `guiSounds` | Boolean | Default: `true` | Play subtle UI interaction and legal notice audio cues in `CINEMATIC` screens. |
+| `guiSoundVolume` | Double | Default: `0.55` (Range: `0.0` .. `1.0`) | Master volume multiplier for MCA: Crime UI and notification audio cues. |
+| `hudScale` | Double | Default: `1.0` (Range: `0.5` .. `1.75`) | Scale multiplier for HUD panels and legal notification toasts. |
+| `hudOpacity` | Double | Default: `0.90` (Range: `0.25` .. `1.0`) | Opacity multiplier for HUD plates and legal notification toasts. |
+| `notificationsEnabled` | Boolean | Default: `true` | Show consolidated non-intrusive legal status and case notification toasts on the HUD. |
+| `notificationDurationSeconds` | Double | Default: `4.5` (Range: `1.5` .. `12.0`) | Seconds each consolidated notification toast remains visible on the HUD. |

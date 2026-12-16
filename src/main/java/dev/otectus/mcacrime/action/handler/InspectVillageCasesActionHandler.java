@@ -30,7 +30,7 @@ public final class InspectVillageCasesActionHandler implements CrimeActionHandle
 
     private static final ResourceLocation CASE_INQUIRY_EVENT = McaCrime.id("case_inquiry");
     private static final ActionDescriptor DESCRIPTOR = ActionDescriptor.of(CrimeActionIds.INSPECT_CASES,
-            ActionCategory.RESOLVE, ActionLegality.LAWFUL, ActionDuration.INSTANT, false);
+            ActionCategory.INVESTIGATE, ActionLegality.LAWFUL, ActionDuration.INSTANT, false);
 
     @Override
     public ActionDescriptor descriptor() {

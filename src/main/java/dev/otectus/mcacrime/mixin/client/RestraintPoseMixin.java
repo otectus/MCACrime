@@ -69,7 +69,7 @@ public abstract class RestraintPoseMixin {
                                          com.mojang.blaze3d.vertex.PoseStack poseStack,
                                          net.minecraft.client.renderer.MultiBufferSource buffers,
                                          int packedLight, CallbackInfo ci) {
-        if (!McaCrimeConfig.CLIENT.renderRestraintPose.get()) {
+        if (!McaCrimeConfig.clientLoaded() || !McaCrimeConfig.CLIENT.renderRestraintPose.get()) {
             return;
         }
         RestraintAnimations.Pose pose = RestraintAnimations.poseFor(entity.getUUID());

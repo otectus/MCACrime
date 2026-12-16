@@ -4,14 +4,22 @@ import dev.otectus.mcacrime.McaCrime;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.util.RandomSource;
 
 import javax.annotation.Nullable;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -78,11 +86,25 @@ public final class RigAdapter {
     }
 
     /** MCA's own non-limb parts, which follow the body or head and are untouched by any pose here. */
-    private static final Set<String> MCA_NON_LIMB = Set.of("breasts", "breastsWear", "bodyWear", "scythe");
+    private static final Set<String> MCA_NON_LIMB = Set.of(
+            "breasts", "breastsWear", "breastTransform", "bodyWear", "scythe");
 
     private static final String[] LIMB_WORDS = {"arm", "leg", "sleeve", "pant", "hand", "foot", "wrist", "ankle"};
 
     private static final Set<String> REPORTED = ConcurrentHashMap.newKeySet();
+
+    private static final Map<ModelPart, Boolean> SLIM_ARM_CACHE =
+            Collections.synchronizedMap(new WeakHashMap<>());
+
+    private static final ClassValue<Optional<HeadScaleReader>> HEAD_SCALE_READERS = new ClassValue<>() {
+        @Override
+        protected Optional<HeadScaleReader> computeValue(Class<?> type) {
+            return resolveHeadScaleReader(type);
+        }
+    };
+
+    private record HeadScaleReader(MethodHandle getDimensions, MethodHandle getHead) {
+    }
 
     private static final ClassValue<Layout> LAYOUTS = new ClassValue<>() {
         @Override
@@ -207,6 +229,71 @@ public final class RigAdapter {
             return (ModelPart) field.get(model);
         } catch (ReflectiveOperationException | RuntimeException failed) {
             return null;
+        }
+    }
+
+    /**
+     * Whether {@code model}'s arms are slim (3px wide rather than 4px wide).
+     * Inspects the baked {@code rightArm} cube once and caches the result per {@link ModelPart}.
+     */
+    public static boolean slimArms(@Nullable HumanoidModel<?> model) {
+        if (model == null || model.rightArm == null) {
+            return false;
+        }
+        Boolean cached = SLIM_ARM_CACHE.get(model.rightArm);
+        if (cached != null) {
+            return cached;
+        }
+        boolean slim = false;
+        if (!model.rightArm.isEmpty()) {
+            try {
+                ModelPart.Cube cube = model.rightArm.getRandomCube(RandomSource.create(0L));
+                if (cube != null) {
+                    slim = (cube.maxX - cube.minX) <= 3.25F;
+                }
+            } catch (RuntimeException ignored) {
+                slim = false;
+            }
+        }
+        SLIM_ARM_CACHE.put(model.rightArm, slim);
+        return slim;
+    }
+
+    /**
+     * Additional head scale applied by {@code CommonVillagerModel#renderCommon} on models that scale
+     * the pose stack rather than {@code model.head.xScale}. Returns {@code 1.0F} when none applies.
+     */
+    public static float headScale(@Nullable HumanoidModel<?> model) {
+        if (model == null || model.head == null || Math.abs(model.head.xScale - 1.0F) > 0.01F) {
+            return 1.0F;
+        }
+        Optional<HeadScaleReader> reader = HEAD_SCALE_READERS.get(model.getClass());
+        if (reader.isEmpty()) {
+            return 1.0F;
+        }
+        try {
+            Object dims = reader.get().getDimensions().invoke(model);
+            if (dims == null) {
+                return 1.0F;
+            }
+            float scale = ((Number) reader.get().getHead().invoke(dims)).floatValue();
+            return Float.isFinite(scale) && scale > 0.2F && scale < 3.0F ? scale : 1.0F;
+        } catch (Throwable ignored) {
+            return 1.0F;
+        }
+    }
+
+    private static Optional<HeadScaleReader> resolveHeadScaleReader(Class<?> type) {
+        if (!mcaModelClass(type.getName())) {
+            return Optional.empty();
+        }
+        try {
+            Method getDims = type.getMethod("getDimensions");
+            Method getHead = getDims.getReturnType().getMethod("getHead");
+            MethodHandles.Lookup lookup = MethodHandles.publicLookup();
+            return Optional.of(new HeadScaleReader(lookup.unreflect(getDims), lookup.unreflect(getHead)));
+        } catch (ReflectiveOperationException | SecurityException ignored) {
+            return Optional.empty();
         }
     }
 }

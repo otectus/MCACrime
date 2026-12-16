@@ -1,6 +1,12 @@
 package dev.otectus.mcacrime.client.screen;
 
 import dev.otectus.mcacrime.client.ClientFriskData;
+import dev.otectus.mcacrime.client.gui.cinematic.CinematicUiSounds;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicChrome;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicPalette;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicTextures;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeGuiTheme;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeNineSlice;
 import dev.otectus.mcacrime.frisk.SeizureKind;
 import dev.otectus.mcacrime.frisk.StolenGoodsInventoryProvider;
 import dev.otectus.mcacrime.menu.FriskingLayout;
@@ -15,16 +21,8 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
 /**
- * Looking through somebody's pockets (M5.2).
- *
- * <p>Drawn with this mod's own sprite sheet rather than a container background, and written without
- * any of the upstream screen's library helpers — the whole of it is vanilla
- * {@link AbstractContainerScreen} plus {@link CrimeSprites}.
- *
- * <p>It is a viewer with one verb. Clicking a slot sends a transfer request and nothing else: the
- * menu itself rejects every vanilla click type server-side, so there is no drag, no shift-move, no
- * double-click collect and no cursor stack to lose. Left-click asks for the whole stack, right-click
- * for half, and both are only ever requests — what actually moves is decided on the server.
+ * Character pocket search screen: CINEMATIC contraband inspection frame by default, with VANILLA
+ * sprite fallback preserved cleanly.
  */
 public class FriskingScreen extends AbstractContainerScreen<FriskingMenu> {
 
@@ -36,9 +34,10 @@ public class FriskingScreen extends AbstractContainerScreen<FriskingMenu> {
         this.imageHeight = FriskingLayout.height(menu.slotCount());
         this.titleLabelX = 8;
         this.titleLabelY = 6;
-        // There is no player inventory on this screen, so vanilla's inventory label would name a
-        // section that is not drawn.
         this.inventoryLabelY = Integer.MIN_VALUE;
+        if (CrimeGuiTheme.isCinematic()) {
+            CinematicUiSounds.playOpen();
+        }
     }
 
     @Override
@@ -60,21 +59,37 @@ public class FriskingScreen extends AbstractContainerScreen<FriskingMenu> {
         SeizureKind kind = ClientFriskData.kind();
         this.lastLegendKind = kind;
         Component legend = Component.translatable(kind.messageKey() + ".legend");
-        int legendLines = Math.max(1, this.font.split(legend, Math.max(40, this.imageWidth - 16)).size());
+        int legendLines = Math.max(1, this.font.split(legend, Math.max(40, this.imageWidth - 20)).size());
         int slotsHeight = FriskingLayout.height(menu.slotCount());
-        int preferredHeight = slotsHeight + Math.max(0, (legendLines - 1) * (this.font.lineHeight + 1));
-        this.imageHeight = Math.max(slotsHeight, Math.min(height - 8, preferredHeight));
+        int preferredHeight = slotsHeight + Math.max(0, (legendLines - 1) * (this.font.lineHeight + 1)) + 4;
+        this.imageHeight = Math.max(slotsHeight, Math.min(height - 16, preferredHeight));
     }
 
     @Override
     protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        CrimeSprites.panel(graphics, leftPos, topPos, imageWidth, imageHeight);
+        boolean cinematic = CrimeGuiTheme.isCinematic();
+        if (cinematic) {
+            CrimeCinematicChrome.drawPanelFrame(graphics, leftPos - 6, topPos - 6,
+                    imageWidth + 12, imageHeight + 12, 1.0F);
+            CrimeCinematicChrome.drawParchmentCard(graphics, leftPos + 3, topPos + 2,
+                    imageWidth - 6, 17, 1.0F);
+            int rowsH = FriskingLayout.rows(menu.slotCount()) * FriskingLayout.SLOT;
+            CrimeCinematicChrome.drawSectionWell(graphics, leftPos + 4, topPos + FriskingLayout.TOP - 4,
+                    imageWidth - 8, rowsH + 6, 1.0F);
+        } else {
+            CrimeSprites.panel(graphics, leftPos, topPos, imageWidth, imageHeight);
+        }
+
         for (Slot slot : this.menu.slots) {
             int sx = leftPos + slot.x - 1;
             int sy = topPos + slot.y - 1;
-            CrimeSprites.well(graphics, sx, sy, 18, 18);
+            if (cinematic) {
+                CrimeNineSlice.draw(graphics, CrimeCinematicTextures.ROW_IDLE, 96, 28, 4, sx, sy, 18, 18);
+            } else {
+                CrimeSprites.well(graphics, sx, sy, 18, 18);
+            }
             if (isStolenSlot(slot.getItem())) {
-                int border = 0xDDFFB830;
+                int border = cinematic ? CrimeCinematicPalette.CYAN_BORDER : 0xDDFFB830;
                 graphics.fill(sx, sy, sx + 18, sy + 1, border);
                 graphics.fill(sx, sy + 17, sx + 18, sy + 18, border);
                 graphics.fill(sx, sy + 1, sx + 1, sy + 17, border);
@@ -89,21 +104,40 @@ public class FriskingScreen extends AbstractContainerScreen<FriskingMenu> {
 
     @Override
     protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        ScreenText.drawFitted(graphics, this.font, this.title, this.titleLabelX, this.titleLabelY,
-                this.imageWidth - 16, PanelColours.TEXT);
-        Component legend = Component.translatable(ClientFriskData.kind().messageKey() + ".legend");
-        int legendY = FriskingLayout.TOP + FriskingLayout.rows(menu.slotCount()) * FriskingLayout.SLOT + 4;
+        boolean cinematic = CrimeGuiTheme.isCinematic();
+        SeizureKind kind = ClientFriskData.kind();
+        if (cinematic) {
+            CrimeCinematicTextures.Icon badge = kind == SeizureKind.LAWFUL_SEARCH
+                    ? CrimeCinematicTextures.Icon.SHIELD : CrimeCinematicTextures.Icon.MAGNIFIER;
+            CrimeCinematicTextures.drawIcon(graphics, badge, this.titleLabelX, this.titleLabelY - 1, 10, 1.0F);
+            ScreenText.drawFitted(graphics, this.font, this.title.copy().withStyle(s -> s.withBold(true)),
+                    this.titleLabelX + 13, this.titleLabelY, this.imageWidth - 28,
+                    CrimeCinematicPalette.PARCHMENT_INK);
+        } else {
+            ScreenText.drawFitted(graphics, this.font, this.title, this.titleLabelX, this.titleLabelY,
+                    this.imageWidth - 16, PanelColours.TEXT);
+        }
+        Component legend = Component.translatable(kind.messageKey() + ".legend");
+        int legendY = FriskingLayout.TOP + FriskingLayout.rows(menu.slotCount()) * FriskingLayout.SLOT + 5;
+        int legendColor = cinematic
+                ? (kind == SeizureKind.LAWFUL_SEARCH
+                        ? CrimeCinematicPalette.DARK_GREEN : CrimeCinematicPalette.DARK_AMBER)
+                : PanelColours.TEXT_MUTED;
         ScreenText.drawWrapped(graphics, this.font, legend, 8, legendY, this.imageWidth - 16,
                 Math.max(0, this.imageHeight - legendY - 4),
-                this.font.lineHeight + 1, PanelColours.TEXT_MUTED, false);
+                this.font.lineHeight + 1, legendColor, cinematic);
     }
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics);
+        if (CrimeGuiTheme.isCinematic()) {
+            CrimeCinematicChrome.drawBackdropDim(graphics, width, height, 1.0F);
+        } else {
+            renderBackground(graphics);
+        }
         super.render(graphics, mouseX, mouseY, partialTick);
         renderTooltip(graphics, mouseX, mouseY);
-        int legendTop = topPos + FriskingLayout.TOP + FriskingLayout.rows(menu.slotCount()) * FriskingLayout.SLOT + 4;
+        int legendTop = topPos + FriskingLayout.TOP + FriskingLayout.rows(menu.slotCount()) * FriskingLayout.SLOT + 5;
         if (mouseX >= leftPos + 8 && mouseX < leftPos + imageWidth - 8
                 && mouseY >= legendTop && mouseY < topPos + imageHeight) {
             Component legend = Component.translatable(ClientFriskData.kind().messageKey() + ".legend");
@@ -111,13 +145,6 @@ public class FriskingScreen extends AbstractContainerScreen<FriskingMenu> {
         }
     }
 
-    /**
-     * One click, one request.
-     *
-     * <p>Deliberately not routed through {@code super.mouseClicked}: that would feed the click into
-     * the vanilla menu click pipeline, which this menu rejects wholesale. Sending the intent directly
-     * is both the only thing that works and the only thing that should.
-     */
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         Slot slot = findSlot(mouseX, mouseY);
@@ -125,9 +152,11 @@ public class FriskingScreen extends AbstractContainerScreen<FriskingMenu> {
             ItemStack stack = slot.getItem();
             if (!stack.isEmpty()) {
                 int count = button == 1 ? Math.max(1, stack.getCount() / 2) : stack.getCount();
+                if (CrimeGuiTheme.isCinematic()) {
+                    CinematicUiSounds.playSelect();
+                }
                 CrimeNetwork.CHANNEL.sendToServer(new FriskTransferC2SPacket(
-                        ClientFriskData.sessionId(), slot.index, ClientFriskData.revision(slot.index),
-                        count));
+                        ClientFriskData.sessionId(), slot.index, ClientFriskData.revision(slot.index), count));
                 return true;
             }
             return true;
@@ -135,7 +164,6 @@ public class FriskingScreen extends AbstractContainerScreen<FriskingMenu> {
         return super.mouseClicked(mouseX, mouseY, button);
     }
 
-    /** The slot under the cursor, or null. */
     private Slot findSlot(double mouseX, double mouseY) {
         for (Slot slot : this.menu.slots) {
             if (isHovering(slot.x, slot.y, 16, 16, mouseX, mouseY) && slot.isActive()) {

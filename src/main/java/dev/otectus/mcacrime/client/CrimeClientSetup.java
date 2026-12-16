@@ -149,6 +149,7 @@ public final class CrimeClientSetup {
         ClientRestraintRig.clear();
         ClientVillageSecurityData.clear();
         ClientWeaponPolicy.clear();
+        dev.otectus.mcacrime.client.hud.CrimeNotificationFeed.clear();
         dev.otectus.mcacrime.network.ServerRulesView.clear();
         ClientCriminalJobData.clear();
         // The datapack layer belongs to the server that sent it (§3.13). Keeping it would predict the

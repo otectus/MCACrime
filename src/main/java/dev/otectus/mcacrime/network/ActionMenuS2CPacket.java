@@ -3,6 +3,10 @@ package dev.otectus.mcacrime.network;
 import dev.otectus.mcacrime.action.ActionCategory;
 import dev.otectus.mcacrime.action.ActionDuration;
 import dev.otectus.mcacrime.action.ActionLegality;
+import dev.otectus.mcacrime.action.ActionMenuContext;
+import dev.otectus.mcacrime.action.ActionMenuContext.RiskLevel;
+import dev.otectus.mcacrime.action.ActionMenuContext.ScrutinyLevel;
+import dev.otectus.mcacrime.action.ActionMenuContext.WitnessVisibility;
 import dev.otectus.mcacrime.action.ActionMenuKind;
 import dev.otectus.mcacrime.client.CrimeClientHandlers;
 import net.minecraft.network.FriendlyByteBuf;
@@ -11,35 +15,40 @@ import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
 
-import java.util.UUID;
-import java.util.List;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
- * A server-issued action menu: which rows to draw, how to draw them, and who they are about.
- *
- * <p>Every bound here is deliberate, and they all live in {@link PacketBounds}. Counts are rejected
- * rather than clamped: a clamped count leaves the rest of the payload being read at the wrong offset,
- * which produces a menu that decodes cleanly and says something the server never sent. Cosmetic enum
- * fields are still substituted rather than rejected, because a row drawn in the wrong category is not
- * worth a dropped connection.
+ * A server-issued action menu: which rows to draw, how to draw them, who they are about, and
+ * non-leaking contextual legal metadata (protocol 27+).
  */
 public record ActionMenuS2CPacket(UUID menuId, int revision, UUID targetId, ActionMenuKind kind,
-                                  Component targetName, List<ActionMenuEntry> actions) {
+                                  Component targetName, List<ActionMenuEntry> actions,
+                                  ActionMenuContext context) {
 
-    /** Row cap. The grouped four-category menu is comfortably inside this. */
+    /** Row cap. The grouped action menu is comfortably inside this. */
     public static final int MAX_ACTIONS = PacketBounds.MAX_MENU_ENTRIES;
 
     private static final ActionMenuKind[] KINDS = ActionMenuKind.values();
     private static final ActionCategory[] CATEGORIES = ActionCategory.values();
     private static final ActionLegality[] LEGALITIES = ActionLegality.values();
     private static final ActionDuration[] DURATIONS = ActionDuration.values();
+    private static final RiskLevel[] RISKS = RiskLevel.values();
+    private static final ScrutinyLevel[] SCRUTINIES = ScrutinyLevel.values();
+    private static final WitnessVisibility[] WITNESSES = WitnessVisibility.values();
+
+    public ActionMenuS2CPacket(UUID menuId, int revision, UUID targetId, ActionMenuKind kind,
+                               Component targetName, List<ActionMenuEntry> actions) {
+        this(menuId, revision, targetId, kind, targetName, actions, ActionMenuContext.EMPTY);
+    }
 
     public ActionMenuS2CPacket {
         actions = actions == null ? List.of() : List.copyOf(actions);
         kind = kind == null ? ActionMenuKind.VILLAGER : kind;
         targetName = targetName == null ? Component.empty() : targetName;
+        context = context == null ? ActionMenuContext.EMPTY : context;
     }
 
     public static void encode(ActionMenuS2CPacket msg, FriendlyByteBuf buf) {
@@ -65,6 +74,16 @@ public record ActionMenuS2CPacket(UUID menuId, int revision, UUID targetId, Acti
             buf.writeBoolean(action.available());
             buf.writeUtf(action.reasonKey(), PacketBounds.MAX_DISPLAY_LENGTH);
         }
+        ActionMenuContext ctx = msg.context;
+        buf.writeUtf(ctx.subtitle(), PacketBounds.MAX_DISPLAY_LENGTH);
+        buf.writeUtf(ctx.jurisdictionLabel(), PacketBounds.MAX_ID_LENGTH);
+        buf.writeUtf(ctx.legalStatusKey(), PacketBounds.MAX_ID_LENGTH);
+        buf.writeUtf(ctx.relationSummary(), PacketBounds.MAX_ID_LENGTH);
+        buf.writeEnum(ctx.baseRisk());
+        buf.writeEnum(ctx.scrutiny());
+        buf.writeEnum(ctx.witnesses());
+        buf.writeBoolean(ctx.masked());
+        buf.writeBoolean(ctx.requireWitnessForHeat());
     }
 
     public static ActionMenuS2CPacket decode(FriendlyByteBuf buf) {
@@ -91,14 +110,20 @@ public record ActionMenuS2CPacket(UUID menuId, int revision, UUID targetId, Acti
             actions.add(new ActionMenuEntry(actionId, label, description, category, legality, duration,
                     requirements, hostile, available, reason));
         }
-        return new ActionMenuS2CPacket(menu, revision, target, kind, targetName, actions);
+        String subtitle = PacketBounds.readDisplay(buf);
+        String jurisdiction = PacketBounds.readId(buf);
+        String legalStatusKey = PacketBounds.readId(buf);
+        String relationSummary = PacketBounds.readId(buf);
+        RiskLevel baseRisk = readEnum(buf, RISKS, RiskLevel.LOW);
+        ScrutinyLevel scrutiny = readEnum(buf, SCRUTINIES, ScrutinyLevel.CLEAR);
+        WitnessVisibility witnesses = readEnum(buf, WITNESSES, WitnessVisibility.CLEAR);
+        boolean masked = buf.readBoolean();
+        boolean requireWitnessForHeat = buf.readBoolean();
+        return new ActionMenuS2CPacket(menu, revision, target, kind, targetName, actions,
+                new ActionMenuContext(subtitle, jurisdiction, legalStatusKey, relationSummary,
+                        baseRisk, scrutiny, witnesses, masked, requireWitnessForHeat));
     }
 
-    /**
-     * Reads an enum by ordinal, substituting a safe default for an out-of-range value instead of
-     * throwing. {@code FriendlyByteBuf#readEnum} would throw on a byte from an older or hostile peer,
-     * and a throw here costs the whole connection for what is only a cosmetic field.
-     */
     private static <E extends Enum<E>> E readEnum(FriendlyByteBuf buf, E[] values, E fallback) {
         int ordinal = buf.readVarInt();
         return ordinal >= 0 && ordinal < values.length ? values[ordinal] : fallback;

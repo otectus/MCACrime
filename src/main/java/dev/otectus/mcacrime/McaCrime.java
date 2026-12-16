@@ -1,5 +1,6 @@
 package dev.otectus.mcacrime;
 
+import com.electronwill.nightconfig.core.CommentedConfig;
 import com.mojang.logging.LogUtils;
 import dev.otectus.mcacrime.compat.LocksReforgedBridge;
 import dev.otectus.mcacrime.compat.McaQuestsBridge;
@@ -89,8 +90,12 @@ public final class McaCrime {
     private void onConfigReload(net.minecraftforge.fml.event.config.ModConfigEvent.Reloading event) {
         migrateClientHud(event.getConfig());
         if (!MOD_ID.equals(event.getConfig().getModId())
-                || event.getConfig().getSpec() != McaCrimeConfig.COMMON_SPEC) return;
+                || event.getConfig().getSpec() != McaCrimeConfig.COMMON_SPEC) {
+            canonicalizeEnums(event.getConfig());
+            return;
+        }
         applyRestraintPreset(event.getConfig());
+        canonicalizeEnums(event.getConfig());
         net.minecraft.server.MinecraftServer running =
                 net.minecraftforge.server.ServerLifecycleHooks.getCurrentServer();
         Runnable refresh = () -> {
@@ -147,6 +152,31 @@ public final class McaCrime {
         if (MOD_ID.equals(event.getConfig().getModId())
                 && event.getConfig().getSpec() == McaCrimeConfig.COMMON_SPEC) {
             applyRestraintPreset(event.getConfig());
+        }
+        canonicalizeEnums(event.getConfig());
+    }
+
+    private void canonicalizeEnums(ModConfig config) {
+        if (config == null || !MOD_ID.equals(config.getModId())) {
+            return;
+        }
+        if (!(config.getSpec() instanceof net.minecraftforge.common.ForgeConfigSpec spec)) {
+            return;
+        }
+        try {
+            CommentedConfig data = config.getConfigData();
+            if (data == null) {
+                return;
+            }
+            int rewritten = McaCrimeConfig.canonicalizeEnumValues(spec.getSpec(), data);
+            if (rewritten > 0) {
+                LOGGER.debug("MCA: Crime normalised {} enum value(s) in {} to their constant names",
+                        rewritten, config.getFileName());
+            }
+        } catch (Throwable t) {
+            LOGGER.warn("MCA: Crime could not normalise enum values in {}; "
+                    + "settings still apply, though a config editor may warn until restart",
+                    config.getFileName(), t);
         }
     }
 

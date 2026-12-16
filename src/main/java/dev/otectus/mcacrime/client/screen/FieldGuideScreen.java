@@ -1,5 +1,12 @@
 package dev.otectus.mcacrime.client.screen;
 
+import dev.otectus.mcacrime.client.gui.cinematic.CinematicActionButton;
+import dev.otectus.mcacrime.client.gui.cinematic.CinematicUiSounds;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicChrome;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicPalette;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicTextures;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeGuiTheme;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeNineSlice;
 import dev.otectus.mcacrime.help.GuideBlock;
 import dev.otectus.mcacrime.help.GuideChapter;
 import dev.otectus.mcacrime.help.GuideText;
@@ -15,6 +22,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
@@ -33,6 +42,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * The field guide (0.8.0 review B1). Contents and search on the left, the chapter on the right.
@@ -51,12 +61,12 @@ public final class FieldGuideScreen extends Screen {
     private static final int MARGIN = 8;
     private static final int ROW = 11;
     private static final int SLOT = 18;
-    private static final int PANEL = 0xE0101418;
-    private static final int PANEL_EDGE = 0xFF3A4048;
-    private static final int TEXT = 0xFFE0E0E0;
-    private static final int MUTED = 0xFFA0A8B0;
-    private static final int HEADING = 0xFFFFC857;
-    private static final int LINK = 0xFF6FC3FF;
+    private static final int PANEL = 0xE014100C;
+    private static final int PANEL_EDGE = 0xFF4A3724;
+    private static final int TEXT = 0xFFF2ECE1;
+    private static final int MUTED = 0xFFB0A698;
+    private static final int HEADING = 0xFFF5D88B;
+    private static final int LINK = 0xFFE8C374;
 
     /** Where the reader left off this session. Presentation state only; nothing is stored on the server. */
     @Nullable
@@ -70,14 +80,18 @@ public final class FieldGuideScreen extends Screen {
     private final Map<GuideChapter, String> searchText = new EnumMap<>(GuideChapter.class);
 
     private EditBox search;
-    private Button backButton;
-    private Button forwardButton;
+    private net.minecraft.client.gui.components.AbstractButton backButton;
+    private net.minecraft.client.gui.components.AbstractButton forwardButton;
     private List<GuideChapter> listed = List.of(GuideChapter.values());
     private final List<Row> rows = new ArrayList<>();
     private int contentHeight;
     private double scroll;
     private double listScroll;
 
+    private int panelLeft;
+    private int panelTop;
+    private int panelW;
+    private int panelH;
     private int listX;
     private int listY;
     private int listW;
@@ -97,26 +111,49 @@ public final class FieldGuideScreen extends Screen {
 
     @Override
     protected void init() {
-        listW = Math.max(110, Math.min(170, width / 4));
-        listX = MARGIN;
-        listY = MARGIN + 22;
-        listH = height - listY - MARGIN - 24;
+        boolean cinematic = CrimeGuiTheme.isCinematic();
+        int topReserve = cinematic ? 28 : 0;
+        panelLeft = cinematic ? 10 : 0;
+        panelTop = cinematic ? topReserve : 0;
+        panelW = cinematic ? Math.max(260, width - 20) : width;
+        panelH = cinematic ? Math.max(180, height - topReserve - 8) : height;
+
+        int innerLeft = panelLeft + (cinematic ? 12 : MARGIN);
+        int innerTop = panelTop + (cinematic ? 20 : MARGIN);
+        int innerRight = panelLeft + panelW - (cinematic ? 12 : MARGIN);
+        int innerBottom = panelTop + panelH - (cinematic ? 10 : MARGIN);
+
+        listW = Math.max(110, Math.min(170, (innerRight - innerLeft) / 4));
+        listX = innerLeft;
+        listY = innerTop + 22;
+        listH = innerBottom - listY - 24;
         bodyX = listX + listW + MARGIN;
-        bodyY = MARGIN + 14;
-        bodyW = width - bodyX - MARGIN;
-        bodyH = height - bodyY - MARGIN - 24;
+        bodyY = innerTop + 14;
+        bodyW = innerRight - bodyX;
+        bodyH = innerBottom - bodyY - 24;
 
         String query = search == null ? "" : search.getValue();
-        search = new EditBox(font, listX, MARGIN, listW, 16, Component.translatable("mcacrime.guide.search"));
-        search.setHint(Component.translatable("mcacrime.guide.search").withStyle(ChatFormatting.DARK_GRAY));
+        search = new EditBox(font,
+                listX + (cinematic ? 3 : 0),
+                innerTop + (cinematic ? 3 : 0),
+                listW - (cinematic ? 16 : 0),
+                cinematic ? 10 : 16,
+                Component.translatable("mcacrime.guide.search"));
+        if (cinematic) {
+            search.setBordered(false);
+            search.setTextColor(CrimeCinematicPalette.TEXT_PRIMARY);
+            search.setTextColorUneditable(CrimeCinematicPalette.TEXT_MUTED);
+        }
+        search.setHint(Component.translatable("mcacrime.guide.search")
+                .withStyle(s -> s.withColor(cinematic ? CrimeCinematicPalette.TEXT_MUTED : 0x555555)));
         search.setMaxLength(64);
         search.setValue(query);
         search.setResponder(this::filter);
         addRenderableWidget(search);
 
-        int y = height - MARGIN - 20;
+        int y = innerBottom - 20;
         int doneW = 54;
-        int doneX = width - MARGIN - doneW;
+        int doneX = innerRight - doneW;
         int avail = Math.max(132, doneX - 4 - bodyX);
         int gap = 4;
         int[] pref = {60, 60, 80, 80};
@@ -133,22 +170,38 @@ public final class FieldGuideScreen extends Screen {
             }
         }
         int x = bodyX;
-        backButton = addRenderableWidget(Button.builder(Component.translatable("mcacrime.guide.back"), b -> goBack())
-                .bounds(x, y, widths[0], 20).build());
+        backButton = addRenderableWidget(guideBtn(x, y, widths[0], 20,
+                Component.translatable("mcacrime.guide.back"), this::goBack));
         x += widths[0] + gap;
-        forwardButton = addRenderableWidget(Button.builder(Component.translatable("mcacrime.guide.forward"),
-                b -> goForward()).bounds(x, y, widths[1], 20).build());
+        forwardButton = addRenderableWidget(guideBtn(x, y, widths[1], 20,
+                Component.translatable("mcacrime.guide.forward"), this::goForward));
         x += widths[1] + gap;
-        addRenderableWidget(Button.builder(Component.translatable("mcacrime.guide.read_aloud"), b -> readAloud())
-                .bounds(x, y, widths[2], 20).build());
+        addRenderableWidget(guideBtn(x, y, widths[2], 20,
+                Component.translatable("mcacrime.guide.read_aloud"), this::readAloud));
         x += widths[2] + gap;
-        addRenderableWidget(Button.builder(Component.translatable("mcacrime.guide.next_button"),
-                b -> open(chapter.next(), true)).bounds(x, y, widths[3], 20).build());
-        addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
-                .bounds(doneX, y, doneW, 20).build());
+        addRenderableWidget(guideBtn(x, y, widths[3], 20,
+                Component.translatable("mcacrime.guide.next_button"), () -> open(chapter.next(), true)));
+        addRenderableWidget(guideBtn(doneX, y, doneW, 20,
+                Component.translatable("gui.done"), this::onClose));
         filter(search.getValue());
         ensureChapterVisible();
         layout();
+    }
+
+    private net.minecraft.client.gui.components.AbstractButton guideBtn(
+            int x, int y, int w, int h, Component msg, Runnable action) {
+        if (CrimeGuiTheme.isCinematic()) {
+            return new CinematicActionButton(x, y, w, h, msg, b -> action.run());
+        }
+        return Button.builder(msg, b -> action.run()).bounds(x, y, w, h).build();
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (search != null) {
+            search.tick();
+        }
     }
 
     /** Rebuilds the current chapter's live server-rule rows when {@code ServerRulesS2CPacket} updates. */
@@ -165,18 +218,24 @@ public final class FieldGuideScreen extends Screen {
         rows.clear();
         int wrap = Math.max(60, bodyW - 12);
         boolean operator = minecraft != null && minecraft.player != null;
+        boolean cinematic = CrimeGuiTheme.isCinematic();
+        int headingCol = cinematic ? CrimeCinematicPalette.PARCHMENT_AMBER : HEADING;
+        int bodyCol = cinematic ? CrimeCinematicPalette.PARCHMENT_INK : TEXT;
+        int mutedCol = cinematic ? CrimeCinematicPalette.PARCHMENT_INK_MUTED : MUTED;
+
         for (GuideBlock block : chapter.blocks()) {
             if (block instanceof GuideBlock.Heading heading) {
                 gap(4);
-                text(Component.translatable(heading.key()), HEADING, 0, wrap);
+                text(Component.translatable(heading.key()), headingCol, 0, wrap);
             } else if (block instanceof GuideBlock.Text text) {
-                text(Component.translatable(text.key(), GuideText.keybinds(text.keybinds())), TEXT, 0, wrap);
+                Component line = Component.translatable(text.key(), GuideText.keybinds(text.keybinds()));
+                text(cinematic ? parchmentSafe(line) : line, bodyCol, 0, wrap);
                 gap(2);
             } else if (block instanceof GuideBlock.Step step) {
                 List<Component> lines = GuideText.step(step);
-                text(lines.get(0), TEXT, 0, wrap);
+                text(cinematic ? parchmentSafe(lines.get(0)) : lines.get(0), bodyCol, 0, wrap);
                 for (int i = 1; i < lines.size(); i++) {
-                    text(lines.get(i), MUTED, 8, wrap - 8);
+                    text(cinematic ? parchmentSafe(lines.get(i)) : lines.get(i), mutedCol, 8, wrap - 8);
                 }
                 gap(3);
             } else if (block instanceof GuideBlock.Items items) {
@@ -196,18 +255,23 @@ public final class FieldGuideScreen extends Screen {
                 rows.add(diagramRow(diagram, wrap));
             } else if (block instanceof GuideBlock.Command command) {
                 if (command.permission() <= 0 || operator && minecraft.player.hasPermissions(command.permission())) {
-                    text(Component.literal(command.command()).withStyle(ChatFormatting.YELLOW).append(" ")
-                            .append(Component.translatable(command.key()).withStyle(ChatFormatting.GRAY)), TEXT, 0, wrap);
+                    text(Component.literal(command.command())
+                            .withStyle(s -> s.withColor(cinematic ? CrimeCinematicPalette.PARCHMENT_RED : 0xFFFF55))
+                            .append(" ")
+                            .append(Component.translatable(command.key())
+                                    .withStyle(s -> s.withColor(cinematic ? CrimeCinematicPalette.PARCHMENT_INK_MUTED : 0xAAAAAA))),
+                            bodyCol, 0, wrap);
                 }
             } else if (block instanceof GuideBlock.Live) {
                 gap(4);
-                text(Component.translatable("mcacrime.guide.rules.header"), HEADING, 0, wrap);
+                text(Component.translatable("mcacrime.guide.rules.header"), headingCol, 0, wrap);
                 if (!ServerRulesView.available()) {
-                    text(Component.translatable("mcacrime.guide.rules.unavailable"), MUTED, 8, wrap - 8);
+                    text(Component.translatable("mcacrime.guide.rules.unavailable"), mutedCol, 8, wrap - 8);
                 } else {
                     for (String rule : GuideText.rules(chapter)) {
-                        text(Component.translatable(GuideText.ruleKey(rule),
-                                GuideText.ruleValue(ServerRulesView.value(rule).orElse(null))), MUTED, 8, wrap - 8);
+                        Component ruleLine = Component.translatable(GuideText.ruleKey(rule),
+                                GuideText.ruleValue(ServerRulesView.value(rule).orElse(null)));
+                        text(cinematic ? parchmentSafe(ruleLine) : ruleLine, mutedCol, 8, wrap - 8);
                     }
                 }
             }
@@ -501,18 +565,45 @@ public final class FieldGuideScreen extends Screen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(graphics);
-        panel(graphics, listX - 2, listY - 2, listW + 4, listH + 4);
-        panel(graphics, bodyX - 2, bodyY - 2, bodyW + 4, bodyH + 4);
+        boolean cinematic = CrimeGuiTheme.isCinematic();
+        if (cinematic) {
+            CrimeCinematicChrome.drawBackdropDim(graphics, width, height, 1.0F);
+            CrimeCinematicChrome.drawPanelFrame(graphics, panelLeft, panelTop, panelW, panelH, 1.0F);
+            CrimeCinematicChrome.drawHeaderBanner(graphics, font, panelLeft + panelW / 2, panelTop,
+                    panelW - 32, title, 1.0F);
+            int wellX = listX;
+            int wellY = search.getY() - 3;
+            int wellW = listW;
+            int wellH = 15;
+            CrimeCinematicChrome.drawSectionWell(graphics, wellX, wellY, wellW, wellH, 1.0F);
+            if (search.isFocused()) {
+                graphics.fill(wellX, wellY, wellX + wellW, wellY + 1, CrimeCinematicPalette.GOLD_BRIGHT);
+                graphics.fill(wellX, wellY + wellH - 1, wellX + wellW, wellY + wellH, CrimeCinematicPalette.GOLD_BRIGHT);
+                graphics.fill(wellX, wellY, wellX + 1, wellY + wellH, CrimeCinematicPalette.GOLD_BRIGHT);
+                graphics.fill(wellX + wellW - 1, wellY, wellX + wellW, wellY + wellH, CrimeCinematicPalette.GOLD_BRIGHT);
+            }
+            if (search.getValue().isEmpty()) {
+                CrimeCinematicTextures.drawIcon(graphics, CrimeCinematicTextures.Icon.MAGNIFIER,
+                        wellX + wellW - 13, wellY + 2, 10, 0.85F);
+            }
+            CrimeCinematicChrome.drawSectionWell(graphics, listX - 4, listY - 4, listW + 8, listH + 8, 1.0F);
+            CrimeCinematicChrome.drawParchmentCard(graphics, bodyX - 4, bodyY - 4, bodyW + 8, bodyH + 8, 1.0F);
+        } else {
+            renderBackground(graphics);
+            panel(graphics, listX - 2, listY - 2, listW + 4, listH + 4);
+            panel(graphics, bodyX - 2, bodyY - 2, bodyW + 4, bodyH + 4);
+        }
         drawContents(graphics, mouseX, mouseY);
         ScreenText.drawFitted(graphics, font,
                 Component.translatable(chapter.titleKey()).withStyle(ChatFormatting.BOLD),
-                bodyX, MARGIN + 2, bodyW, HEADING);
+                bodyX, bodyY - 13, bodyW,
+                cinematic ? CrimeCinematicPalette.GOLD_SPEAKER : HEADING, cinematic);
         ItemStack hovered = drawBody(graphics, mouseX, mouseY);
         List<FormattedCharSequence> keyLines = font.split(Component.translatable("mcacrime.guide.keys"), listW);
-        int keyY = height - MARGIN - 19;
+        int keyY = (cinematic ? panelTop + panelH - 10 : height - MARGIN) - 19;
         for (int i = 0; i < Math.min(2, keyLines.size()); i++) {
-            graphics.drawString(font, keyLines.get(i), listX, keyY + i * 9, MUTED, false);
+            graphics.drawString(font, keyLines.get(i), listX, keyY + i * 9,
+                    cinematic ? CrimeCinematicPalette.TEXT_SECONDARY : MUTED, false);
         }
         super.render(graphics, mouseX, mouseY, partialTick);
         if (hovered != null && !hovered.isEmpty()) {
@@ -538,6 +629,7 @@ public final class FieldGuideScreen extends Screen {
         }
         int listMax = listMaxScroll();
         int textRightMargin = listMax > 0 ? 10 : 8;
+        boolean cinematic = CrimeGuiTheme.isCinematic();
         graphics.enableScissor(listX, listY, listX + listW, listY + listH);
         for (GuideChapter each : listed) {
             if (y + ROW >= listY && y <= listY + listH) {
@@ -545,10 +637,21 @@ public final class FieldGuideScreen extends Screen {
                 boolean hover = mouseX >= listX && mouseX < listX + listW && mouseY >= listY && mouseY < listY + listH
                         && mouseY >= y - 1 && mouseY < y + ROW + 1;
                 if (current || hover) {
-                    graphics.fill(listX, y - 1, listX + listW, y + ROW, current ? 0x60FFC857 : 0x30FFFFFF);
+                    if (cinematic) {
+                        ResourceLocation rowTex = current
+                                ? CrimeCinematicTextures.ROW_SELECTED_CYAN
+                                : CrimeCinematicTextures.ROW_HOVER;
+                        CrimeNineSlice.draw(graphics, rowTex, 96, 28, 6,
+                                listX, y - 1, listW - (listMax > 0 ? 8 : 0), ROW + 1, 1.0F);
+                    } else {
+                        graphics.fill(listX, y - 1, listX + listW, y + ROW, current ? 0x60FFC857 : 0x30FFFFFF);
+                    }
                 }
+                int titleCol = cinematic
+                        ? (current ? CrimeCinematicPalette.GOLD_SPEAKER : CrimeCinematicPalette.TEXT_PRIMARY)
+                        : (current ? HEADING : TEXT);
                 ScreenText.drawFitted(graphics, font, Component.translatable(each.titleKey()),
-                        listX + 4, y + 1, Math.max(10, listW - textRightMargin), current ? HEADING : TEXT);
+                        listX + 4, y + 1, Math.max(10, listW - textRightMargin), titleCol);
             }
             y += ROW + 2;
         }
@@ -558,7 +661,16 @@ public final class FieldGuideScreen extends Screen {
             int track = Math.max(12, listH - 4);
             int thumb = Math.max(12, track * listH / Math.max(listH, contentH));
             int top = listY + 2 + (int) ((track - thumb) * (listScroll / Math.max(1, listMax)));
-            graphics.fill(listX + listW - 3, top, listX + listW - 1, top + thumb, 0xA0FFFFFF);
+            if (cinematic) {
+                int trackX = listX + listW - 6;
+                graphics.fill(trackX - 1, listY + 1, trackX + 7, listY + listH - 1,
+                        CrimeCinematicPalette.SCROLL_TRACK_EDGE);
+                graphics.fill(trackX, listY + 2, trackX + 6, listY + listH - 2,
+                        CrimeCinematicPalette.SCROLL_TRACK_BG);
+                CrimeCinematicTextures.drawScrollThumb(graphics, trackX, top, thumb, 1.0F);
+            } else {
+                graphics.fill(listX + listW - 3, top, listX + listW - 1, top + thumb, 0xA0FFFFFF);
+            }
         }
     }
 
@@ -583,7 +695,16 @@ public final class FieldGuideScreen extends Screen {
             int track = bodyH - 4;
             int thumb = Math.max(12, track * bodyH / contentHeight);
             int top = bodyY + 2 + (int) ((track - thumb) * (scroll / Math.max(1, maxScroll())));
-            graphics.fill(bodyX + bodyW - 4, top, bodyX + bodyW - 2, top + thumb, 0xA0FFFFFF);
+            if (CrimeGuiTheme.isCinematic()) {
+                int trackX = bodyX + bodyW - 6;
+                graphics.fill(trackX - 1, bodyY + 1, trackX + 7, bodyY + bodyH - 1,
+                        CrimeCinematicPalette.SCROLL_TRACK_EDGE);
+                graphics.fill(trackX, bodyY + 2, trackX + 6, bodyY + bodyH - 2,
+                        CrimeCinematicPalette.SCROLL_TRACK_BG);
+                CrimeCinematicTextures.drawScrollThumb(graphics, trackX, top, thumb, 1.0F);
+            } else {
+                graphics.fill(bodyX + bodyW - 4, top, bodyX + bodyW - 2, top + thumb, 0xA0FFFFFF);
+            }
         }
         boolean inside = mouseY >= bodyY && mouseY <= bodyY + bodyH;
         return inside ? hovered : null;
@@ -607,6 +728,8 @@ public final class FieldGuideScreen extends Screen {
         } else if (row instanceof RecipeRow recipe) {
             return drawRecipe(graphics, recipe.recipeId(), x, y, mouseX, mouseY);
         } else if (row instanceof DiagramRow diagram) {
+            boolean cinematic = CrimeGuiTheme.isCinematic();
+            int capColor = cinematic ? CrimeCinematicPalette.PARCHMENT_INK_MUTED : MUTED;
             ItemStack over = null;
             for (int i = 0; i < diagram.stacks().size(); i++) {
                 int cx = x + i * diagram.cellWidth();
@@ -619,24 +742,27 @@ public final class FieldGuideScreen extends Screen {
                     }
                 }
                 if (i + 1 < diagram.stacks().size()) {
-                    graphics.drawString(font, "→", cx + diagram.cellWidth() - 10, y + 4, MUTED, false);
+                    graphics.drawString(font, "→", cx + diagram.cellWidth() - 10, y + 4, capColor, false);
                 }
                 int ly = y + SLOT + 2;
                 for (FormattedCharSequence line : diagram.captions().get(i)) {
-                    graphics.drawString(font, line, cx, ly, MUTED, false);
+                    graphics.drawString(font, line, cx, ly, capColor, false);
                     ly += ROW;
                 }
             }
             return over;
         } else if (row instanceof LinkRow link) {
+            boolean cinematic = CrimeGuiTheme.isCinematic();
             int maxW = Math.max(40, bodyW - 12);
-            ScreenText.drawFitted(graphics, font, link.label(), x, y, maxW, MUTED);
+            ScreenText.drawFitted(graphics, font, link.label(), x, y, maxW,
+                    cinematic ? CrimeCinematicPalette.PARCHMENT_INK_MUTED : MUTED);
             for (LinkHit hit : link.hits()) {
                 int lx = x + hit.relX();
                 int ly = y + hit.relY();
                 boolean hover = mouseY >= ly && mouseY < ly + ROW && mouseX >= lx && mouseX < lx + hit.width();
                 Component styled = hit.title().copy().withStyle(hover ? ChatFormatting.UNDERLINE : ChatFormatting.RESET);
-                ScreenText.drawFitted(graphics, font, styled, lx, ly, hit.width(), LINK);
+                ScreenText.drawFitted(graphics, font, styled, lx, ly, hit.width(),
+                        cinematic ? CrimeCinematicPalette.PARCHMENT_BLUE : LINK);
             }
         }
         return null;
@@ -690,7 +816,8 @@ public final class FieldGuideScreen extends Screen {
         }
         int arrowX = x + gridW * SLOT + 8;
         int midY = y + (gridH * SLOT) / 2 - 4;
-        graphics.drawString(font, single ? "♨ →" : "→", arrowX, midY, TEXT, false);
+        graphics.drawString(font, single ? "♨ →" : "→", arrowX, midY,
+                CrimeGuiTheme.isCinematic() ? CrimeCinematicPalette.PARCHMENT_INK : TEXT, false);
         int resultX = arrowX + (single ? 26 : 16);
         slot(graphics, resultX, midY - 5);
         graphics.renderItem(result, resultX + 1, midY - 4);
@@ -701,14 +828,21 @@ public final class FieldGuideScreen extends Screen {
         int nameX = resultX + SLOT + 6;
         int nameMaxW = Math.max(24, bodyX + bodyW - 6 - nameX);
         ScreenText.drawWrapped(graphics, font, result.getHoverName(), nameX, midY, nameMaxW,
-                Math.max(font.lineHeight, SLOT * 3 - (midY - y)), ROW, TEXT, false);
+                Math.max(font.lineHeight, SLOT * 3 - (midY - y)), ROW,
+                CrimeGuiTheme.isCinematic() ? CrimeCinematicPalette.PARCHMENT_INK : TEXT, false);
         return over;
     }
 
     private void slot(GuiGraphics graphics, int x, int y) {
-        graphics.fill(x, y, x + SLOT, y + SLOT, 0xFF8B8B8B);
-        graphics.fill(x, y, x + SLOT - 1, y + SLOT - 1, 0xFF373737);
-        graphics.fill(x + 1, y + 1, x + SLOT - 1, y + SLOT - 1, 0xFF555555);
+        if (CrimeGuiTheme.isCinematic()) {
+            graphics.fill(x, y, x + SLOT, y + SLOT, 0xFFB59668);
+            graphics.fill(x, y, x + SLOT - 1, y + SLOT - 1, 0xFF5A3E1A);
+            graphics.fill(x + 1, y + 1, x + SLOT - 1, y + SLOT - 1, 0xFF2D2016);
+        } else {
+            graphics.fill(x, y, x + SLOT, y + SLOT, 0xFF8B8B8B);
+            graphics.fill(x, y, x + SLOT - 1, y + SLOT - 1, 0xFF373737);
+            graphics.fill(x + 1, y + 1, x + SLOT - 1, y + SLOT - 1, 0xFF555555);
+        }
     }
 
     @Nullable
@@ -727,6 +861,39 @@ public final class FieldGuideScreen extends Screen {
         output.add(NarratedElementType.TITLE, Component.translatable("mcacrime.guide.narration",
                 Component.translatable(chapter.titleKey()), Component.translatable(chapter.summaryKey())));
         super.updateNarratedWidget(output);
+    }
+
+    private static Component parchmentSafe(Component src) {
+        MutableComponent out = Component.empty();
+        src.visit((style, str) -> {
+            out.append(Component.literal(str).withStyle(mapParchmentStyle(style)));
+            return Optional.empty();
+        }, Style.EMPTY);
+        return out;
+    }
+
+    private static Style mapParchmentStyle(Style style) {
+        TextColor col = style.getColor();
+        if (col == null) {
+            return style;
+        }
+        int rgb = col.getValue() & 0xFFFFFF;
+        if (rgb == 0x55FFFF || rgb == 0x00AAAA || rgb == 0x5555FF || rgb == 0x0000AA) {
+            return style.withColor(CrimeCinematicPalette.PARCHMENT_INK).withBold(true);
+        }
+        if (rgb == 0xFFFF55 || rgb == 0xFFAA00) {
+            return style.withColor(CrimeCinematicPalette.PARCHMENT_AMBER).withBold(true);
+        }
+        if (rgb == 0xAAAAAA || rgb == 0xFFFFFF) {
+            return style.withColor(CrimeCinematicPalette.PARCHMENT_INK_MUTED);
+        }
+        if (rgb == 0x55FF55 || rgb == 0x00AA00) {
+            return style.withColor(CrimeCinematicPalette.PARCHMENT_GREEN);
+        }
+        if (rgb == 0xFF5555 || rgb == 0xAA0000) {
+            return style.withColor(CrimeCinematicPalette.PARCHMENT_RED);
+        }
+        return style;
     }
 
     @Override

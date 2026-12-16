@@ -433,7 +433,7 @@ public final class CrimeFacilityService {
         if (!level.isLoaded(facility.anchor())) {
             return true;
         }
-        return SafeCustodyDestination.validate(level, facility.anchor(), 4).isPresent();
+        return SafeCustodyDestination.validateStructural(level, facility.anchor(), 4).isPresent();
     }
 
     private static int searchRadius() {

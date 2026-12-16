@@ -17,6 +17,7 @@ import dev.otectus.mcacrime.network.CrimeNetwork;
 import dev.otectus.mcacrime.state.world.CrimeWorldData;
 import dev.otectus.mcacrime.state.world.ServerMutationGate;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -39,11 +40,16 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.phys.AABB;
 
 import javax.annotation.Nullable;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Queue;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -157,7 +163,7 @@ public final class PermanentJails {
             boolean loadedOk = activeOk && dimOk && level.isLoaded(slot.stand())
                     && (slot.door() == null || level.isLoaded(slot.door()));
             boolean blockOk = !loadedOk || (isSlotDoorHealthy(level, slot)
-                    && (SafeCustodyDestination.validate(level, slot.stand(), 1).isPresent() || held.get().occupied()));
+                    && isSlotStandHealthy(level, slot));
             if (activeOk && dimOk && (allowUnloaded || loadedOk) && blockOk) {
                 return Optional.of(new Reserved(jail, slot, anchorOf(jail, slot)));
             }
@@ -213,8 +219,7 @@ public final class PermanentJails {
                     continue;
                 }
                 if (loaded) {
-                    if (!isSlotDoorHealthy(level, slot)
-                            || SafeCustodyDestination.validate(level, slot.stand(), 1).isEmpty()) {
+                    if (!isSlotDoorHealthy(level, slot) || !isSlotStandHealthy(level, slot)) {
                         continue;
                     }
                 }
@@ -229,8 +234,62 @@ public final class PermanentJails {
         return slot.door() == null || isPrisonDoor(level.getBlockState(slot.door()));
     }
 
+    /**
+     * Whether a permanent cell slot has structurally safe footing inside its interior, ignoring
+     * whether the prisoner is currently standing inside it.
+     */
+    public static boolean isSlotStandHealthy(ServerLevel level, PermanentJail.Slot slot) {
+        if (level == null || slot == null) {
+            return false;
+        }
+        if (slot.hasBounds()) {
+            return SafeCustodyDestination.hasStructurallySafeStandInBox(
+                    level, slot.min(), slot.max(), slot.stand());
+        }
+        return SafeCustodyDestination.validateStructural(level, slot.stand(), 1).isPresent();
+    }
+
+    /** Resolves a safe arrival/confinement spot strictly inside this permanent cell slot. */
+    public static Optional<BlockPos> resolveSlotStand(ServerLevel level, PermanentJail.Slot slot,
+                                                      @Nullable Entity arriving) {
+        if (level == null || slot == null) {
+            return Optional.empty();
+        }
+        if (slot.hasBounds()) {
+            return SafeCustodyDestination.resolveBoxInterior(
+                    level, slot.min(), slot.max(), slot.stand(), arriving);
+        }
+        return SafeCustodyDestination.resolveRegionDestination(
+                level, slot.stand(), 1, slot.stand(), arriving);
+    }
+
+    /** An active permanent jail and slot matching {@code anchor}, if any. */
+    public record SlotMatch(PermanentJail jail, PermanentJail.Slot slot) {
+    }
+
+    /** Returns the active permanent jail slot whose standing anchor matches {@code anchor}. */
+    public static Optional<SlotMatch> slotForAnchor(@Nullable MinecraftServer server,
+                                                    @Nullable ResourceLocation dim,
+                                                    @Nullable BlockPos anchor) {
+        PermanentJailStore store = store(server);
+        if (store == null || dim == null || anchor == null) {
+            return Optional.empty();
+        }
+        for (PermanentJail pj : store.jailsIn(dim)) {
+            if (!pj.active()) {
+                continue;
+            }
+            for (PermanentJail.Slot slot : pj.slots()) {
+                if (slot.stand().equals(anchor)) {
+                    return Optional.of(new SlotMatch(pj, slot));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
     static JailAnchor anchorOf(PermanentJail jail, PermanentJail.Slot slot) {
-        return new JailAnchor(slot.stand(), jail.dimension(), 1);
+        return new JailAnchor(slot.stand(), jail.dimension(), slot.anchorRadius());
     }
 
     // --- intake and release ---------------------------------------------------------------------------------
@@ -368,6 +427,13 @@ public final class PermanentJails {
             return false;
         }
         JailAnchor anchor = reserved.anchor();
+        if (anchor.pos().equals(jail.getJailAnchor()) && anchor.dim().equals(jail.getJailDim())) {
+            // Never re-anchor back onto the exact same cell slot (prevents infinite rehome loops/chat spam).
+            if (isPlayerSlotDamaged(server, jail)) {
+                vacateOnEscape(server, player.getUUID());
+            }
+            return false;
+        }
         JailState copy = jail.copy();
         copy.reanchor(anchor.pos(), anchor.dim(), anchor.radius(), false);
         if (!JailService.teleportToAnchor(player, copy)
@@ -398,7 +464,7 @@ public final class PermanentJails {
                     }
                     return !slot.valid()
                             || !isSlotDoorHealthy(level, slot)
-                            || SafeCustodyDestination.validate(level, slot.stand(), 1).isEmpty();
+                            || !isSlotStandHealthy(level, slot);
                 }
             }
         }
@@ -596,8 +662,7 @@ public final class PermanentJails {
         if (slot == null || !row.occupied() || !jail.dimension().equals(level.dimension().location())) {
             return Confinement.NOT_HERE;
         }
-        if (dev.otectus.mcacrime.jail.JailRegion.contains(slot.stand(), 1, jail.dimension(), held.blockPosition(),
-                level.dimension().location())) {
+        if (slot.containsPosition(held.position()) && level.dimension().location().equals(jail.dimension())) {
             return Confinement.HELD;
         }
         if (McaCrimeConfig.COMMON.jailContainmentMode.get() == dev.otectus.mcacrime.jail.JailContainmentMode.PHYSICAL) {
@@ -616,7 +681,7 @@ public final class PermanentJails {
         if (breached) {
             return Confinement.ESCAPED;
         }
-        BlockPos back = SafeCustodyDestination.validate(level, slot.stand(), 1).orElse(null);
+        BlockPos back = resolveSlotStand(level, slot, held).orElse(null);
         if (back != null) {
             dev.otectus.mcacrime.compat.McaCompat.stopModNavigation(held);
             held.teleportTo(back.getX() + 0.5D, back.getY(), back.getZ() + 0.5D);
@@ -746,16 +811,28 @@ public final class PermanentJails {
                 && aMax.getY() >= bMin.getY() && aMin.getZ() <= bMax.getZ() && aMax.getZ() >= bMin.getZ();
     }
 
-    /** Cells inside the bounds: a bunk's foot (or a vanilla bed's foot) with a cell door within two blocks. */
+    /**
+     * Cells inside the bounds: a bunk's foot (or a vanilla bed's foot) inside an enclosed room
+     * bordering one of this mod's cell doors (or MCA iron doors). Discovers the full cell interior
+     * via bounded flood-fill so large player-built cells work without pairing across solid walls.
+     */
     static List<PermanentJail.Slot> scanSlots(ServerLevel level, BlockPos min, BlockPos max) {
         List<PermanentJail.Slot> slots = new ArrayList<>();
-        List<BlockPos> doors = new ArrayList<>();
+        Set<BlockPos> doorSet = new HashSet<>();
         for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
             BlockState state = level.getBlockState(pos);
             if (isPrisonDoor(state) && state.getValue(DoorBlock.HALF) == DoubleBlockHalf.LOWER) {
-                doors.add(pos.immutable());
+                doorSet.add(pos.immutable());
             }
         }
+        if (doorSet.isEmpty()) {
+            return slots;
+        }
+        CellInteriorScanner.Probe probe = (kind, pos) -> switch (kind) {
+            case PASSABLE_FLOOR -> level.isLoaded(pos) && SafeCustodyDestination.isStructurallySafeStand(level, pos);
+            case CEILING_CLEAR -> level.isLoaded(pos) && level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
+            case PRISON_DOOR -> doorSet.contains(pos);
+        };
         for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
             if (slots.size() >= PermanentJail.MAX_SLOTS) {
                 break;
@@ -767,17 +844,110 @@ public final class PermanentJails {
                 continue;
             }
             BlockPos bed = pos.immutable();
-            BlockPos door = doors.stream().filter(d -> d.distManhattan(bed) <= 3)
-                    .min(Comparator.comparingInt(d -> d.distManhattan(bed))).orElse(null);
-            if (door == null) {
-                continue;
-            }
-            BlockPos stand = standBeside(level, min, max, bed, door);
-            if (stand != null) {
-                slots.add(new PermanentJail.Slot(slots.size(), stand, door, true));
+            Direction facing = state.getBlock() instanceof BunkBlock
+                    ? state.getValue(BunkBlock.FACING)
+                    : state.getValue(BedBlock.FACING);
+            BlockPos head = bed.relative(facing);
+            Optional<CellInteriorScanner.DiscoveredCell> discovered =
+                    CellInteriorScanner.discoverCellInterior(probe, min, max, bed, head);
+            if (discovered.isPresent()) {
+                CellInteriorScanner.DiscoveredCell cell = discovered.get();
+                slots.add(new PermanentJail.Slot(
+                        slots.size(), cell.stand(), cell.door(), true, cell.min(), cell.max()));
             }
         }
         return slots;
+    }
+
+    /**
+     * Infers explicit interior bounds for a pre-1.0.0 slot saved without {@code min}/{@code max},
+     * staying strictly inside {@code jail.min()..jail.max()}, stopping at prison doors and walls, and
+     * never overlapping tiles closer to another slot's anchor.
+     */
+    static Optional<PermanentJail.Slot> inferLegacySlotBounds(ServerLevel level, PermanentJail jail,
+                                                              PermanentJail.Slot slot) {
+        if (level == null || jail == null || slot == null || slot.hasBounds()) {
+            return Optional.empty();
+        }
+        BlockPos stand = slot.stand();
+        int floorY = stand.getY();
+        int minX = Math.max(jail.min().getX(), stand.getX() - 4);
+        int maxX = Math.min(jail.max().getX(), stand.getX() + 4);
+        int minZ = Math.max(jail.min().getZ(), stand.getZ() - 4);
+        int maxZ = Math.min(jail.max().getZ(), stand.getZ() + 4);
+        int maxY = jail.max().getY();
+        if (floorY < jail.min().getY() || floorY > maxY || !level.isLoaded(stand)) {
+            return Optional.empty();
+        }
+        Set<BlockPos> interior = new LinkedHashSet<>();
+        Set<BlockPos> passableTiles = new LinkedHashSet<>();
+        Queue<BlockPos> queue = new ArrayDeque<>();
+        interior.add(stand);
+        if (SafeCustodyDestination.isStructurallySafeStand(level, stand)) {
+            passableTiles.add(stand);
+        }
+        queue.add(stand);
+        while (!queue.isEmpty() && interior.size() < 49) {
+            BlockPos cur = queue.poll();
+            for (Direction dir : Direction.Plane.HORIZONTAL) {
+                BlockPos next = cur.relative(dir);
+                if (next.getX() < minX || next.getX() > maxX || next.getZ() < minZ || next.getZ() > maxZ
+                        || interior.contains(next) || !level.isLoaded(next)) {
+                    continue;
+                }
+                if (slot.door() != null && next.equals(slot.door())) {
+                    continue;
+                }
+                BlockState state = level.getBlockState(next);
+                if (isPrisonDoor(state)) {
+                    continue;
+                }
+                double myDist = next.distSqr(stand);
+                boolean closerToOther = false;
+                for (PermanentJail.Slot other : jail.slots()) {
+                    if (other.index() != slot.index() && other.stand().distSqr(next) < myDist) {
+                        closerToOther = true;
+                        break;
+                    }
+                }
+                if (closerToOther) {
+                    continue;
+                }
+                boolean isBed = state.getBlock() instanceof BunkBlock || state.getBlock() instanceof BedBlock;
+                boolean passable = SafeCustodyDestination.isStructurallySafeStand(level, next);
+                if (!passable && !isBed) {
+                    continue;
+                }
+                interior.add(next);
+                if (passable) {
+                    passableTiles.add(next);
+                }
+                queue.add(next);
+            }
+        }
+        if (passableTiles.isEmpty()) {
+            return Optional.empty();
+        }
+        int cMinX = Integer.MAX_VALUE;
+        int cMinZ = Integer.MAX_VALUE;
+        int cMaxX = Integer.MIN_VALUE;
+        int cMaxZ = Integer.MIN_VALUE;
+        for (BlockPos p : interior) {
+            cMinX = Math.min(cMinX, p.getX());
+            cMinZ = Math.min(cMinZ, p.getZ());
+            cMaxX = Math.max(cMaxX, p.getX());
+            cMaxZ = Math.max(cMaxZ, p.getZ());
+        }
+        int cMaxY = Math.min(maxY, floorY + 1);
+        if (floorY + 2 <= maxY && passableTiles.stream().anyMatch(
+                p -> level.isLoaded(p.above(2))
+                        && level.getBlockState(p.above(2)).getCollisionShape(level, p.above(2)).isEmpty())) {
+            cMaxY = floorY + 2;
+        }
+        if (cMaxY < floorY + 1) {
+            return Optional.empty();
+        }
+        return Optional.of(slot.withBounds(new BlockPos(cMinX, floorY, cMinZ), new BlockPos(cMaxX, cMaxY, cMaxZ)));
     }
 
     /** A two-high space beside the bed, on the door's side, where a prisoner can stand. */
@@ -975,9 +1145,15 @@ public final class PermanentJails {
                 next.add(slot);
                 continue;
             }
+            if (!slot.hasBounds()) {
+                Optional<PermanentJail.Slot> upgraded = inferLegacySlotBounds(level, jail, slot);
+                if (upgraded.isPresent()) {
+                    slot = upgraded.get();
+                    changed = true;
+                }
+            }
             boolean doorOk = slot.door() == null || isPrisonDoor(level.getBlockState(slot.door()));
-            boolean standOk = SafeCustodyDestination.validate(level, slot.stand(), 0).isPresent()
-                    || store.at(jail.id(), slot.index(), now) != null; // an occupant standing there blocks nothing
+            boolean standOk = isSlotStandHealthy(level, slot);
             boolean valid = doorOk && standOk;
             if (valid != slot.valid()) {
                 changed = true;

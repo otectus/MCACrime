@@ -6,6 +6,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -84,20 +85,111 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
      * @param stand  where the prisoner stands inside it
      * @param door   the lower half of its cell door, or null when the cell has none of ours
      * @param valid  false once a validation pass found it broken; a broken cell takes nobody new
+     * @param min    inclusive low corner of the cell's interior volume, or null for legacy records
+     * @param max    inclusive high corner of the cell's interior volume, or null for legacy records
      */
-    public record Slot(int index, BlockPos stand, @Nullable BlockPos door, boolean valid) {
+    public record Slot(int index, BlockPos stand, @Nullable BlockPos door, boolean valid,
+                       @Nullable BlockPos min, @Nullable BlockPos max) {
 
         public Slot {
             stand = stand.immutable();
             door = door == null ? null : door.immutable();
+            if (min != null && max != null) {
+                BlockPos normMin = new BlockPos(
+                        Math.min(min.getX(), max.getX()),
+                        Math.min(min.getY(), max.getY()),
+                        Math.min(min.getZ(), max.getZ()));
+                BlockPos normMax = new BlockPos(
+                        Math.max(min.getX(), max.getX()),
+                        Math.max(min.getY(), max.getY()),
+                        Math.max(min.getZ(), max.getZ()));
+                min = normMin;
+                max = normMax;
+            } else {
+                min = null;
+                max = null;
+            }
+        }
+
+        /** Compatibility constructor for slots without explicit interior bounds. */
+        public Slot(int index, BlockPos stand, @Nullable BlockPos door, boolean valid) {
+            this(index, stand, door, valid, null, null);
         }
 
         public Slot invalid() {
-            return new Slot(index, stand, door, false);
+            return new Slot(index, stand, door, false, min, max);
         }
 
         public Slot repaired() {
-            return new Slot(index, stand, door, true);
+            return new Slot(index, stand, door, true, min, max);
+        }
+
+        public Slot withBounds(@Nullable BlockPos nextMin, @Nullable BlockPos nextMax) {
+            return new Slot(index, stand, door, valid, nextMin, nextMax);
+        }
+
+        public boolean hasBounds() {
+            return min != null && max != null;
+        }
+
+        /** Whether {@code pos} lies strictly within the cell's usable interior block volume. */
+        public boolean containsInterior(@Nullable BlockPos pos) {
+            if (pos == null) {
+                return false;
+            }
+            if (hasBounds()) {
+                return pos.getX() >= min.getX() && pos.getX() <= max.getX()
+                        && pos.getY() >= min.getY() && pos.getY() <= max.getY()
+                        && pos.getZ() >= min.getZ() && pos.getZ() <= max.getZ();
+            }
+            return Math.abs(pos.getX() - stand.getX()) <= 1
+                    && pos.getY() >= stand.getY() && pos.getY() <= stand.getY() + 2
+                    && Math.abs(pos.getZ() - stand.getZ()) <= 1;
+        }
+
+        /**
+         * Continuous position check for entity containment. Allows pressing up against thin centred
+         * bars/doors ({@code ±0.45} blocks horizontally beyond the interior edge) while rejecting
+         * positions across the doorway midline ({@code ±0.50}) or in adjacent cells/corridors.
+         */
+        public boolean containsPosition(@Nullable Vec3 pos) {
+            if (pos == null) {
+                return false;
+            }
+            if (hasBounds()) {
+                return pos.x >= min.getX() - 0.45D && pos.x <= max.getX() + 1.45D
+                        && pos.y >= min.getY() - 0.1D && pos.y <= max.getY() + 1.0D
+                        && pos.z >= min.getZ() - 0.45D && pos.z <= max.getZ() + 1.45D;
+            }
+            return pos.x >= stand.getX() - 1.45D && pos.x <= stand.getX() + 2.45D
+                    && pos.y >= stand.getY() - 0.1D && pos.y <= stand.getY() + 3.0D
+                    && pos.z >= stand.getZ() - 1.45D && pos.z <= stand.getZ() + 2.45D;
+        }
+
+        /** Whether {@code pos} is inside the cell's interior or enclosing walls/floor/ceiling/door shell. */
+        public boolean containsShell(@Nullable BlockPos pos) {
+            if (pos == null) {
+                return false;
+            }
+            if (hasBounds()) {
+                return pos.getX() >= min.getX() - 1 && pos.getX() <= max.getX() + 1
+                        && pos.getY() >= min.getY() - 1 && pos.getY() <= max.getY() + 1
+                        && pos.getZ() >= min.getZ() - 1 && pos.getZ() <= max.getZ() + 1;
+            }
+            return Math.abs(pos.getX() - stand.getX()) <= 2
+                    && pos.getY() >= stand.getY() - 1 && pos.getY() <= stand.getY() + 3
+                    && Math.abs(pos.getZ() - stand.getZ()) <= 2;
+        }
+
+        /** Bounding Chebyshev radius around {@link #stand} enclosing the full cell interior. */
+        public int anchorRadius() {
+            if (!hasBounds()) {
+                return 2;
+            }
+            int dx = Math.max(Math.abs(stand.getX() - min.getX()), Math.abs(max.getX() - stand.getX()));
+            int dy = Math.max(Math.abs(stand.getY() - min.getY()), Math.abs(max.getY() - stand.getY()));
+            int dz = Math.max(Math.abs(stand.getZ() - min.getZ()), Math.abs(max.getZ() - stand.getZ()));
+            return Math.max(1, Math.max(dx, Math.max(dy, dz)));
         }
 
         CompoundTag save() {
@@ -108,13 +200,22 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
                 tag.put("door", NbtUtils.writeBlockPos(door));
             }
             tag.putBoolean("valid", valid);
+            if (min != null && max != null) {
+                tag.put("min", NbtUtils.writeBlockPos(min));
+                tag.put("max", NbtUtils.writeBlockPos(max));
+            }
             return tag;
         }
 
         static Slot load(CompoundTag tag) {
+            BlockPos min = tag.contains("min", Tag.TAG_COMPOUND)
+                    ? NbtUtils.readBlockPos(tag.getCompound("min")) : null;
+            BlockPos max = tag.contains("max", Tag.TAG_COMPOUND)
+                    ? NbtUtils.readBlockPos(tag.getCompound("max")) : null;
             return new Slot(tag.getInt("index"), NbtUtils.readBlockPos(tag.getCompound("stand")),
                     tag.contains("door") ? NbtUtils.readBlockPos(tag.getCompound("door")) : null,
-                    !tag.contains("valid") || tag.getBoolean("valid"));
+                    !tag.contains("valid") || tag.getBoolean("valid"),
+                    min, max);
         }
     }
 

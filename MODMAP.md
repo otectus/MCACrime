@@ -23,7 +23,7 @@ Machine-generated map of this mod. Read this first when picking the project up.
 
 ```
 dev.otectus.mcacrime                                 2 files
-dev.otectus.mcacrime.action                          26 files
+dev.otectus.mcacrime.action                          28 files
 dev.otectus.mcacrime.action.handler                  26 files
 dev.otectus.mcacrime.activity                        4 files
 dev.otectus.mcacrime.ai                              16 files
@@ -34,14 +34,16 @@ dev.otectus.mcacrime.api.jurisdiction                3 files
 dev.otectus.mcacrime.api.model                       23 files
 dev.otectus.mcacrime.api.result                      1 file
 dev.otectus.mcacrime.audio                           2 files
-dev.otectus.mcacrime.block                           10 files
+dev.otectus.mcacrime.block                           11 files
 dev.otectus.mcacrime.block.entity                    10 files
 dev.otectus.mcacrime.block.prison                    11 files
 dev.otectus.mcacrime.bounty                          9 files
 dev.otectus.mcacrime.captivity                       10 files
 dev.otectus.mcacrime.civic                           10 files
 dev.otectus.mcacrime.client                          26 files
-dev.otectus.mcacrime.client.hud                      4 files
+dev.otectus.mcacrime.client.compat                   1 file
+dev.otectus.mcacrime.client.gui.cinematic            10 files
+dev.otectus.mcacrime.client.hud                      6 files
 dev.otectus.mcacrime.client.render                   6 files
 dev.otectus.mcacrime.client.render.mask              4 files
 dev.otectus.mcacrime.client.render.restraint         4 files
@@ -79,7 +81,7 @@ dev.otectus.mcacrime.engine                          3 files
 dev.otectus.mcacrime.entity                          5 files
 dev.otectus.mcacrime.event                           3 files
 dev.otectus.mcacrime.evidence                        5 files
-dev.otectus.mcacrime.facility                        25 files
+dev.otectus.mcacrime.facility                        26 files
 dev.otectus.mcacrime.frisk                           18 files
 dev.otectus.mcacrime.guard                           9 files
 dev.otectus.mcacrime.help                            7 files
@@ -311,9 +313,14 @@ Run `check_mod.py` for a full consistency check (missing models, lang keys, text
 
 
 
+
+
+
+
+
 ## Current focus
 
-`0.9.8` release: guard duty workflow reliability & UX overhaul across both Forge 1.20.1 and NeoForge 1.21.1 (`RECOVER` tasks complete only upon actual seizure of all recoverable stolen goods with clean close-release and gold stolen-slot highlights; `INTERVIEW` witness statements file directly as the witness via `ReportService.fileFromInterview` without regrowing open tasks; `RESCUE` tasks complete on both action-menu and physical cuff/detention removal; lawful on-duty detention via right-click cuffs or unarmed Crime Menu without self-appoint duplication; board/badge/HUD task locator pings and wrapped status; `CaseRegistryScreen` request coalescing + dedicated `RequestBudget.Category.CASE_REGISTRY`; 1.21.1 stolen-item duplication fix in `NpcCrimeDirector.steal` + client patrol waypoint parity).
+`1.0.0` release: complete jail cell overhaul (spacious `11x11` standard / `9x9` compact village jail templates & validator, `PermanentJail.Slot` interior bounds with thin-bar `0.45` horizontal margin, structural vs occupancy validation decoupling stopping rehome chat-spam & timer resets, `BunkBlock.wallSide` = `facing.getClockWise()`, strict `CellBuilder` doorway clearance, and legacy slot bounds auto-upgrade).
 
 ## Roadmap
 
@@ -323,8 +330,11 @@ Run `check_mod.py` for a full consistency check (missing models, lang keys, text
 - [x] `0.9.4` audit & hardening pass across Reputation fallback, locks/capabilities, custody/devices, targeting, Blueprint advisories & repo hygiene
 - [x] `0.9.7` permanent village jails across village generators, complete NPC kidnapping + MCA family ransom, `CaseManagement`, Village News v2 & Schema `20` / Protocol `"25"`
 - [x] `0.9.8` guard task lifecycle reliability (`RECOVER`/`INTERVIEW`/`ARREST`/`RESCUE`), lawful officer detention UX, case-registry burst budgeting, 1.21.1 client/theft parity & 3-locale parity
+- [x] `1.0.0` jail cell overhaul (template layouts/validator, `Slot` full-cell bounds, structural vs occupancy checks stopping rehome/timer loop, `BunkBlock` wall attachment, holding doorway clearance)
 
 ## Decisions
+
+- **Jail cell bounds & structural validation (`1.0.0`):** `PermanentJail.Slot` stores optional normalized interior `min`/`max` bounds (`anchorRadius()` scales dynamically; `containsPosition` adds `0.45` blocks horizontally so pressing against thin `in_bars` walls stays enclosed), legacy 4-arg slots auto-upgrade on scan/tick, and structural safety (`SafeCustodyDestination.validateStructural`) is separated from `Check.UNOCCUPIED` so occupied cells never falsely trigger rehome loops or freeze server sentence clocks.
 
 _Choices that should not be re-litigated every session (why a system was built a
 certain way, APIs deliberately avoided, balance rules, naming rules)._

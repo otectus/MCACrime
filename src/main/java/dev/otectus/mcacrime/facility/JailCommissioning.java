@@ -607,7 +607,9 @@ public final class JailCommissioning {
             JailTemplate.CellSpec cs = tpl.cells().get(i);
             BlockPos standW = tpl.transform(cs.stand(), origin, outwardFacing);
             BlockPos doorW = tpl.transform(cs.doorLower(), origin, outwardFacing);
-            slots.add(new PermanentJail.Slot(i, standW, doorW, true));
+            BlockPos minW = tpl.transform(cs.min(), origin, outwardFacing);
+            BlockPos maxW = tpl.transform(cs.max(), origin, outwardFacing);
+            slots.add(new PermanentJail.Slot(i, standW, doorW, true, minW, maxW));
         }
 
         BlockPos entranceWorld = tpl.transform(tpl.releasePoint(), origin, outwardFacing);

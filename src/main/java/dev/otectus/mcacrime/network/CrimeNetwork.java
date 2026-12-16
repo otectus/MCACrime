@@ -42,8 +42,9 @@ public final class CrimeNetwork {
     // review) carries the device descriptor and rig in every physical-state view, batches scoped snapshots
     // 23 (0.8.1) adds guard duty/patrol sync; 24 (0.9.0) adds server-formatted currency text to ledger & bail packets;
     // 25 (0.9.7) appends paginated Case Registry, Case Detail, news category preferences, and live invalidation;
-    // 26 (0.9.7) extends CaptiveStatusS2CPacket with real NPC/guard captor name and open family ransom summary.
-    private static final String PROTOCOL_VERSION = "26";
+    // 26 (0.9.7) extends CaptiveStatusS2CPacket with real NPC/guard captor name and open family ransom summary;
+    // 27 (1.0.0) extends ActionMenuS2CPacket with non-leaking ActionMenuContext & expanded ActionCategory set.
+    private static final String PROTOCOL_VERSION = "27";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(McaCrime.MOD_ID, "main"),

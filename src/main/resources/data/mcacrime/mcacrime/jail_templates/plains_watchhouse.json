@@ -2,27 +2,27 @@
   "style": "plains",
   "size": "standard",
   "elevation_mode": "surface",
-  "width": 9,
-  "depth": 9,
+  "width": 11,
+  "depth": 11,
   "max_support_drop": 4,
   "entrance_door": [
-    4,
+    5,
     0,
     1
   ],
   "release_point": [
-    4,
+    5,
     0,
     -1
   ],
   "approach_path": [
     [
-      4,
+      5,
       -1,
       0
     ],
     [
-      4,
+      5,
       -1,
       -1
     ]
@@ -38,61 +38,61 @@
       "door": [
         2,
         0,
-        4
+        5
       ],
       "hinge": "left",
       "door_facing": "north",
       "stand": [
-        2,
+        3,
         0,
-        5
+        7
       ],
       "bunk_foot": [
         1,
         0,
-        6
+        9
       ],
-      "bunk_facing": "south",
+      "bunk_facing": "east",
       "min": [
         1,
         0,
-        5
+        6
       ],
       "max": [
-        3,
+        4,
         2,
-        7
+        9
       ]
     },
     {
       "index": 1,
       "door": [
-        6,
+        8,
         0,
-        4
+        5
       ],
       "hinge": "right",
       "door_facing": "north",
       "stand": [
-        6,
+        7,
         0,
-        5
+        7
       ],
       "bunk_foot": [
-        7,
+        8,
+        0,
+        9
+      ],
+      "bunk_facing": "east",
+      "min": [
+        6,
         0,
         6
       ],
-      "bunk_facing": "south",
-      "min": [
-        5,
-        0,
-        5
-      ],
       "max": [
-        7,
+        9,
         2,
-        7
+        9
       ]
     }
   ],
@@ -124,106 +124,120 @@
     "g": "GLASS_SHUTTER",
     "E": "ENTRANCE_DOOR",
     "O": "CELL_DOOR",
-    "1": "BUNK_SOUTH",
+    "1": "BUNK_EAST",
     "t": "PATH_BLOCK"
   },
   "layers": [
     {
       "y": -1,
       "rows": [
-        "  FfsfF  ",
-        "FFFFFFFFF",
-        "FfffffffF",
-        "FfffffffF",
-        "KCCCCCCCK",
-        "KCCCCCCCK",
-        "KCCCCCCCK",
-        "KCCCCCCCK",
-        "KKKKKKKKK"
+        "  FFFsFFF  ",
+        "FFFFFFFFFFF",
+        "FfffffffffF",
+        "FfffffffffF",
+        "FfffffffffF",
+        "KCCCCCCCCCK",
+        "KCCCCCCCCCK",
+        "KCCCCCCCCCK",
+        "KCCCCCCCCCK",
+        "KCCCCCCCCCK",
+        "KKKKKKKKKKK"
       ]
     },
     {
       "y": 0,
       "rows": [
-        "  H...H  ",
-        "PAAWEWAAP",
-        "PcD.....W",
-        "P.......P",
-        "KKOBKBOKK",
-        "K.......K",
-        "K1.....1K",
-        "K1.....1K",
-        "KKKKKKKKK"
+        "  H.....H  ",
+        "PAAWWEWWAAP",
+        "PcD.......P",
+        "P.........P",
+        "P.........P",
+        "KKOBBKBBOKK",
+        "K....K....K",
+        "K....K....K",
+        "K....K....K",
+        "K11..K..11K",
+        "KKKKKKKKKKK"
       ]
     },
     {
       "y": 1,
       "rows": [
-        "   ...   ",
-        "PWbWEWbWP",
-        "b.......b",
-        "P.......P",
-        "KKOGKGOKK",
-        "K.......K",
-        "b...B...b",
-        "K.......K",
-        "KKKbbbKKK"
+        "   .....   ",
+        "PWbWWEWWbWP",
+        "b.........b",
+        "P.........P",
+        "P.........P",
+        "KKOGBKBGOKK",
+        "K....B....K",
+        "b....K....b",
+        "K....B....K",
+        "K....K....K",
+        "KKKKbKbKKKK"
       ]
     },
     {
       "y": 2,
       "rows": [
-        "  H L H  ",
-        "PAAWAWAAP",
-        "P.......P",
-        "P.......P",
-        "KKBBKBBKK",
-        "K.......K",
-        "K...B...K",
-        "K.......K",
-        "KKKKKKKKK"
+        "  H  L  H  ",
+        "PAAWWAWWAAP",
+        "P.........P",
+        "P.........P",
+        "P.........P",
+        "KKBBBKBBBKK",
+        "K....B....K",
+        "K....K....K",
+        "K....B....K",
+        "K....K....K",
+        "KKKKKKKKKKK"
       ]
     },
     {
       "y": 3,
       "rows": [
-        "  QQQQQ  ",
-        "eRRRMRRRw",
-        "eRRRRRRRw",
-        "eRRRRRRRw",
-        "eRRRRRRRw",
-        "eRRRRRRRw",
-        "eRMKKKMRw",
-        "eRRRRRRRw",
-        "SSSSSSSSS"
+        "  QQQRQQQ  ",
+        "eRRRRRRRRRw",
+        "eRRRRRRRRRw",
+        "eRRRRMRRRRw",
+        "eRRRRRRRRRw",
+        "eRRRRRRRRRw",
+        "eRRRRRRRRRw",
+        "eRRMRKRMRRw",
+        "eRRRRRRRRRw",
+        "eRRRRRRRRRw",
+        "SSSSSSSSSSS"
       ]
     },
     {
       "y": 4,
       "rows": [
-        "         ",
-        " eRRRRRw ",
-        " eRRRRRw ",
-        " eRRRRRw ",
-        " eRRRRRw ",
-        " eRRRRRw ",
-        " eRRRRRw ",
-        " eRRRRRw ",
-        " eSSSSSw "
+        "           ",
+        " eRRRRRRRw ",
+        " eRRRRRRRw ",
+        " eRRRRRRRw ",
+        " eRRRRRRRw ",
+        " eRRRRRRRw ",
+        " eRRRRRRRw ",
+        " eRRRRRRRw ",
+        " eRRRRRRRw ",
+        " eRRRRRRRw ",
+        " eSSSSSSSw "
       ]
     },
     {
       "y": 5,
       "rows": [
-        "         ",
-        "   QQQ   ",
-        "   QQQ   ",
-        "   QQQ   ",
-        "   QQQ   ",
-        "   QQQ   ",
-        "   QQQ   ",
-        "   QQQ   ",
-        "   QQQ   "
+        "           ",
+        "   QQQQQ   ",
+        "   QQQQQ   ",
+        "   QQQQQ   ",
+        "   QQQQQ   ",
+        "   QQQQQ   ",
+        "   QQQQQ   ",
+        "   QQQQQ   ",
+        "   QQQQQ   ",
+        "   QQQQQ   ",
+        "   QQQQQ   "
       ]
     }
   ]

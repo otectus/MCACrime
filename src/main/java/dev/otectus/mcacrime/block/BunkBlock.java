@@ -40,6 +40,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 
 import javax.annotation.Nullable;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
  * A prison bunk: a reinforced bed a prisoner may sleep in (0.7.5 M4.7).
@@ -87,19 +88,58 @@ public class BunkBlock extends BaseEntityBlock {
 
     // --- placement ------------------------------------------------------------------------------------
 
+    /**
+     * Which horizontal side of the bunk its wall-mounting chains attach to (matching
+     * {@code bunk_left.json} / {@code bunk_right.json}): clockwise of {@link #FACING}.
+     */
+    public static Direction wallSide(@Nullable Direction facing) {
+        return BunkPlacement.wallSide(facing);
+    }
+
+    /**
+     * Pure wall-aware bunk placement resolver. When placed against a horizontal wall face, orients
+     * the bunk so its chains anchor onto that wall; when placed on a floor, prefers an orientation
+     * whose {@link #wallSide} rests against a sturdy wall.
+     */
+    @Nullable
+    public static Direction resolvePlacementFacing(@Nullable Direction clickedFace,
+                                                   Direction playerHorizontal,
+                                                   Predicate<Direction> canFit,
+                                                   Predicate<Direction> hasWallSupport) {
+        return BunkPlacement.resolvePlacementFacing(clickedFace, playerHorizontal, canFit, hasWallSupport);
+    }
+
+    private static boolean hasSturdyWall(Level level, BlockPos pos, Direction wallDir) {
+        BlockPos wall = pos.relative(wallDir);
+        Direction towardBunk = wallDir.getOpposite();
+        return level.getBlockState(wall).isFaceSturdy(level, wall, towardBunk)
+                && level.getBlockState(wall.above()).isFaceSturdy(level, wall.above(), towardBunk);
+    }
+
     @Override
     @Nullable
     public BlockState getStateForPlacement(BlockPlaceContext ctx) {
-        Direction facing = ctx.getHorizontalDirection();
+        Level level = ctx.getLevel();
         BlockPos foot = ctx.getClickedPos();
-        BlockPos head = foot.relative(facing);
-        BlockState candidate = defaultBlockState().setValue(FACING, facing);
-        return candidate.canSurvive(ctx.getLevel(), foot)
-                && candidate.setValue(PART, BedPart.HEAD).canSurvive(ctx.getLevel(), head)
-                && ctx.getLevel().getBlockState(head).canBeReplaced(ctx)
-                && ctx.getLevel().getWorldBorder().isWithinBounds(head)
-                ? candidate
-                : null;
+        Predicate<Direction> canFit = dir -> {
+            BlockPos head = foot.relative(dir);
+            BlockState candidate = defaultBlockState().setValue(FACING, dir);
+            return candidate.canSurvive(level, foot)
+                    && candidate.setValue(PART, BedPart.HEAD).canSurvive(level, head)
+                    && level.getBlockState(head).canBeReplaced(ctx)
+                    && level.getWorldBorder().isWithinBounds(head);
+        };
+        Predicate<Direction> fullWallSupport = dir -> {
+            Direction wallDir = wallSide(dir);
+            return hasSturdyWall(level, foot, wallDir)
+                    && hasSturdyWall(level, foot.relative(dir), wallDir);
+        };
+        Direction facing = resolvePlacementFacing(ctx.getClickedFace(), ctx.getHorizontalDirection(),
+                canFit, fullWallSupport);
+        if (facing == null) {
+            return null;
+        }
+        return defaultBlockState().setValue(FACING, facing);
     }
 
     @Override

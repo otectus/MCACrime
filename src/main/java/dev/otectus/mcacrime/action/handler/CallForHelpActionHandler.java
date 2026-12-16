@@ -35,6 +35,10 @@ public final class CallForHelpActionHandler implements CrimeActionHandler {
 
     private static final ActionDescriptor DESCRIPTOR = ActionDescriptor.self(CrimeActionIds.CALL_FOR_HELP,
             ActionCategory.RESTRAIN, ActionLegality.CONTEXTUAL, ActionDuration.INSTANT, false);
+    private static final ActionDescriptor LAWFUL_DESCRIPTOR = ActionDescriptor.self(CrimeActionIds.CALL_FOR_HELP,
+            ActionCategory.RESTRAIN, ActionLegality.LAWFUL, ActionDuration.INSTANT, false);
+    private static final ActionDescriptor CRIMINAL_DESCRIPTOR = ActionDescriptor.self(CrimeActionIds.CALL_FOR_HELP,
+            ActionCategory.RESTRAIN, ActionLegality.CRIMINAL, ActionDuration.INSTANT, false);
 
     private static final Map<UUID, Long> LAST_CALL_TICK = new ConcurrentHashMap<>();
 
@@ -45,6 +49,16 @@ public final class CallForHelpActionHandler implements CrimeActionHandler {
     @Override
     public ActionDescriptor descriptor() {
         return DESCRIPTOR;
+    }
+
+    @Override
+    public ActionDescriptor descriptorFor(CrimeActor actor, LivingEntity target, ServerLevel level) {
+        if (actor == null || level == null) {
+            return DESCRIPTOR;
+        }
+        return CustodyRegistry.get(level.getServer(), actor.id())
+                .map(c -> c.isLawful() ? CRIMINAL_DESCRIPTOR : LAWFUL_DESCRIPTOR)
+                .orElse(DESCRIPTOR);
     }
 
     @Override

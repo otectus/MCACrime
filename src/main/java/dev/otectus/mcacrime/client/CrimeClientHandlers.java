@@ -2,7 +2,12 @@ package dev.otectus.mcacrime.client;
 
 import dev.otectus.mcacrime.McaCrimeConfig;
 import dev.otectus.mcacrime.action.ActionMenuKind;
+import dev.otectus.mcacrime.client.gui.cinematic.CinematicUiSounds;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeGuiTheme;
+import dev.otectus.mcacrime.client.hud.CrimeNotificationFeed;
 import dev.otectus.mcacrime.compat.TownsteadDialogueState;
+import net.minecraft.Util;
+import net.minecraft.network.chat.Component;
 import dev.otectus.mcacrime.network.BailQuoteS2CPacket;
 import dev.otectus.mcacrime.network.BandBulkSyncS2CPacket;
 import dev.otectus.mcacrime.network.BandSyncS2CPacket;
@@ -31,8 +36,34 @@ public final class CrimeClientHandlers {
     }
 
     public static void onSelfStatus(SelfStatusS2CPacket msg) {
+        boolean wasSynced = ClientSelfData.synced();
+        boolean wasWanted = ClientSelfData.wanted();
+        boolean wasLegalTarget = ClientSelfData.legalTarget();
         ClientSelfData.update(msg.karma(), msg.heat(), msg.band(), msg.wanted(),
                 msg.jailRemainingTicks(), msg.jailPaused(), msg.legalTarget());
+        if (!wasSynced || !CrimeGuiTheme.notificationsEnabled()) {
+            return;
+        }
+        long now = Util.getMillis();
+        long dur = CrimeGuiTheme.notificationDurationMs();
+        if (!wasWanted && msg.wanted()) {
+            CrimeNotificationFeed.push("wanted_state",
+                    Component.translatable("gui.mcacrime.notify.wanted.title"),
+                    Component.translatable("gui.mcacrime.notify.wanted.detail"),
+                    CrimeNotificationFeed.Severity.DANGER, now, dur);
+            CinematicUiSounds.playAlert();
+        } else if (wasWanted && !msg.wanted()) {
+            CrimeNotificationFeed.push("wanted_state",
+                    Component.translatable("gui.mcacrime.notify.cleared.title"),
+                    Component.translatable("gui.mcacrime.notify.cleared.detail"),
+                    CrimeNotificationFeed.Severity.SUCCESS, now, dur);
+            CinematicUiSounds.playNotice();
+        } else if (!wasLegalTarget && msg.legalTarget()) {
+            CrimeNotificationFeed.push("legal_target",
+                    Component.translatable("gui.mcacrime.notify.legal_target.title"),
+                    Component.translatable("gui.mcacrime.notify.legal_target.detail"),
+                    CrimeNotificationFeed.Severity.WARNING, now, dur);
+        }
     }
 
     public static void onBandSync(BandSyncS2CPacket msg) {
@@ -53,6 +84,23 @@ public final class CrimeClientHandlers {
             if (minecraft.screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) {
                 minecraft.setScreen(null);
             }
+            if (CrimeGuiTheme.notificationsEnabled()) {
+                CrimeNotificationFeed.push("custody_state",
+                        Component.translatable(msg.lawful()
+                                ? "gui.mcacrime.notify.arrested.title"
+                                : "gui.mcacrime.notify.captured.title"),
+                        Component.translatable(msg.lawful()
+                                ? "gui.mcacrime.notify.arrested.detail"
+                                : "gui.mcacrime.notify.captured.detail"),
+                        msg.lawful() ? CrimeNotificationFeed.Severity.WARNING : CrimeNotificationFeed.Severity.DANGER,
+                        Util.getMillis(), CrimeGuiTheme.notificationDurationMs());
+            }
+        } else if (wasCaptive && !msg.captive() && CrimeGuiTheme.notificationsEnabled()) {
+            CrimeNotificationFeed.push("custody_state",
+                    Component.translatable("gui.mcacrime.notify.released.title"),
+                    Component.translatable("gui.mcacrime.notify.released.detail"),
+                    CrimeNotificationFeed.Severity.SUCCESS,
+                    Util.getMillis(), CrimeGuiTheme.notificationDurationMs());
         }
     }
 
@@ -71,6 +119,7 @@ public final class CrimeClientHandlers {
                 && !(current instanceof CrimeInteractionScreen)
                 && !dev.otectus.mcacrime.compat.mca.client.McaInteractionScreenBridge
                         .isInteractScreen(current.getClass().getName())
+                && !dev.otectus.mcacrime.client.compat.ConversationsClientBridge.isConversationsScreen(current)
                 && !current.getClass().getName().endsWith(".RpgDialogueScreen")) {
             return;
         }
@@ -115,6 +164,13 @@ public final class CrimeClientHandlers {
             boolean sameEncounter = previous != null && previous.open()
                     && previous.encounterId().equals(msg.encounterId());
             if (!sameEncounter || !(minecraft.screen instanceof GuardChallengeScreen)) {
+                if (CrimeGuiTheme.notificationsEnabled()) {
+                    CrimeNotificationFeed.push("guard_challenge",
+                            Component.translatable("gui.mcacrime.notify.challenge.title"),
+                            msg.guardName(),
+                            CrimeNotificationFeed.Severity.WARNING,
+                            Util.getMillis(), CrimeGuiTheme.notificationDurationMs());
+                }
                 // A timed demand from somebody standing in front of the player. Whatever it takes the
                 // screen away from has to be told that it was taken, or a dialogue queues itself back on
                 // top of the challenge and the player answers a guard they can no longer see.
@@ -284,5 +340,12 @@ public final class CrimeClientHandlers {
 
     public static void onCaseViewInvalidated(dev.otectus.mcacrime.network.CaseViewInvalidatedS2CPacket msg) {
         ClientCaseRegistryData.invalidate(msg.worldCaseRevision());
+        if (CrimeGuiTheme.notificationsEnabled() && ClientSelfData.synced()) {
+            CrimeNotificationFeed.push("case_update",
+                    Component.translatable("gui.mcacrime.notify.case_updated.title"),
+                    Component.translatable("gui.mcacrime.notify.case_updated.detail"),
+                    CrimeNotificationFeed.Severity.INFO,
+                    Util.getMillis(), CrimeGuiTheme.notificationDurationMs());
+        }
     }
 }

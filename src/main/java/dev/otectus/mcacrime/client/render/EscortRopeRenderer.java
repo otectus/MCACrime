@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.otectus.mcacrime.McaCrime;
 import dev.otectus.mcacrime.McaCrimeConfig;
 import dev.otectus.mcacrime.client.ClientPhysicalRestraintData;
+import dev.otectus.mcacrime.client.render.restraint.RestraintAnimations;
 import dev.otectus.mcacrime.restraint.PhysicalRestraintView;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -53,6 +54,7 @@ public final class EscortRopeRenderer {
     @SubscribeEvent
     public static void onRenderLevel(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES
+                || !McaCrimeConfig.clientLoaded()
                 || !McaCrimeConfig.CLIENT.renderTether.get()) {
             return;
         }
@@ -110,8 +112,22 @@ public final class EscortRopeRenderer {
      */
     private static void render(PoseStack pose, MultiBufferSource buffers, Vec3 camera,
                                Entity guard, Entity prisoner, float partialTick) {
-        Vec3 from = guard.getPosition(partialTick).add(0.0, guard.getBbHeight() * 0.6, 0.0);
-        Vec3 to = prisoner.getPosition(partialTick).add(0.0, prisoner.getBbHeight() * 0.55, 0.0);
+        Vec3 from = guard.getRopeHoldPosition(partialTick);
+        double yawRad = Math.toRadians(prisoner instanceof net.minecraft.world.entity.LivingEntity living
+                ? Mth.rotLerp(partialTick, living.yBodyRotO, living.yBodyRot)
+                : Mth.rotLerp(partialTick, prisoner.yRotO, prisoner.getYRot()));
+        double forwardX = -Math.sin(yawRad);
+        double forwardZ = Math.cos(yawRad);
+        RestraintAnimations.Pose prisonerPose = RestraintAnimations.poseFor(prisoner.getUUID());
+        double wristOffset = switch (prisonerPose.arms()) {
+            case ARMS_TIED_BEHIND -> -0.18D;
+            case ARMS_TIED_FRONT -> 0.18D;
+            case FREE -> 0.0D;
+        };
+        Vec3 to = prisoner.getPosition(partialTick).add(
+                forwardX * wristOffset,
+                prisoner.getBbHeight() * 0.56D,
+                forwardZ * wristOffset);
 
         pose.pushPose();
         pose.translate(from.x - camera.x, from.y - camera.y, from.z - camera.z);
@@ -119,6 +135,8 @@ public final class EscortRopeRenderer {
         float dx = (float) (to.x - from.x);
         float dy = (float) (to.y - from.y);
         float dz = (float) (to.z - from.z);
+        float dist = Mth.sqrt(dx * dx + dy * dy + dz * dz);
+        float sagAmount = Mth.clamp(dist * 0.22F, 0.04F, 0.9F);
         float horizontal = Mth.sqrt(dx * dx + dz * dz);
         // A thin ribbon turned to face along the run, so the rope reads as a rope rather than a
         // flat strip that vanishes edge-on.
@@ -131,27 +149,27 @@ public final class EscortRopeRenderer {
         int lightTo = lightAt(prisoner);
 
         for (int i = 0; i <= SEGMENTS; i++) {
-            addSegment(buffer, matrix, dx, dy, dz, lightFrom, lightTo, 0.025F, 0.025F,
+            addSegment(buffer, matrix, dx, dy, dz, sagAmount, lightFrom, lightTo, 0.025F, 0.025F,
                     offsetX, offsetZ, i, false);
         }
         for (int i = SEGMENTS; i >= 0; i--) {
-            addSegment(buffer, matrix, dx, dy, dz, lightFrom, lightTo, 0.025F, 0.0F,
+            addSegment(buffer, matrix, dx, dy, dz, sagAmount, lightFrom, lightTo, 0.025F, 0.0F,
                     offsetX, offsetZ, i, true);
         }
         pose.popPose();
     }
 
     private static void addSegment(VertexConsumer buffer, org.joml.Matrix4f matrix,
-                                   float dx, float dy, float dz, int lightFrom, int lightTo,
+                                   float dx, float dy, float dz, float sagAmount,
+                                   int lightFrom, int lightTo,
                                    float width, float yOffset, float offsetX, float offsetZ,
                                    int index, boolean back) {
         float progress = index / (float) SEGMENTS;
         int light = lightFrom == lightTo
                 ? lightFrom
                 : blendLight(lightFrom, lightTo, progress);
-        // A lead sags. Without the parabolic term the rope is a taut straight line, which reads as a
-        // laser rather than as rope.
-        float sag = (progress - progress * progress) * -1.2F;
+        // Parabolic sag scaled with separation so close escorts never dip through the floor.
+        float sag = (progress - progress * progress) * -sagAmount;
         float shade = index % 2 == (back ? 1 : 0) ? 0.7F : 1.0F;
 
         float x = dx * progress;

@@ -37,9 +37,27 @@ public final class FriskActionHandler implements CrimeActionHandler {
     private static final ActionDescriptor DESCRIPTOR = ActionDescriptor.of(CrimeActionIds.FRISK,
             ActionCategory.RESTRAIN, ActionLegality.CONTEXTUAL, ActionDuration.INSTANT, false);
 
+    private static final ActionDescriptor LAWFUL_DESCRIPTOR = ActionDescriptor.of(CrimeActionIds.FRISK,
+            ActionCategory.RESTRAIN, ActionLegality.LAWFUL, ActionDuration.INSTANT, false);
+    private static final ActionDescriptor CRIMINAL_DESCRIPTOR = ActionDescriptor.of(CrimeActionIds.FRISK,
+            ActionCategory.RESTRAIN, ActionLegality.CRIMINAL, ActionDuration.INSTANT, false);
+
     @Override
     public ActionDescriptor descriptor() {
         return DESCRIPTOR;
+    }
+
+    @Override
+    public ActionDescriptor descriptorFor(CrimeActor actor, LivingEntity target, ServerLevel level) {
+        ServerPlayer player = actor.asPlayer();
+        if (player == null || target == null || level == null) {
+            return DESCRIPTOR;
+        }
+        var custody = dev.otectus.mcacrime.captivity.CustodyRegistry
+                .get(level.getServer(), target.getUUID()).orElse(null);
+        var kind = FriskingService.classify(player, target, custody);
+        return kind == dev.otectus.mcacrime.frisk.SeizureKind.LAWFUL_SEARCH
+                ? LAWFUL_DESCRIPTOR : CRIMINAL_DESCRIPTOR;
     }
 
     /**

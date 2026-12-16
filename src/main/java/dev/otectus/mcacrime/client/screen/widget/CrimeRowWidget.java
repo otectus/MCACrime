@@ -1,5 +1,9 @@
 package dev.otectus.mcacrime.client.screen.widget;
 
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicPalette;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicTextures;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeGuiTheme;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeNineSlice;
 import dev.otectus.mcacrime.client.screen.CrimeSprites;
 import dev.otectus.mcacrime.client.screen.PanelColours;
 import net.minecraft.client.Minecraft;
@@ -53,6 +57,32 @@ public final class CrimeRowWidget extends AbstractButton {
     @Override
     protected void renderWidget(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         Font font = Minecraft.getInstance().font;
+        boolean cinematic = CrimeGuiTheme.isCinematic();
+        if (cinematic) {
+            var tex = !active ? CrimeCinematicTextures.ROW_DISABLED
+                    : isFocused() ? CrimeCinematicTextures.ROW_SELECTED_CYAN
+                    : isHovered() ? CrimeCinematicTextures.ROW_HOVER
+                    : CrimeCinematicTextures.ROW_IDLE;
+            CrimeNineSlice.draw(graphics, tex, 96, 28, 6, getX(), getY(), getWidth(), getHeight());
+            int barCol = active ? (0xFF000000 | chipRgb) : CrimeCinematicPalette.TEXT_DISABLED;
+            graphics.fill(getX() + PADDING + 1, getY() + 5, getX() + PADDING + 3, getY() + getHeight() - 5, barCol);
+
+            int textY = getY() + (getHeight() - font.lineHeight) / 2;
+            int textLeft = getX() + PADDING + 7;
+            int trailingWidth = trailing.getString().isEmpty() ? 0 : font.width(trailing) + PADDING;
+            graphics.enableScissor(textLeft, getY(), getX() + getWidth() - PADDING - trailingWidth,
+                    getY() + getHeight());
+            int textColor = !active ? CrimeCinematicPalette.TEXT_DISABLED
+                    : (isFocused() || isHovered()) ? CrimeCinematicPalette.TEXT_FOCUSED : CrimeCinematicPalette.TEXT_PRIMARY;
+            graphics.drawString(font, getMessage(), textLeft, textY, textColor, true);
+            graphics.disableScissor();
+            if (trailingWidth > 0) {
+                graphics.drawString(font, trailing,
+                        getX() + getWidth() - PADDING - font.width(trailing), textY,
+                        active ? CrimeCinematicPalette.GOLD_LIGHT : CrimeCinematicPalette.TEXT_DISABLED, false);
+            }
+            return;
+        }
 
         // Focus outranks hover: a player driving the screen from the keyboard needs to see where
         // they are even while the mouse happens to rest somewhere else.

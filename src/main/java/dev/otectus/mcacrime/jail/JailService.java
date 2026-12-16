@@ -601,8 +601,7 @@ public final class JailService {
         long capTicks = (long) McaCrimeConfig.COMMON.maxCaptivityRealMinutes.get() * 1200L;
         ReleaseReason due = advanceTick(jail, capTicks);
         if (due == null && jail.isEscaped() && jail.hasValidAnchor()
-                && JailRegion.contains(jail.getJailAnchor(), jail.getJailRadius(), jail.getJailDim(),
-                        player.blockPosition(), player.level().dimension().location())) {
+                && JailConfine.isInsideJail(player.getServer(), jail, player)) {
             if (jail.getRealOnlineTicksServed() < Long.MAX_VALUE) {
                 jail.setRealOnlineTicksServed(jail.getRealOnlineTicksServed() + 1L);
             }
@@ -808,8 +807,7 @@ public final class JailService {
         MinecraftServer server = player.getServer();
         if (!jail.isEscaped()) {
             // Preserve returning non-escaped prisoners (e.g. condemned return-to-cell) when outside bounds.
-            if (jail.hasValidAnchor() && !JailRegion.contains(jail.getJailAnchor(), jail.getJailRadius(),
-                    jail.getJailDim(), player.blockPosition(), player.level().dimension().location())) {
+            if (jail.hasValidAnchor() && !JailConfine.isInsideJail(server, jail, player)) {
                 boolean permanentAnchor = dev.otectus.mcacrime.facility.PermanentJails.isPermanentAnchor(
                         server, jail.getJailDim(), jail.getJailAnchor());
                 if (!teleportToAnchor(player, jail)) {
@@ -893,8 +891,15 @@ public final class JailService {
             }
             target = SafeCustodyDestination.resolveHoldingCellInterior(level, cell, player).orElse(null);
         } else {
-            target = SafeCustodyDestination.resolveRegionDestination(level, jail.getJailAnchor(),
-                    Math.max(0, jail.getJailRadius()), jail.getJailAnchor(), player).orElse(null);
+            var permSlot = dev.otectus.mcacrime.facility.PermanentJails.slotForAnchor(
+                    player.getServer(), jail.getJailDim(), jail.getJailAnchor());
+            if (permSlot.isPresent()) {
+                target = dev.otectus.mcacrime.facility.PermanentJails
+                        .resolveSlotStand(level, permSlot.get().slot(), player).orElse(null);
+            } else {
+                target = SafeCustodyDestination.resolveRegionDestination(level, jail.getJailAnchor(),
+                        Math.max(0, jail.getJailRadius()), jail.getJailAnchor(), player).orElse(null);
+            }
         }
         if (target == null) {
             return false;

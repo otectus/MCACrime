@@ -1,6 +1,13 @@
 package dev.otectus.mcacrime.client.screen;
 
 import dev.otectus.mcacrime.client.ClientCaseData;
+import dev.otectus.mcacrime.client.gui.cinematic.CinematicActionButton;
+import dev.otectus.mcacrime.client.gui.cinematic.CinematicUiSounds;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicChrome;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicMotion;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicPalette;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicTextures;
+import dev.otectus.mcacrime.client.gui.cinematic.CrimeGuiTheme;
 import dev.otectus.mcacrime.client.screen.widget.CrimeRowList;
 import dev.otectus.mcacrime.client.screen.widget.CrimeRowWidget;
 import dev.otectus.mcacrime.ledger.Resolution;
@@ -17,37 +24,25 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.FormattedCharSequence;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
- * The player's own case file.
- *
- * <p>Before this, a player's criminal record existed entirely in the save file and in operator
- * commands. They could see a Heat number and a band colour — both of which decay — but never the
- * thing those numbers were derived from, which is a list of specific unresolved cases that do not
- * decay and that guards act on. Paying a fine settled cases the player had never been shown.
- *
- * <p>Everything here comes from one server-authored answer to one argument-free request, so the
- * screen cannot be used to look at anybody else's record. It is a read-only view; settling a case is
- * still an action, and still goes through the action engine.
- *
- * <p>The answer arrives a tick or two after the screen opens, which this screen used to handle by
- * resizing its panel from inside {@code render()}. That is no longer merely untidy: the rows are
- * widgets now, and rebuilding them mid-render would mutate the list the screen is iterating. So the
- * panel is sized once, the list scrolls, and the rebuild happens in {@link #tick()}.
+ * The player's own criminal dossier screen: CINEMATIC parchment ledger by default, with VANILLA
+ * fallback preserved cleanly.
  */
 public final class CaseDossierScreen extends Screen {
 
-    private static final int PANEL_W = 260;
-    private static final int ROW_H = 20;
-    private static final int HEADER_H = 46;
-    private static final int FOOTER_H = 28;
-    /** Margin between the panel's edge and the list well, matching the footer button's. */
+    private static final int VANILLA_W = 260;
+    private static final int ROW_H = 22;
+    private static final int VANILLA_HEADER_H = 46;
+    private static final int FOOTER_H = 30;
     private static final int LIST_INSET = 6;
-    /** Rows the panel is sized to show at once. Beyond this the list scrolls, as it should. */
-    private static final int VISIBLE_ROWS = 10;
+    private static final int VISIBLE_ROWS = 9;
 
     private final Screen parent;
+    private final long openedNanos = System.nanoTime();
 
+    private int panelW;
     private int panelLeft;
     private int panelTop;
     private int panelHeight;
@@ -57,40 +52,44 @@ public final class CaseDossierScreen extends Screen {
     public CaseDossierScreen(Screen parent) {
         super(Component.translatable("gui.mcacrime.dossier.title"));
         this.parent = parent;
+        if (CrimeGuiTheme.isCinematic()) {
+            CinematicUiSounds.playOpen();
+        }
     }
 
     @Override
     protected void init() {
-        // Ask on open rather than on a timer. A record is a record: it does not need to be live, and
-        // polling it would turn an occasional screen into steady traffic on a busy server.
         CrimeNetwork.CHANNEL.sendToServer(new RequestCaseLedgerC2SPacket());
+        boolean cinematic = CrimeGuiTheme.isCinematic();
+        panelW = cinematic ? Math.min(340, Math.max(256, width - 28)) : VANILLA_W;
+        int headerH = cinematic ? 64 : VANILLA_HEADER_H;
+        int topReserve = cinematic ? 28 : 16;
 
-        panelHeight = Math.min(HEADER_H + VISIBLE_ROWS * ROW_H + FOOTER_H, Math.max(140, height - 40));
-        panelLeft = (width - PANEL_W) / 2;
-        panelTop = (height - panelHeight) / 2;
+        panelHeight = Math.min(headerH + VISIBLE_ROWS * ROW_H + FOOTER_H,
+                Math.max(150, height - topReserve - 12));
+        panelLeft = (width - panelW) / 2;
+        panelTop = Math.max(topReserve, (height - panelHeight) / 2 + (cinematic ? 6 : 0));
 
-        int listTop = panelTop + HEADER_H;
-        int listHeight = panelHeight - HEADER_H - FOOTER_H;
+        int listTop = panelTop + headerH;
+        int listHeight = panelHeight - headerH - FOOTER_H;
+        int inset = cinematic ? 12 : LIST_INSET;
 
-        // Inset by the same margin as the footer button, so the well sits inside the panel's bevel
-        // rather than over it.
-        list = new CrimeRowList(minecraft, panelLeft + LIST_INSET, listTop, listTop + listHeight,
-                PANEL_W - 2 * LIST_INSET, ROW_H);
+        list = new CrimeRowList(minecraft, panelLeft + inset, listTop, listTop + listHeight,
+                panelW - 2 * inset, ROW_H);
         lastRevision = -1;
         rebuildRows();
 
         addRenderableWidget(list);
-        addRenderableWidget(Button.builder(CommonComponents.GUI_BACK, b -> onClose())
-                .bounds(panelLeft + 6, panelTop + panelHeight - 24, PANEL_W - 12, 20).build());
+        if (cinematic) {
+            addRenderableWidget(new CinematicActionButton(
+                    panelLeft + 12, panelTop + panelHeight - 25, panelW - 24, 18,
+                    CommonComponents.GUI_BACK, b -> onClose()));
+        } else {
+            addRenderableWidget(Button.builder(CommonComponents.GUI_BACK, b -> onClose())
+                    .bounds(panelLeft + 6, panelTop + panelHeight - 24, panelW - 12, 20).build());
+        }
     }
 
-    /**
-     * Rebuilds the rows when the server's answer lands.
-     *
-     * <p>In {@code tick()} rather than {@code render()} on purpose: this replaces the screen's
-     * widgets, and doing that during a render pass would throw a {@code ConcurrentModificationException}
-     * out of vanilla's own draw loop.
-     */
     @Override
     public void tick() {
         if (ClientCaseData.revision() != lastRevision) {
@@ -104,15 +103,12 @@ public final class CaseDossierScreen extends Screen {
 
         List<CaseLedgerS2CPacket.Row> rows = ClientCaseData.rows();
         if (rows.isEmpty()) {
-            // A row rather than a bare line of text, so the empty state fills the well instead of
-            // leaving it looking like something failed to load.
             list.addRow(new CrimeRowWidget(
                     Component.translatable(ClientCaseData.received()
                             ? "gui.mcacrime.dossier.clean" : "gui.mcacrime.dossier.loading"),
                     0xAAAAAA, Component.empty(), PanelColours.TEXT_MUTED, false, null));
             return;
         }
-
         for (CaseLedgerS2CPacket.Row row : rows) {
             list.addRow(caseRow(row));
         }
@@ -127,30 +123,26 @@ public final class CaseDossierScreen extends Screen {
                 resolutionRgb,
                 Component.translatable(resolutionKey(row.resolution())),
                 open ? PanelColours.onPanel(resolutionRgb) : PanelColours.TEXT_DISABLED,
-                // A dossier row is a record, not a control: enabled here means "still open", which is
-                // what decides whether it reads as live text or as settled history.
                 open,
                 null);
         widget.setTooltip(Tooltip.create(describe(row), Component.translatable(crimeKey(row))));
         return widget;
     }
 
-    /** The case in full: where, whether anybody saw it, and what it was assessed at. */
     private static Component describe(CaseLedgerS2CPacket.Row row) {
-        // Bright colours, not the on-panel ones: a tooltip is drawn on its own dark background.
         MutableComponent body = Component.translatable(crimeKey(row));
         body.append("\n").append(Component.translatable(resolutionKey(row.resolution()))
                 .withStyle(s -> s.withColor(PanelColours.resolution(row.resolution()))));
         body.append("\n").append(Component.translatable(row.witnessed()
                         ? "gui.mcacrime.dossier.witnessed" : "gui.mcacrime.dossier.unwitnessed")
-                .withStyle(s -> s.withColor(0xAAAAAA)));
+                .withStyle(s -> s.withColor(0xD0C5B4)));
         if (!row.community().isEmpty()) {
             body.append("\n").append(Component.translatable("gui.mcacrime.dossier.community", row.community())
-                    .withStyle(s -> s.withColor(0x8899AA)));
+                    .withStyle(s -> s.withColor(0xFFD8C3A5)));
         }
         if (row.fine() > 0L) {
             body.append("\n").append(Component.translatable("gui.mcacrime.dossier.fine", row.fineText())
-                    .withStyle(s -> s.withColor(0x8899AA)));
+                    .withStyle(s -> s.withColor(0xEDD082)));
         }
         return body;
     }
@@ -169,9 +161,51 @@ public final class CaseDossierScreen extends Screen {
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        if (!CrimeGuiTheme.isCinematic()) {
+            renderVanilla(graphics, mouseX, mouseY, partialTick);
+            return;
+        }
+        float open = CrimeCinematicMotion.openProgress(openedNanos, System.nanoTime(), 160.0F,
+                CrimeGuiTheme.animationsEnabled(), CrimeGuiTheme.reducedMotion());
+        CrimeCinematicChrome.drawBackdropDim(graphics, width, height, open);
+        CrimeCinematicChrome.drawPanelFrame(graphics, panelLeft, panelTop, panelW, panelHeight, open);
+        CrimeCinematicChrome.drawHeaderBanner(graphics, font, panelLeft + panelW / 2, panelTop,
+                panelW - 32, title, open);
+
+        int cardX = panelLeft + 12;
+        int cardY = panelTop + 18;
+        int cardW = panelW - 24;
+        CrimeCinematicChrome.drawParchmentCard(graphics, cardX, cardY, cardW, 40, open);
+
+        int openCount = ClientCaseData.totalOpen();
+        CrimeCinematicTextures.drawWaxSeal(graphics,
+                openCount > 0 ? CrimeCinematicTextures.SealStyle.CRIMSON : CrimeCinematicTextures.SealStyle.SLATE,
+                cardX + cardW - 21, cardY + 7, 14, open);
+
+        int maxLineW = cardW - 32;
+        int dueWidth = 0;
+        if (ClientCaseData.totalDue() > 0L) {
+            Component due = Component.translatable("gui.mcacrime.dossier.due", ClientCaseData.totalDueText());
+            FormattedCharSequence fittedDue = ScreenText.fit(font, due, maxLineW * 2 / 3);
+            dueWidth = font.width(fittedDue);
+            graphics.drawString(font, fittedDue, cardX + cardW - 26 - dueWidth, cardY + 9,
+                    CrimeCinematicPalette.withAlpha(CrimeCinematicPalette.PARCHMENT_AMBER, open), false);
+        }
+        int openMaxW = dueWidth > 0 ? Math.max(0, maxLineW - dueWidth - 6) : maxLineW;
+        ScreenText.drawFitted(graphics, font, Component.translatable("gui.mcacrime.dossier.open", openCount)
+                        .copy().withStyle(s -> s.withBold(true)),
+                cardX + 8, cardY + 9, openMaxW,
+                openCount > 0 ? CrimeCinematicPalette.PARCHMENT_RED : CrimeCinematicPalette.PARCHMENT_GREEN, false);
+        ScreenText.drawFitted(graphics, font, Component.translatable("gui.mcacrime.dossier.columns"),
+                cardX + 8, cardY + 23, cardW - 16, CrimeCinematicPalette.PARCHMENT_INK_MUTED, false);
+
+        super.render(graphics, mouseX, mouseY, partialTick);
+    }
+
+    private void renderVanilla(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics);
-        CrimeSprites.panel(graphics, panelLeft, panelTop, PANEL_W, panelHeight);
-        int maxLineW = PANEL_W - 16;
+        CrimeSprites.panel(graphics, panelLeft, panelTop, VANILLA_W, panelHeight);
+        int maxLineW = VANILLA_W - 16;
         ScreenText.drawFitted(graphics, font, title, panelLeft + 8, panelTop + 8, maxLineW, PanelColours.TEXT);
 
         int dueWidth = 0;
@@ -179,7 +213,7 @@ public final class CaseDossierScreen extends Screen {
             Component due = Component.translatable("gui.mcacrime.dossier.due", ClientCaseData.totalDueText());
             FormattedCharSequence fittedDue = ScreenText.fit(font, due, maxLineW * 2 / 3);
             dueWidth = font.width(fittedDue);
-            graphics.drawString(font, fittedDue, panelLeft + PANEL_W - 8 - dueWidth, panelTop + 22,
+            graphics.drawString(font, fittedDue, panelLeft + VANILLA_W - 8 - dueWidth, panelTop + 22,
                     PanelColours.TEXT_MUTED, false);
         }
         int openMaxW = dueWidth > 0 ? Math.max(0, maxLineW - dueWidth - 6) : maxLineW;
@@ -193,15 +227,11 @@ public final class CaseDossierScreen extends Screen {
         super.render(graphics, mouseX, mouseY, partialTick);
     }
 
-    /**
-     * The crime's own translation key. Datapack crimes get one for free under the same convention, so
-     * a pack that adds a crime type gets a readable dossier row without touching this screen.
-     */
     private static String crimeKey(CaseLedgerS2CPacket.Row row) {
         return "crime." + row.crimeType().getNamespace() + "." + row.crimeType().getPath();
     }
 
     private static String resolutionKey(Resolution resolution) {
-        return "gui.mcacrime.resolution." + resolution.name().toLowerCase(java.util.Locale.ROOT);
+        return "gui.mcacrime.resolution." + resolution.name().toLowerCase(Locale.ROOT);
     }
 }

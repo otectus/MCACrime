@@ -24,7 +24,7 @@ import java.util.UUID;
  */
 public final class GuardInterviewActionHandler implements CrimeActionHandler {
     private static final ActionDescriptor DESCRIPTOR = ActionDescriptor.of(CrimeActionIds.GUARD_INTERVIEW,
-            ActionCategory.SPECIAL, ActionLegality.LAWFUL, ActionDuration.INSTANT, false, ActionRequirement.AUTHORITY);
+            ActionCategory.INVESTIGATE, ActionLegality.LAWFUL, ActionDuration.INSTANT, false, ActionRequirement.AUTHORITY);
 
     @Override
     public ActionDescriptor descriptor() {

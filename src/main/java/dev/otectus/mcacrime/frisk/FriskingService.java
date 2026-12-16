@@ -123,8 +123,8 @@ public final class FriskingService {
     }
 
     /** The same question against live state. */
-    private static SeizureKind classify(ServerPlayer searcher, LivingEntity subject,
-                                        @Nullable CustodyRecord custody) {
+    public static SeizureKind classify(ServerPlayer searcher, LivingEntity subject,
+                                       @Nullable CustodyRecord custody) {
         boolean exists = custody != null;
         boolean lawful = exists && custody.isLawful();
         boolean custodian = exists && custody.getOwner().ownerUuid()

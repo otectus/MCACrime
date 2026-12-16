@@ -483,6 +483,9 @@ public final class CellBuilder {
                     Refusal settlement = settlementRefusal(level, candidate);
                     if (settlement == Refusal.NONE) {
                         Direction facing = chooseFacing(level, candidate, near);
+                        if (facing == null) {
+                            continue;
+                        }
                         if (JailConstructionPolicy.allows(level, footprint(candidate, facing))) {
                             return new Site(candidate, facing, Refusal.NONE);
                         }
@@ -637,6 +640,7 @@ public final class CellBuilder {
         return false;
     }
 
+    @Nullable
     private static Direction chooseFacing(ServerLevel level, BlockPos anchor, BlockPos near) {
         Direction preferred = CellBlueprint.facingToward(anchor, near);
         if (isDoorwayClear(level, anchor, preferred)) {
@@ -648,17 +652,43 @@ public final class CellBuilder {
                 return candidate;
             }
         }
-        return preferred;
+        return null;
     }
 
     private static boolean isDoorwayClear(ServerLevel level, BlockPos anchor, Direction dir) {
-        BlockPos stepOut = anchor.relative(dir, CellBlueprint.RADIUS + 1);
-        for (int dy : new int[] { 0, -1, 1 }) {
-            if (SafeCustodyDestination.isSafeStand(level, stepOut.above(dy))) {
-                return true;
-            }
+        return level != null && isDoorwayClear(SafeCustodyDestination.structuralProbe(level), anchor, dir);
+    }
+
+    /**
+     * Pure: whether the cell doorway facing {@code dir} has unobstructed 2-high exit clearance.
+     * Never accepts a solid block blocking the lower door half ({@code dy = +1}) or a step-down
+     * whose upper doorway block is obstructed.
+     */
+    public static boolean isDoorwayClear(SafeCustodyDestination.BlockProbe probe, BlockPos anchor, Direction dir) {
+        if (probe == null || anchor == null) {
+            return false;
         }
-        return false;
+        Direction horizontal = CellBlueprint.horizontal(dir);
+        BlockPos stepOut = anchor.relative(horizontal, CellBlueprint.RADIUS + 1);
+        BlockPos headOut = stepOut.above();
+        boolean doorClear = probe.test(SafeCustodyDestination.BlockProbe.Check.LOADED, stepOut)
+                && probe.test(SafeCustodyDestination.BlockProbe.Check.LOADED, headOut)
+                && probe.test(SafeCustodyDestination.BlockProbe.Check.IN_BORDER, stepOut)
+                && probe.test(SafeCustodyDestination.BlockProbe.Check.PASSABLE, stepOut)
+                && probe.test(SafeCustodyDestination.BlockProbe.Check.PASSABLE, headOut)
+                && probe.test(SafeCustodyDestination.BlockProbe.Check.SAFE, stepOut)
+                && probe.test(SafeCustodyDestination.BlockProbe.Check.SAFE, headOut);
+        if (!doorClear) {
+            return false;
+        }
+        if (probe.test(SafeCustodyDestination.BlockProbe.Check.SUPPORTED, stepOut)) {
+            return true;
+        }
+        BlockPos down = stepOut.below();
+        return probe.test(SafeCustodyDestination.BlockProbe.Check.LOADED, down)
+                && probe.test(SafeCustodyDestination.BlockProbe.Check.PASSABLE, down)
+                && probe.test(SafeCustodyDestination.BlockProbe.Check.SAFE, down)
+                && probe.test(SafeCustodyDestination.BlockProbe.Check.SUPPORTED, down);
     }
 
     /**

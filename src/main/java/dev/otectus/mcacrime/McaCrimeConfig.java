@@ -1,5 +1,7 @@
 package dev.otectus.mcacrime;
 
+import com.electronwill.nightconfig.core.Config;
+import com.electronwill.nightconfig.core.UnmodifiableConfig;
 import dev.otectus.mcacrime.jail.JailContainmentMode;
 import dev.otectus.mcacrime.mug.npc.TheftPolicy;
 import net.minecraftforge.common.ForgeConfigSpec;
@@ -48,6 +50,47 @@ public final class McaCrimeConfig {
      */
     public static boolean clientLoaded() {
         return CLIENT_SPEC.isLoaded();
+    }
+
+    /**
+     * Rewrites every enum-typed value held in {@code data} to its constant's exact name, in place, and
+     * returns how many it rewrote. Leaves invalid non-enum names for the loader's validation and leaves
+     * all non-enum keys untouched.
+     */
+    public static int canonicalizeEnumValues(UnmodifiableConfig spec, Config data) {
+        int rewritten = 0;
+        for (UnmodifiableConfig.Entry entry : spec.entrySet()) {
+            List<String> key = List.of(entry.getKey());
+            Object specValue = entry.getValue();
+            Object stored = data.get(key);
+            if (specValue instanceof UnmodifiableConfig section) {
+                if (stored instanceof Config child) {
+                    rewritten += canonicalizeEnumValues(section, child);
+                }
+            } else if (specValue instanceof ForgeConfigSpec.ValueSpec value
+                    && value.getDefault() instanceof Enum<?> fallback) {
+                String canonical = canonicalEnumName(fallback.getDeclaringClass(), stored);
+                if (canonical != null && !canonical.equals(stored)) {
+                    data.set(key, canonical);
+                    rewritten++;
+                }
+            }
+        }
+        return rewritten;
+    }
+
+    private static String canonicalEnumName(Class<?> type, Object stored) {
+        if (stored instanceof Enum<?> constant) {
+            return type.isInstance(constant) ? constant.name() : null;
+        }
+        if (stored instanceof String name) {
+            for (Object constant : type.getEnumConstants()) {
+                if (((Enum<?>) constant).name().equalsIgnoreCase(name)) {
+                    return ((Enum<?>) constant).name();
+                }
+            }
+        }
+        return null;
     }
 
     // The sand defaults live in the policy that implements them; naming them here would be a second
@@ -2880,6 +2923,16 @@ public final class McaCrimeConfig {
         public final ForgeConfigSpec.BooleanValue maskHidesNameTag;
         public final ForgeConfigSpec.EnumValue<SandParticleMode> sandParticles;
         public final ForgeConfigSpec.EnumValue<PatrolWaypointStyle> patrolWaypointStyle;
+        public final ForgeConfigSpec.EnumValue<GuiStyle> guiStyle;
+        public final ForgeConfigSpec.DoubleValue guiBackgroundOpacity;
+        public final ForgeConfigSpec.BooleanValue guiAnimations;
+        public final ForgeConfigSpec.BooleanValue guiReducedMotion;
+        public final ForgeConfigSpec.BooleanValue guiSounds;
+        public final ForgeConfigSpec.DoubleValue guiSoundVolume;
+        public final ForgeConfigSpec.DoubleValue hudScale;
+        public final ForgeConfigSpec.DoubleValue hudOpacity;
+        public final ForgeConfigSpec.BooleanValue notificationsEnabled;
+        public final ForgeConfigSpec.DoubleValue notificationDurationSeconds;
 
         Client(ForgeConfigSpec.Builder b) {
             b.push("client");
@@ -2962,6 +3015,38 @@ public final class McaCrimeConfig {
                     "MINIMAL shows the HUD tracker and a compact ground marker; HUD_ONLY disables world markers;",
                     "OFF disables both patrol HUD and world markers.")
                     .defineEnum("patrolWaypointStyle", PatrolWaypointStyle.FULL);
+            guiStyle = b.comment(
+                    "Visual style for MCA: Crime screens and HUD panels.",
+                    "CINEMATIC uses dark charcoal/bronze frames, warm parchment headers, and cyan selection;",
+                    "VANILLA preserves the classic minimalist dark-grey interface.")
+                    .defineEnum("guiStyle", GuiStyle.CINEMATIC);
+            guiBackgroundOpacity = b.comment(
+                    "Dimming opacity behind CINEMATIC screens so the living world remains visible behind them.")
+                    .defineInRange("guiBackgroundOpacity", 0.45D, 0.0D, 0.9D);
+            guiAnimations = b.comment(
+                    "Enable smooth transitions and focus highlights in CINEMATIC interfaces and notifications.")
+                    .define("guiAnimations", true);
+            guiReducedMotion = b.comment(
+                    "Snap transitions and hide sliding motion while keeping CINEMATIC visuals.")
+                    .define("guiReducedMotion", false);
+            guiSounds = b.comment(
+                    "Play subtle UI interaction and legal notice audio cues in CINEMATIC screens.")
+                    .define("guiSounds", true);
+            guiSoundVolume = b.comment(
+                    "Master volume multiplier for MCA: Crime UI and notification audio cues.")
+                    .defineInRange("guiSoundVolume", 0.55D, 0.0D, 1.0D);
+            hudScale = b.comment(
+                    "Scale multiplier for MCA: Crime HUD status, channel, restraint, patrol, and toast panels.")
+                    .defineInRange("hudScale", 1.0D, 0.5D, 1.75D);
+            hudOpacity = b.comment(
+                    "Opacity multiplier for MCA: Crime HUD plates and notification toasts.")
+                    .defineInRange("hudOpacity", 0.90D, 0.25D, 1.0D);
+            notificationsEnabled = b.comment(
+                    "Show consolidated non-intrusive legal status and case notification toasts on the HUD.")
+                    .define("notificationsEnabled", true);
+            notificationDurationSeconds = b.comment(
+                    "Seconds each consolidated notification toast remains visible on the HUD.")
+                    .defineInRange("notificationDurationSeconds", 4.5D, 1.5D, 12.0D);
             b.pop();
         }
     }
@@ -3014,5 +3099,11 @@ public final class McaCrimeConfig {
         MINIMAL,
         HUD_ONLY,
         OFF
+    }
+
+    /** Visual presentation theme for MCA: Crime interfaces and HUD overlays. */
+    public enum GuiStyle {
+        CINEMATIC,
+        VANILLA
     }
 }

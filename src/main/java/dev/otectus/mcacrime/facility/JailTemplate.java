@@ -128,6 +128,13 @@ public record JailTemplate(
     public record Layer(int y, List<String> rows) {
     }
 
+    /** Which wall side a bunk's mounting chains attach to (clockwise of {@code bunkFacing}). */
+    public static Direction bunkWallSide(Direction bunkFacing) {
+        Direction horizontal = bunkFacing == null || bunkFacing.getAxis().isVertical()
+                ? Direction.NORTH : bunkFacing;
+        return horizontal.getClockWise();
+    }
+
     /** Rotation step count clockwise around Y from canonical NORTH (-Z outward). */
     public static int cwSteps(Direction outwardFacing) {
         return switch (outwardFacing) {
