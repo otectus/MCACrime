@@ -49,6 +49,7 @@ public final class GameplayClientChecks {
     private int ticks, entered, stage, before, after, deaths, sub;
     private boolean opening, finished;
     private float targetHealth;
+    private boolean observedHit;
     private net.minecraft.core.BlockPos recapCellABlock, recapCellBBlock;
 
     public GameplayClientChecks() { NeoForge.EVENT_BUS.register(this); }
@@ -98,7 +99,13 @@ public final class GameplayClientChecks {
             if (mc.player != null && mc.level != null && mc.screen != null && mc.screen.isPauseScreen()) {
                 mc.setScreen(null);
             }
-            if (mc.player == null || mc.level == null || ticks - entered < 80) return;
+            if (mc.player == null || mc.level == null) return;
+            // Sample damage before regeneration. Keep the normal wait for the authoritative state sync.
+            if (role.isEmpty() && !law && (stage == 10 || stage == 12) && sub == 0) {
+                var subject = target();
+                observedHit |= subject.getHealth() < targetHealth || subject.hurtTime > 0;
+            }
+            if (ticks - entered < 80) return;
             if (resume) {
                 require(ClientSelfData.karma() == -2345 && ClientSelfData.heat() > 0 && ClientSelfData.heat() <= 37,
                         "saved crime state was not synchronized on reconnect: " + ClientSelfData.karma() + "/" + ClientSelfData.heat());
@@ -106,6 +113,7 @@ public final class GameplayClientChecks {
                 finish();
                 return;
             }
+            if (role.equals("orchard")) { orchardChecks(); return; }
             if (law) { lawChecks(); return; }
             if (role.equals("recapture")) { recaptureChecks(); return; }
             if (role.equals("recapture-resume")) { recaptureResumeChecks(); return; }
@@ -190,6 +198,7 @@ public final class GameplayClientChecks {
                 }
                 case 9 -> {
                     var target = target();
+                    observedHit = false;
                     targetHealth = target.getHealth();
                     mc.gameMode.attack(mc.player, target);
                     next();
@@ -199,7 +208,7 @@ public final class GameplayClientChecks {
                     // second one inside the window is the witnessed assault this stage always checked.
                     if (ticks - entered < 15) return;
                     if (sub == 0) {
-                        require(target().getHealth() < targetHealth, "real client attack did not damage the villager");
+                        require(observedHit, "real client attack did not damage the villager");
                         require(ClientSelfData.karma() == 0 && ClientSelfData.heat() == 0,
                                 "a single light punch was charged instead of forgiven");
                         targetHealth = target().getHealth();
@@ -223,6 +232,7 @@ public final class GameplayClientChecks {
                 }
                 case 11 -> {
                     require(dev.otectus.mcacrime.mask.Masks.isMasked(mc.player), "equipped mask did not synchronize");
+                    observedHit = false;
                     targetHealth = target().getHealth();
                     mc.gameMode.attack(mc.player, target());
                     next();
@@ -231,7 +241,7 @@ public final class GameplayClientChecks {
                     // The same 0.7.7 grace: the first masked punch on a fresh villager is forgiven too.
                     if (ticks - entered < 15) return;
                     if (sub == 0) {
-                        require(target().getHealth() < targetHealth, "masked attack did not damage the villager");
+                        require(observedHit, "masked attack did not damage the villager");
                         require(ClientSelfData.karma() == 0 && ClientSelfData.heat() == 0,
                                 "a single light masked punch was charged instead of forgiven");
                         targetHealth = target().getHealth();
@@ -439,6 +449,121 @@ public final class GameplayClientChecks {
             }
             default -> throw new AssertionError("Unknown recapture-resume stage " + stage);
         }
+    }
+
+    /** Install the actual distribution pack into a disposable integrated world and exercise server events. */
+    private void orchardChecks() throws Exception {
+        var integrated = mc.getSingleplayerServer();
+        var playerId = mc.player.getUUID();
+        if (stage == 0) {
+            var dest = integrated.getWorldPath(net.minecraft.world.level.storage.LevelResource.DATAPACK_DIR)
+                    .resolve("orchard-vandalism");
+            Path source = output.resolve("orchard-pack");
+            try (var files = Files.walk(source)) {
+                for (var path : files.toList()) Files.copy(path, dest.resolve(source.relativize(path)));
+            }
+            integrated.submit(() -> { integrated.getPackRepository().reload(); }).get();
+            command("datapack enable \"file/orchard-vandalism\"");
+            next();
+            return;
+        }
+        if (stage == 1) {
+            if (!dev.otectus.mcacrime.crime.type.CrimeTypeRegistry.rules().contains("example:orchard_vandalism")) {
+                require(ticks - entered < 500, "orchard pack failed to load");
+                return;
+            }
+            command("setblock ~-2 ~ ~ minecraft:red_bed[part=head]");
+            command("summon mca:male_villager ~ ~ ~3 {NoAI:1b,PersistenceRequired:1b}");
+            next();
+            return;
+        }
+        if (stage == 2) {
+            integrated.submit(() -> {
+                var actor = integrated.getPlayerList().getPlayer(playerId);
+                var level = actor.serverLevel();
+                var bed = actor.blockPosition().west(2);
+                var home = level.registryAccess().registryOrThrow(net.minecraft.core.registries.Registries.POINT_OF_INTEREST_TYPE)
+                        .getHolderOrThrow(net.minecraft.world.entity.ai.village.poi.PoiTypes.HOME);
+                var poi = level.getPoiManager();
+                if (poi.getType(bed).isEmpty()) poi.add(bed, home);
+                poi.take(type -> type.is(net.minecraft.world.entity.ai.village.poi.PoiTypes.HOME),
+                        (type, pos) -> pos.equals(bed), bed, 2);
+            }).get();
+            next();
+            return;
+        }
+        if (stage == 3) {
+            integrated.submit(() -> {
+                var actor = integrated.getPlayerList().getPlayer(playerId);
+                var level = actor.serverLevel();
+                var pos = actor.blockPosition().east(2);
+                require(level.isVillage(pos), "missing occupied village POI");
+                level.setBlockAndUpdate(pos, net.minecraft.world.level.block.Blocks.OAK_LEAVES.defaultBlockState());
+                require(actor.gameMode.destroyBlock(pos), "server rejected leaf break");
+                require(level.isEmptyBlock(pos), "leaf remained after break");
+                actor.gameMode.destroyBlock(pos); // Vanilla may return true for air. Assert ledger counts below.
+                var event = net.minecraft.resources.ResourceLocation.tryParse("example:orchard_festival");
+                var id = java.util.UUID.randomUUID();
+                require(dev.otectus.mcacrime.crime.type.CrimeTypeRegistry.submit(actor, event.toString(), id),
+                        "external trigger rejected");
+                require(!dev.otectus.mcacrime.crime.type.CrimeTypeRegistry.submit(actor, event.toString(), id),
+                        "external trigger replayed");
+            }).get();
+            next();
+            return;
+        }
+        if (stage == 4) {
+            integrated.submit(() -> {
+                var actor = integrated.getPlayerList().getPlayer(playerId);
+                var level = actor.serverLevel();
+                var pos = actor.blockPosition().east(2);
+                level.setBlockAndUpdate(pos, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+                require(actor.gameMode.destroyBlock(pos), "stone negative control failed");
+            }).get();
+            next();
+            return;
+        }
+        var rows = integrated.submit(() -> dev.otectus.mcacrime.state.world.CrimeWorldData.get(integrated)
+                .actionableFor(playerId)).get();
+        var orchard = rows.stream().filter(r -> r.type().toString().equals("example:orchard_vandalism")).toList();
+        require(orchard.size() == 1 && rows.size() == 2, "expected one orchard and one festival case, got " + rows);
+        var row = orchard.get(0);
+        require(row.witnessed() && row.karmaDelta() == -12 && row.heatGenerated() == 18,
+                "unexpected orchard evidence or costs " + row);
+        integrated.submit(() -> {
+            var rules = integrated.getGameRules();
+            var active = rules.getRule(dev.otectus.mcacrime.config.CrimeGameRules.USE_WORLD_RULES);
+            var heat = rules.getRule(dev.otectus.mcacrime.config.CrimeGameRules.CAPITAL_HEAT);
+            var data = dev.otectus.mcacrime.state.world.CrimeWorldData.get(integrated);
+            var band = dev.otectus.mcacrime.crime.Band.GREY;
+            var settings = dev.otectus.mcacrime.economy.SettlementPolicy.Settings.fromConfig();
+            var now = integrated.overworld().getGameTime();
+            var ids = java.util.List.of(row.id());
+            boolean previous = active.get();
+            int oldHeat = heat.get();
+            try {
+                active.set(true, integrated);
+                heat.set(1, integrated);
+                require(dev.otectus.mcacrime.economy.SettlementPolicy.quoteExact(data, playerId, 18L, band,
+                        ids, now, settings).reject().isEmpty(), "inactive Heat threshold blocked orchard fine");
+                heat.set(0, integrated);
+                var policy = dev.otectus.mcacrime.ledger.CapitalPolicy.current();
+                require(policy.valid() && policy.settings().heat() && policy.settings().threshold() == 18,
+                        "unexpected effective COMMON law " + policy);
+                var mandatory = dev.otectus.mcacrime.economy.SettlementQuote.RejectReason.MANDATORY_CUSTODY;
+                require(dev.otectus.mcacrime.economy.SettlementPolicy.quoteExact(data, playerId, 18L, band,
+                        ids, now, settings).reject().orElse(null) == mandatory, "exact Heat fine bypass");
+                require(dev.otectus.mcacrime.economy.SettlementPolicy.quote(data, playerId, 18L, band,
+                        java.util.List.of(), true, now, settings).reject().orElse(null) == mandatory, "whole Heat fine bypass");
+            } finally {
+                heat.set(oldHeat, integrated);
+                active.set(previous, integrated);
+            }
+        }).get();
+        pass("Heat activation protected exact and whole-record settlement at threshold");
+        pass("real witnessed orchard break produced one case, -12 Karma and +18 Heat");
+        pass("stone and repeated external UUID produced no additional cases");
+        finish();
     }
 
     private void lawChecks() throws Exception {

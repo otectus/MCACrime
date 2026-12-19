@@ -59,7 +59,13 @@ public final class ServerRules {
         put(out, "transport.hook_anchors", () -> c.allowTripwireHookAnchors.get());
         putNumber(out, "detention.load_radius", () -> c.deviceLoadRadiusBlocks.get());
         putInt(out, "detention.breakout", () -> c.pilloryBreakoutTransitions.get());
-        put(out, "detention.capital", () -> c.capitalPunishmentEnabled.get());
+        var policy = dev.otectus.mcacrime.ledger.CapitalPolicy.current();
+        var settings = policy.settings();
+        put(out, "detention.capital", policy.valid() && settings.enabled());
+        put(out, "capital.heat", settings.heat());
+        out.put("capital.threshold", Integer.toString(settings.threshold()));
+        out.put("capital.mode", settings.mode());
+        out.put("capital.basis", settings.basis());
         put(out, "detention.guillotine", () -> c.guillotineEnabled.get());
         put(out, "detention.gallows", () -> c.gallowsEnabled.get());
         put(out, "detention.snare", () -> c.snareEnabled.get());
@@ -89,6 +95,18 @@ public final class ServerRules {
                 "unknown"));
         out.put("compat.exposure", safely(() -> dev.otectus.mcacrime.evidence.EvidenceAdapters.summary("exposure"),
                 "unknown"));
+        // Older clients ignore extra entries. Never evict an existing server rule to send a name.
+        for (var type : dev.otectus.mcacrime.crime.type.CrimeTypeRegistry.all().stream()
+                .sorted(java.util.Comparator.comparing(t -> t.id().toString())).toList()) {
+            if (out.size() + 2 > MAX_ENTRIES) break;
+            String id = type.id().toString();
+            if (id.length() + 2 > MAX_LENGTH) continue;
+            String key = dev.otectus.mcacrime.crime.type.CrimeTypeRegistry.translationKey(type.id());
+            String fallback = dev.otectus.mcacrime.crime.type.CrimeTypeRegistry.display(type.id());
+            if (!id.equals(fallback)) out.put("n:" + id, fallback);
+            if (key.length() <= MAX_LENGTH && !key.equals("crime." + type.id().getNamespace() + "." + type.id().getPath()))
+                out.put("k:" + id, key);
+        }
         return bounded(out);
     }
 

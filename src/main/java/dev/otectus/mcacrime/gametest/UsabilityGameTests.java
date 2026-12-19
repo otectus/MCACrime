@@ -510,7 +510,15 @@ public final class UsabilityGameTests {
         UUID sentence = UUID.randomUUID();
         helper.assertTrue(SentenceAssignmentService.assign(data, id, sentence, List.of(killing.id()), level.getGameTime()),
                 "sentence binding");
-        CapitalSentenceService.mark(data, id, sentence, false);
+        // The device subject is a mob. Opt into NPC eligibility for this assessment only.
+        var setting = dev.otectus.mcacrime.McaCrimeConfig.COMMON.npcOffendersEligible;
+        boolean old = setting.get();
+        try {
+            setting.set(true);
+            CapitalSentenceService.mark(data, id, sentence, true, null, null, true);
+        } finally {
+            setting.set(old);
+        }
         helper.assertTrue(CapitalSentenceService.condemned(level.getServer(), id), "not condemned");
     }
 

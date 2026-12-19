@@ -990,7 +990,8 @@ public final class CrimeNewsService {
         }
         ResourceLocation rl = ResourceLocation.tryParse(offenseId);
         if (rl != null) {
-            return Component.translatable("crime." + rl.getNamespace() + "." + rl.getPath());
+            return Component.translatableWithFallback(dev.otectus.mcacrime.crime.type.CrimeTypeRegistry.translationKey(rl),
+                            dev.otectus.mcacrime.crime.type.CrimeTypeRegistry.display(rl));
         }
         return Component.literal(offenseId);
     }

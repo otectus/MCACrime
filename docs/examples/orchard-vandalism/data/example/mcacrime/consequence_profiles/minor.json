@@ -1,0 +1,7 @@
+{
+  "fineMultiplier": 0.75,
+  "jailMultiplier": 0.5,
+  "responses": {
+    "dialogue": false
+  }
+}

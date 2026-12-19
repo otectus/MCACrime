@@ -1,6 +1,7 @@
 package dev.otectus.mcacrime.detention;
 
 import dev.otectus.mcacrime.McaCrimeConfig;
+import dev.otectus.mcacrime.ledger.CapitalPolicy;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -153,10 +154,10 @@ public final class ExecutionAuthorization {
     /** {@code sentencing.capitalPunishment.enabled} (and {@code requiresExecutionDevice}), defaulting to the documented true. */
     public static boolean featureEnabled() {
         try {
-            return McaCrimeConfig.COMMON.capitalPunishmentEnabled.get()
+            return CapitalPolicy.masterEnabled()
                     && McaCrimeConfig.COMMON.requiresExecutionDevice.get();
         } catch (IllegalStateException | NullPointerException notLoaded) {
-            return true;
+            return net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer() == null;
         }
     }
 

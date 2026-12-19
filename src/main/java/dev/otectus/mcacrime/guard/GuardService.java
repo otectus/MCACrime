@@ -1191,8 +1191,8 @@ public final class GuardService {
     private static void sendInterviewSummary(ServerPlayer officer, MinecraftServer server,
                                              ResourceLocation dimension, LivingEntity witness,
                                              CrimeObservation statement) {
-        Component crimeName = Component.translatable("crime." + statement.actionId().getNamespace()
-                + "." + statement.actionId().getPath());
+        Component crimeName = Component.translatableWithFallback(dev.otectus.mcacrime.crime.type.CrimeTypeRegistry.translationKey(statement.actionId()),
+                            dev.otectus.mcacrime.crime.type.CrimeTypeRegistry.display(statement.actionId()));
         int confidencePct = (int) Math.round(statement.confidence() * 100.0D);
         if (statement.suspectedActorId() != null) {
             Component suspectName = name(server, dimension, statement.suspectedActorId());

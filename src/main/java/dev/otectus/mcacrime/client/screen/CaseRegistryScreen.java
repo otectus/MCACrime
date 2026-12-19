@@ -569,7 +569,7 @@ public final class CaseRegistryScreen extends Screen {
             String suspect = row.suspectDisplay().isEmpty() ? "?" : row.suspectDisplay();
             String numPrefix = row.caseNumber() > 0 ? "#" + row.caseNumber() + " " : "";
             Component leftLabel = Component.literal(numPrefix)
-                    .append(Component.translatable(crimeKey(row.crimeType())))
+                    .append(dev.otectus.mcacrime.network.ServerRulesView.crime(row.crimeType()))
                     .append(" \u00b7 " + suspect);
             int textColor = cinematic
                     ? (isSel ? CrimeCinematicPalette.TEXT_FOCUSED : CrimeCinematicPalette.TEXT_PRIMARY)
@@ -669,7 +669,7 @@ public final class CaseRegistryScreen extends Screen {
         String caseNumStr = d.caseNumber() > 0 ? Integer.toString(d.caseNumber()) : d.caseId().toString().substring(0, 6);
         ScreenText.drawFitted(graphics, font,
                 Component.translatable("gui.mcacrime.cases.header_case",
-                        caseNumStr, Component.translatable(crimeKey(d.crimeType())), d.jurisdictionLabel())
+                        caseNumStr, dev.otectus.mcacrime.network.ServerRulesView.crime(d.crimeType()), d.jurisdictionLabel())
                         .copy().withStyle(s -> s.withBold(true)),
                 x, curY, w - (cinematic ? 18 : 0), primaryInk);
         curY += 12;
@@ -762,9 +762,6 @@ public final class CaseRegistryScreen extends Screen {
         };
     }
 
-    private static String crimeKey(ResourceLocation type) {
-        return "crime." + type.getNamespace() + "." + type.getPath();
-    }
 
     @Override
     public boolean isPauseScreen() {

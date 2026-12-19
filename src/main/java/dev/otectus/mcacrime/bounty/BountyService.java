@@ -168,7 +168,8 @@ public final class BountyService {
     /** The principal price on one offender's head, before the resolution multiplier. */
     public static long price(MinecraftServer server, UUID offender) {
         McaCrimeConfig.Common c = McaCrimeConfig.COMMON;
-        List<CrimeRecord> unresolved = CrimeWorldData.get(server).actionableFor(offender);
+        List<CrimeRecord> unresolved = CrimeWorldData.get(server).actionableFor(offender).stream()
+                .filter(r -> dev.otectus.mcacrime.config.LawOverrides.flag(r.type(), "bounty", true)).toList();
         long heatSum = 0L;
         long fines = 0L;
         for (CrimeRecord record : unresolved) {

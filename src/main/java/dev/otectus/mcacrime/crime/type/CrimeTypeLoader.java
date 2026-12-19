@@ -1,73 +1,76 @@
 package dev.otectus.mcacrime.crime.type;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
-import com.google.gson.JsonElement;
-import com.mojang.serialization.JsonOps;
+import com.google.gson.JsonParser;
 import dev.otectus.mcacrime.McaCrime;
 import dev.otectus.mcacrime.McaCrimeConfig;
-import net.minecraft.resources.ResourceLocation;
+import dev.otectus.mcacrime.network.CrimeNetwork;
 import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraft.server.packs.resources.SimpleJsonResourceReloadListener;
+import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
 import net.neoforged.neoforge.event.AddReloadListenerEvent;
+import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.io.IOException;
+import java.util.*;
 
-/**
- * Datapack reload listener for crime definitions in {@code data/<ns>/mcacrime/crimes/*.json} (spec §5.1).
- * Reloads with {@code /reload} or {@code /crime reload}. A malformed crime is logged and skipped (the
- * built-in fallback covers it) unless {@code strictJsonValidation} is enabled. Mirrors
- * {@code mca-quests}' QuestDataLoader.
- */
+/** Compile a complete resource stack off-thread, then publish once on the reload executor. */
 @EventBusSubscriber(modid = McaCrime.MOD_ID)
-public final class CrimeTypeLoader extends SimpleJsonResourceReloadListener {
-
-    private static final Gson GSON = new GsonBuilder().create();
-    private static final String DIRECTORY = "mcacrime/crimes";
-
-    public CrimeTypeLoader() {
-        super(GSON, DIRECTORY);
-    }
-
+public final class CrimeTypeLoader extends SimplePreparableReloadListener<LawCompiler> {
     @SubscribeEvent
     public static void onAddReloadListener(AddReloadListenerEvent event) {
         event.addListener(new CrimeTypeLoader());
     }
 
-    @Override
-    protected void apply(Map<ResourceLocation, JsonElement> files, ResourceManager manager, ProfilerFiller profiler) {
-        boolean strict = McaCrimeConfig.COMMON.strictJsonValidation.get();
-        Map<ResourceLocation, CrimeType> loaded = new LinkedHashMap<>();
-        List<String> errors = new ArrayList<>();
-
-        for (Map.Entry<ResourceLocation, JsonElement> entry : files.entrySet()) {
-            ResourceLocation fileId = entry.getKey();
-            CrimeType.CODEC.parse(JsonOps.INSTANCE, entry.getValue())
-                    .resultOrPartial(message -> recordError(errors, strict, "Crime '" + fileId + "': " + message))
-                    .ifPresent(crime -> {
-                        if (loaded.containsKey(crime.id())) {
-                            recordError(errors, strict, "Duplicate crime id '" + crime.id() + "' (from " + fileId + ")");
-                            return;
-                        }
-                        loaded.put(crime.id(), crime);
-                    });
-        }
-
-        CrimeTypeRegistry.replaceAll(loaded, errors);
-        McaCrime.LOGGER.info("Loaded {} crime type(s) with {} error(s).", loaded.size(), errors.size());
+    @SubscribeEvent
+    public static void stopped(ServerStoppedEvent event) {
+        CrimeTypeRegistry.clear();
     }
 
-    private static void recordError(List<String> errors, boolean strict, String message) {
-        errors.add(message);
-        McaCrime.LOGGER.error("[MCA: Crime] {}", message);
-        if (strict) {
-            throw new IllegalStateException(message);
+    @Override
+    protected LawCompiler prepare(ResourceManager manager, ProfilerFiller profiler) {
+        Map<String, Integer> rank = new LinkedHashMap<>();
+        manager.listPacks().forEachOrdered(pack -> rank.put(pack.packId(), rank.size()));
+        List<LawCompiler.File> files = new ArrayList<>();
+        List<String> errors = new ArrayList<>();
+        for (String folder : LawCompiler.FOLDERS) {
+            String directory = "mcacrime/" + folder;
+            manager.listResourceStacks(directory, path -> path.getPath().endsWith(".json")).forEach((path, stack) -> {
+                String id = path.getNamespace() + ":" + path.getPath().substring(directory.length() + 1,
+                        path.getPath().length() - 5);
+                for (var resource : stack) {
+                    String pack = resource.sourcePackId();
+                    try (var reader = resource.openAsReader()) {
+                        files.add(new LawCompiler.File(rank.getOrDefault(pack, -1), pack, folder, path.toString(),
+                                id, JsonParser.parseReader(reader).getAsJsonObject()));
+                    } catch (RuntimeException | IOException invalid) {
+                        if (errors.size() < 100) errors.add(pack + " / " + path + " — expected JSON object. " + invalid);
+                    }
+                }
+            });
+        }
+        var compiled = new LawCompiler(files);
+        compiled.errors.addAll(errors);
+        return compiled;
+    }
+
+    @Override
+    protected void apply(LawCompiler law, ResourceManager manager, ProfilerFiller profiler) {
+        if (!law.errors.isEmpty()) {
+            CrimeTypeRegistry.reject(law.errors);
+            law.errors.forEach(error -> McaCrime.LOGGER.error("Rejected law reload: {}", error));
+            if (McaCrimeConfig.COMMON.strictJsonValidation.get()) throw new IllegalStateException(law.errors.get(0));
+            return;
+        }
+        CrimeTypeRegistry.replaceSnapshot(law.types, law.groups, law.rules, List.of());
+        McaCrime.LOGGER.info("Loaded {} crime types, {} groups and {} rules.", law.types.size(),
+                law.groups.size(), CrimeTypeRegistry.rules().size());
+        var server = ServerLifecycleHooks.getCurrentServer();
+        if (server != null && server.getPlayerList() != null) {
+            dev.otectus.mcacrime.ledger.CapitalPolicy.current().warnings().forEach(line -> McaCrime.LOGGER.warn("{}", line));
+            CrimeNetwork.broadcastServerRules(server);
         }
     }
 }

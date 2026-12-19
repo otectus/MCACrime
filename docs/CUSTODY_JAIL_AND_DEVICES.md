@@ -72,9 +72,9 @@ Once a villager, player, or `#mcacrime:chainable_entities` mob is restrained:
 | **Cord Snare** (`mcacrime:cord_snare`) | Floor trap block | Load with Rope, Duck Tape, Shackles, or Handcuffs. Springs on trespassers **only while the placer is online**, and never snares the owner, children, or guards. |
 | **Bunk** (`mcacrime:bunk`) | `2`-block bed frame | Prison bunk captives can be loaded into; optionally acts as a respawn point (`bunkSetsRespawn`). **Does NOT count as a vanilla bed for MCA Blueprint rooms!** |
 
-### Capital Punishment (`kill_guard`)
+### Capital punishment
 
-By default (`sentencing.enabled = true`, `sentencing.guardKillingIsCapital = true`), **only `mcacrime:kill_guard`** carries an automatic capital sentence:
+Only four unlawful killing charges qualify by default. The [sentencing policy](LAW.md) applies once at lawful intake. An eligible sentence still requires a separate authorized device action.
 - **Grace & escort delay (`executionDelayTicks = 1200`, `condemnedEscortTimeoutTicks = 2400`):** Condemned captives must be escorted to a designated execution facility within the escort window and wait out the delay before sentence execution.
 - **Appeals & Clemency:** Only players are capital-eligible by default (`npcOffendersEligible = false`). Rulers/operators can commute sentences back to jail time (`/crime capital commute`), pardon (`/crime capital pardon`), or inspect/execute via `/crime capital`. Bail and ransom are refused on capital holds by default (`refuseBail = true`, `refuseRansom = true`).
 
@@ -135,7 +135,7 @@ Towns commission dedicated, native biome- and settlement-styled permanent jails 
 | **Pillory** (`1x mcacrime:pillory`) | `PPP / PIP / P P` *(P = `#planks`, I = `Iron Ingot`)* | `2` blocks tall. |
 | **Guillotine** (`1x mcacrime:guillotine`) | `PBP / PIP / P P` *(P = `#planks`, B = `Iron Block`, I = `Iron Ingot`)* | Place on top of a Pillory (`3` tall). |
 | **Gallows** (`1x mcacrime:gallows`) | `LPP / L.R / LT.` *(L = `#logs`, P = `#planks`, R = `Lead`, T = `#wooden_trapdoors`)* | `3` blocks tall. |
-| **Bunk** (`1x mcacrime:bunk`) | `C.C / IBI` *(C = `Chain`, I = `Iron Ingot`, B = `White Bed`)* | Prisoner loading block; not a Blueprint bed. |
+| **Bunk** (`1x mcacrime:bunk`) | `C.C / IBI` *(C = `Chain`, I = `Iron Ingot`, B = Any Bed (`#minecraft:beds`))* | Prisoner loading block; not a Blueprint bed. |
 | **Cell Door** (`3x mcacrime:cell_door`) | `BB / BI / BB` *(B = `Iron Bars`, I = `Iron Ingot`)* | Included in `#mca:iron_doors` and `#mcacrime:lockable_blocks`. |
 | **Reinforced Bars** (`8x mcacrime:reinforced_bars`) | `NIN / NIN` *(N = `Iron Ingot`, I = `Iron Bars`)* | Included in `#mca:iron_bars`. |
 | **Gapped Reinforced Bars** (`4x mcacrime:reinforced_bars_gap`) | `NIN / I I / NIN` *(N = `Iron Ingot`, I = `Iron Nugget`)* | Included in `#mca:iron_bars`; pass-through slit variant. |

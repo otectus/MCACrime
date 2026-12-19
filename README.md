@@ -101,11 +101,9 @@ what the **law** does about you, on two separate axes that never read each other
   and a server-owned lockpicking mini-game. **Neither Cuffed nor Locks Reforged is required for any
   of it.** Locks Reforged stays an optional companion for its own locks and fence stock; on a block
   it already owns, MCA: Crime refuses to be the second lock.
-- **A capital sentence for killing a guard (0.7.5, on by default, one key to switch off).** The only
-  capital offence is killing a guard. Nothing escalates automatically, and execution is always a
-  deliberate act at a guillotine by a player or an on-duty guard — with no usable guillotine the
-  condemned simply stays in custody. Pardon and commutation are the only legal exits. Present on
-  both the Forge 1.20.1 and NeoForge 1.21.1 lines with identical defaults.
+- **Configurable law.** Four murder charges qualify for capital sentencing by default. Heat is opt-in.
+  See [owner presets](docs/LAW.md) or use `/crime capital show`. Executions still require a lawful
+  order and a working device. [Datapack rules](docs/RULES.md) connect custom offenses to gameplay.
 - **Ransom.** Somebody has to pay for your captive, and who it is follows a strict priority:
   spouse, parent, adult child, sibling, close relative, and failing all of those, the village
   itself at a lower price. Family payers must be reachable online players.
@@ -281,7 +279,7 @@ kind of entity, a wall in the way, several candidates, or MCA villager recogniti
    person actually standing at the spot, never a bystander. Putting somebody nobody holds in lawful custody
    into the pillory is capturing them, and you are asked to confirm first.
 4. Use the frame to drop the blade, and again to raise it. The blow only lands on a subject under a capital
-   sentence (the only capital offence is killing a guard) while capital punishment and the guillotine are
+   sentence under the effective law while capital punishment and the guillotine are
    enabled; otherwise the blade falls harmlessly and the action bar says why.
 5. Right-click the boards to release the subject. Releasing somebody is not a pardon.
 

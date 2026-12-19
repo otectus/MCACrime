@@ -60,7 +60,8 @@ public final class VictimMemoryService {
 
     public static void record(ServerLevel level, LivingEntity actor, LivingEntity victim, ResourceLocation crime,
                               UUID incident, CrimeAwareness awareness, boolean robbery, List<CrimeObservation> observations) {
-        if (victim == null || !McaCompat.isMcaVillager(victim) || !ServerMutationGate.allows(level.getServer())
+        if (!dev.otectus.mcacrime.config.LawOverrides.flag(crime, "memory", true)
+                || victim == null || !McaCompat.isMcaVillager(victim) || !ServerMutationGate.allows(level.getServer())
                 || !McaCrimeConfig.COMMON.enableVictimMemory.get()) return;
         long now = level.getGameTime();
         // A blindfolded, sanded, or sleeping victim cannot remember an identity the perception service withheld.

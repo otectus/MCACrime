@@ -16,6 +16,7 @@ import java.util.OptionalInt;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -63,13 +64,41 @@ class CapitalSentenceAssignmentTest {
         return sentence;
     }
 
+    @Test void incompleteIntakeCannotPartiallyBindOrDecide() {
+        CrimeWorldData data = held(true);
+        var charge = guardKilling();
+        data.addRecord(charge);
+        UUID sid = UUID.randomUUID();
+        assertFalse(SentenceAssignmentService.assignResult(data, OFFENDER, sid,
+                List.of(charge.id(), UUID.randomUUID()), 100L).successful());
+        assertNull(data.getCustody(OFFENDER).getSentenceId());
+        assertNull(data.recordById(charge.id()).orElseThrow().sentenceId());
+        assertEquals(SentenceKind.CUSTODIAL, markFresh(data, sid, false));
+        assertNull(data.sentenceDecision(sid));
+    }
+
+    @Test void legacyBindingCannotBePromotedEvenWithAFreshFlag() {
+        CrimeWorldData data = held(true);
+        var charge = guardKilling();
+        data.addRecord(charge);
+        UUID sid = UUID.randomUUID();
+        data.bindSentence(OFFENDER, sid, 100L, List.of(charge.id()));
+        data.getCustody(OFFENDER).setSentenceId(sid);
+        assertEquals(SentenceKind.CUSTODIAL, markFresh(data, sid, false));
+        assertFalse(data.getCustody(OFFENDER).isCondemned());
+    }
+
+    private static SentenceKind markFresh(CrimeWorldData data, UUID sentence, boolean npc) {
+        return CapitalSentenceService.mark(data, OFFENDER, sentence, npc, 0L, 0L, true);
+    }
+
     @Test
     void aGuardKillingBindsACapitalSentenceAndMirrorsItOntoTheCustody() {
         CrimeWorldData data = held(true);
         UUID sentence = bind(data, guardKilling());
 
         assertEquals(SentenceKind.CAPITAL,
-                CapitalSentenceService.mark(data, OFFENDER, sentence, false));
+                markFresh(data, sentence, false));
         assertEquals(SentenceKind.CAPITAL, data.sentenceKind(sentence));
         assertTrue(data.getCustody(OFFENDER).isCondemned(),
                 "the custody record mirrors the table it is serving under");
@@ -80,11 +109,13 @@ class CapitalSentenceAssignmentTest {
         CrimeWorldData data = held(true);
         UUID sentence = bind(data, theft());
 
-        assertEquals(SentenceKind.CUSTODIAL, CapitalSentenceService.mark(data, OFFENDER, sentence, false));
+        assertEquals(SentenceKind.CUSTODIAL, markFresh(data, sentence, false));
         assertEquals(SentenceKind.CUSTODIAL, data.sentenceKind(sentence));
         assertFalse(data.getCustody(OFFENDER).isCondemned());
         assertTrue(data.sentenceKinds().isEmpty(),
                 "a custodial sentence is the default and must cost the save file nothing");
+        assertTrue(data.sentenceDecision(sentence) != null,
+                "a fresh custodial decision is durable and is not indistinguishable from legacy absence");
     }
 
     @Test
@@ -92,7 +123,7 @@ class CapitalSentenceAssignmentTest {
         CrimeWorldData data = held(true);
         UUID sentence = bind(data, guardKilling());
 
-        assertEquals(SentenceKind.CAPITAL, CapitalSentenceService.mark(data, OFFENDER, sentence, false));
+        assertEquals(SentenceKind.CAPITAL, markFresh(data, sentence, false));
         assertEquals(SentenceKind.CAPITAL, CapitalSentenceService.mark(data, OFFENDER, sentence, false),
                 "a replayed arrival must neither duplicate nor re-decide the kind");
         assertEquals(1, data.sentenceKinds().size());
@@ -103,7 +134,7 @@ class CapitalSentenceAssignmentTest {
     void aSentenceIsNeverUpgradedAfterBinding() {
         CrimeWorldData data = held(true);
         UUID sentence = bind(data, theft());
-        assertEquals(SentenceKind.CUSTODIAL, CapitalSentenceService.mark(data, OFFENDER, sentence, false));
+        assertEquals(SentenceKind.CUSTODIAL, markFresh(data, sentence, false));
 
         CrimeRecord later = guardKilling();
         data.addRecord(later);
@@ -130,7 +161,7 @@ class CapitalSentenceAssignmentTest {
         UUID sentence = bind(data, guardKilling());
 
         // The live-config overload defaults npcOffendersEligible to false with no config loaded.
-        assertEquals(SentenceKind.CUSTODIAL, CapitalSentenceService.mark(data, OFFENDER, sentence, true));
+        assertEquals(SentenceKind.CUSTODIAL, markFresh(data, sentence, true));
         assertFalse(data.getCustody(OFFENDER).isCondemned());
 
         assertTrue(CapitalSentenceService.qualifies(data.casesForSentence(OFFENDER, sentence),
@@ -141,12 +172,13 @@ class CapitalSentenceAssignmentTest {
     void theKindSurvivesASaveAndLoad() {
         CrimeWorldData data = held(true);
         UUID sentence = bind(data, guardKilling());
-        CapitalSentenceService.mark(data, OFFENDER, sentence, false);
+        markFresh(data, sentence, false);
 
         CrimeWorldData loaded = CrimeWorldData.load(data.save(new CompoundTag(), RegistryAccess.EMPTY), RegistryAccess.EMPTY);
 
         assertEquals(SentenceKind.CAPITAL, loaded.sentenceKind(sentence));
         assertTrue(loaded.getCustody(OFFENDER).isCondemned());
+        assertTrue(loaded.sentenceDecision(sentence) != null);
     }
 
     /** The additive-field rule: a world written before this release has no capital sentence in it. */
@@ -168,7 +200,7 @@ class CapitalSentenceAssignmentTest {
     void aCommutedSentenceClearsItsRowRatherThanRecordingTheDefault() {
         CrimeWorldData data = held(true);
         UUID sentence = bind(data, guardKilling());
-        CapitalSentenceService.mark(data, OFFENDER, sentence, false);
+        markFresh(data, sentence, false);
 
         assertTrue(data.setSentenceKind(sentence, SentenceKind.CUSTODIAL));
         assertTrue(data.sentenceKinds().isEmpty(),
@@ -176,5 +208,14 @@ class CapitalSentenceAssignmentTest {
         CustodyRecord custody = data.getCustody(OFFENDER);
         custody.setSentenceKind(SentenceKind.CUSTODIAL);
         assertFalse(custody.isCondemned());
+    }
+
+    @Test
+    void bareMarkCannotPromoteALegacyOrReplayedSentence() {
+        CrimeWorldData data = held(true);
+        UUID sentence = bind(data, guardKilling());
+        assertEquals(SentenceKind.CUSTODIAL, CapitalSentenceService.mark(data, OFFENDER, sentence, false));
+        assertFalse(data.getCustody(OFFENDER).isCondemned());
+        assertTrue(data.sentenceDecision(sentence) == null);
     }
 }

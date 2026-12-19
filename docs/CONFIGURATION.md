@@ -2,8 +2,8 @@
 
 MCA: Crime splits configuration cleanly into server-authoritative common rules and client-side presentation preferences:
 
-- **Common (Server / Authoritative):** `<instance>/config/mcacrime-common.toml` (`549` keys in `0.9.7` across Forge 1.20.1 and NeoForge 1.21.1; `573` total keys including `24` client keys). Controls detection, Karma, Heat, fines, jails, masks, restraints, locks, traps, serious NPC crime, village news, case management, and all mod integrations.
-- **Client (Visual / HUD only):** `<instance>/config/mcacrime-client.toml` (`24` keys). Controls HUD anchoring, colors, nameplate hiding on clients, particle density, and MCA button placement. Clients can never override server enforcement or legal outcomes.
+- **Common (Server / Authoritative):** `<instance>/config/mcacrime-common.toml` (`557` keys in `1.0.1` across Forge 1.20.1 and NeoForge 1.21.1; `591` total keys including `34` client keys). Controls detection, Karma, Heat, fines, jails, masks, restraints, locks, traps, serious NPC crime, village news, case management, and all mod integrations.
+- **Client (Visual / HUD only):** `<instance>/config/mcacrime-client.toml` (`34` keys, including `guiStyle = "CINEMATIC"` and `crime_notifications` HUD settings). Controls UI theme/opacity/motion/sounds, HUD anchoring, colors, nameplate hiding on clients, particle density, and MCA button placement. Clients can never override server enforcement or legal outcomes. Both `COMMON` and `CLIENT` configs canonicalize enum values on load/reload (`1.0.1+`).
 
 Because `mcacrime-common.toml` is registered as `ModConfig.Type.COMMON` (not `SERVER`), Forge and NeoForge do **not** copy it from `defaultconfigs/` on world creation—place your curated `mcacrime-common.toml` directly in `<instance>/config/mcacrime-common.toml` for modpacks and servers.
 
@@ -11,8 +11,8 @@ Because `mcacrime-common.toml` is registered as `ModConfig.Type.COMMON` (not `SE
 
 ## Live Reloading & Persistence
 
-- **Safe hot-reload:** Editing `mcacrime-common.toml` (or running `/crime reload` at permission level `3`, vanilla `/reload`, or changing `/gamerule mcaCrime*`) reloads tuning rules on the next reload pass (`ModConfigEvent.Reloading`), invalidates `CrimeWorldSettings`, and rebroadcasts synced `ServerRules` to online clients. Active timed channeling sessions cleanly revalidate against new limits without corrupting saved players.
-- **Per-world Game Rules precedence:** When `/gamerule mcaCrimeUseWorldRules` is **`true`**, the 18 world-owned game rules below override the matching entries in `mcacrime-common.toml` for that save only! Run `/crime rules status` to see which source (`config` vs `world`) is active.
+- The loader watches the COMMON file. Check `/crime capital show` after saving. Restart if the change was missed. Use `/crime reload` (level 3) or `/reload` for datapacks. World gamerules apply to this save. See [law settings and examples](LAW.md).
+- **Per-world Game Rules precedence:** When `/gamerule mcaCrimeUseWorldRules` is **`true`**, the existing rules below and the [five law overrides](LAW.md) override the matching entries in `mcacrime-common.toml` for that save only! Run `/crime rules status` to see which source (`config` vs `world`) is active.
 - **World-state policies:** Permanent jail provisioning (`LEGACY_TEMPORARY`, `PREFER_PERMANENT`, `PERMANENT_ONLY`) and auto-commissioning live in SavedData (`CrimeWorldData`), controlled via `/crime facility policy` and `/crime facility autocommission`, not TOML.
 
 ---
@@ -33,7 +33,7 @@ Changing `[restraints].preset` between `CUFFED_PARITY` and `BALANCED_VILLAGE` wr
 
 ## Per-World Game Rules (`/gamerule` & `/crime rules`)
 
-Set `mcaCrimeUseWorldRules = true` (or run `/crime rules import` as level `2+`) to manage these `19` registered game rules (`mcaCrimeUseWorldRules` master toggle + `18` per-world justice rules) per save independently of global server TOML files:
+Set `mcaCrimeUseWorldRules = true` (or run `/crime rules import` as level `2+`) to manage these `24` registered game rules (`mcaCrimeUseWorldRules` master toggle + `18` justice rules + [5 capital rules](LAW.md)) per save independently of global server TOML files:
 
 | Game Rule | Type / Range | Default | Corresponding Config Key |
 |---|---|---|---|
@@ -449,7 +449,15 @@ Every section below lists keys verbatim as they appear in `mcacrime-common.toml`
 | `guardMayExecute` | Boolean | Default: `true` | Whether an on-duty enforcement guard may carry out a sentence. Off leaves execution to players only. |
 | `executionDelayTicks` | Integer | Default: `1200` (Range: `0` .. `72000`) | How long an execution order stays valid once armed. A guard arms it on placing the condemned in the device and releases the blade so that it lands at the end of this window: the ceremony, which is the rescue and pardon window, is this value minus the blade's fall and 2 ticks. A player's lever arms the same order and releases the blade at once, with no ceremony. Clemency, rescue, escape, guard death, device destruction or a chunk unload inside it cancels the order and returns the condemned to custody, never to freedom. Never shorter in effect than `detention.guillotineActivationDelayTicks` plus 3 ticks (0.8.0; see below), nor than `detention.gallowsWindupTicks` plus 3 ticks (0.8.0 review). |
 | `requiresExecutionDevice` | Boolean | Default: `true` | Whether a capital sentence needs a real device. May only be `false` while `enabled` is `false`; `/crime validate` refuses any other combination, because a capital sentence with no device requirement is an automatic death. |
-| `guardKillingIsCapital` | Boolean | Default: `true` | The only offence gate there is. Off means no offence qualifies and every sentence is custodial, whatever the Heat, the charge count or the band -- which is what \"never automatic\" means in practice: killing a guard is the sole capital path, and this switch removes even that one. |
+| `guardKillingIsCapital` | `true` | legacy | Read only during migration when neither new list exists. |
+| `lawVersion` | `1` | 1 | Migration marker. |
+| `crimeWhitelist` | four murder IDs | string list | Exact namespaced IDs, #groups or *. Empty matches nothing. |
+| `crimeBlacklist` | `[]` | string list | Deny per case before both eligibility checks. |
+| `heatEnabled` | `false` | boolean | Allow aggregate player Heat to qualify a remaining case. |
+| `heatThreshold` | `500` | 1 to heatMax | Inclusive minimum. Changing this value never enables Heat. |
+| `heatMode` | `OR` | OR, AND, HEAT_ONLY | Combine whitelist and Heat after exclusions. |
+| `heatBasis` | `SENTENCING` | SENTENCING, PRE_SURRENDER | Use adjusted or original Heat. |
+| `lawOverrides` | `[]` | string list | Per-ID and group settings. Later entries win by field. |
 | `npcOffendersEligible` | Boolean | Default: `false` | Whether a villager offender may be capitally sentenced at all. Off by default: an NPC arrest is carried out by another NPC with no player in the loop, and a village that executes its own by itself is a different game than the one this defaults to. |
 | `condemnedEscortTimeoutTicks` | Integer | Default: `2400` (Range: `20` .. `216000`) | How long a guard may spend walking a condemned captive to a device before giving up and returning them to a cell. The captive stays condemned and stays held; only the walk ends. |
 | `executionSiteSearchRadius` | Integer | Default: `48` (Range: `8` .. `128`) | How far a guard looks for an assigned execution site. A site is an explicit facility assignment an operator made, never a guillotine somebody happened to place. |
@@ -838,7 +846,7 @@ Every section below lists keys verbatim as they appear in `mcacrime-common.toml`
 
 | Key | Type | Default & Bounds | Effect / Notes |
 |---|---|---|---|
-| `strictJsonValidation` | Boolean | Default: `false` | Treat any malformed/unknown crime JSON as a hard error (later phases). |
+| `strictJsonValidation` | Boolean | Default: `false` | Abort resource reload on invalid law JSON. Otherwise the last valid law remains active. |
 | `debugLogging` | Boolean | Default: `false` | Verbose DEBUG for MCA access failures, witness selection, custody transitions, and delivery outcomes. Never one line per tick. |
 
 ### `COMMON` — `[integrations]`

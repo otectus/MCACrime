@@ -1427,15 +1427,20 @@ from the list.
 
 ## `[sentencing.capitalPunishment]`
 
-The **only** capital offence is killing a guard. Nothing escalates automatically: no other offence
-qualifies, no timer, circuit, packet or scheduled task ever carries a sentence out, and execution is
-always a deliberate act at a guillotine by a player or an on-duty guard. With no usable guillotine
-the condemned simply stays in custody. `enabled = false` switches the whole feature off.
+Murder charges alone qualify by default. See [law presets and precedence](docs/LAW.md).
 
 | Option | Default | Range | What it does |
 |---|---|---|---|
 | `enabled` | `true` | — | Master switch for the whole feature. Off leaves the guillotine a usable device that never receives a lawful execution order. |
-| `guardKillingIsCapital` | `true` | — | The only offence gate there is. Off means no offence qualifies and every sentence is custodial, whatever the Heat, charge count or band. |
+| `guardKillingIsCapital` | `true` | legacy | Read only during migration when neither new list exists. |
+| `lawVersion` | `1` | 1 | Migration marker. |
+| `crimeWhitelist` | four murder IDs | string list | Exact namespaced IDs, #groups or *. Empty matches nothing. |
+| `crimeBlacklist` | `[]` | string list | Deny per case before both eligibility checks. |
+| `heatEnabled` | `false` | boolean | Allow aggregate player Heat to qualify a remaining case. |
+| `heatThreshold` | `500` | 1 to heatMax | Inclusive minimum. Changing this value never enables Heat. |
+| `heatMode` | `OR` | OR, AND, HEAT_ONLY | Combine whitelist and Heat after exclusions. |
+| `heatBasis` | `SENTENCING` | SENTENCING, PRE_SURRENDER | Use adjusted or original Heat. |
+| `lawOverrides` | `[]` | string list | Per-ID and group settings. Later entries win by field. |
 | `npcOffendersEligible` | `false` | — | Whether a villager offender may be capitally sentenced at all. Off by default: an NPC arrest has no player in the loop. |
 | `executionDelayTicks` | `1200` | `0 … 72000` | How long an execution order stays valid once armed. A guard arms it on placing the condemned in the device and releases the blade so that it lands at the end of this window: the ceremony, which is the rescue and pardon window, is this value minus the blade's fall and 2 ticks. A player's lever arms the same order and releases the blade at once, with no ceremony. Clemency, rescue, escape, guard death, device destruction or a chunk unload inside it cancels the order and returns the condemned to custody, never to freedom. Never shorter in effect than `detention.guillotineActivationDelayTicks` plus 3 ticks (0.8.0; see below), nor than `detention.gallowsWindupTicks` plus 3 ticks (0.8.0 review). |
 | `condemnedEscortTimeoutTicks` | `2400` | `20 … 216000` | How long a guard may spend walking a condemned captive to a device before giving up and returning them to a cell. The captive stays condemned and stays held; only the walk ends. |

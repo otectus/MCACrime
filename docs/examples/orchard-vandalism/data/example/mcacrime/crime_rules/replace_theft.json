@@ -1,0 +1,19 @@
+{
+  "trigger": "mcacrime:theft",
+  "base": "mcacrime:theft",
+  "crime": "example:orchard_vandalism",
+  "priority": 100,
+  "conditions": {
+    "all": [
+      {
+        "permitted": false
+      },
+      {
+        "block": "minecraft:barrel"
+      },
+      {
+        "inSettlement": true
+      }
+    ]
+  }
+}

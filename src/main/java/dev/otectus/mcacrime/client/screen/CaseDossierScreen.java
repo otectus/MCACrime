@@ -119,18 +119,18 @@ public final class CaseDossierScreen extends Screen {
         int resolutionRgb = PanelColours.resolution(row.resolution());
 
         CrimeRowWidget widget = new CrimeRowWidget(
-                Component.translatable(crimeKey(row)),
+                dev.otectus.mcacrime.network.ServerRulesView.crime(row.crimeType()),
                 resolutionRgb,
                 Component.translatable(resolutionKey(row.resolution())),
                 open ? PanelColours.onPanel(resolutionRgb) : PanelColours.TEXT_DISABLED,
                 open,
                 null);
-        widget.setTooltip(Tooltip.create(describe(row), Component.translatable(crimeKey(row))));
+        widget.setTooltip(Tooltip.create(describe(row), dev.otectus.mcacrime.network.ServerRulesView.crime(row.crimeType())));
         return widget;
     }
 
     private static Component describe(CaseLedgerS2CPacket.Row row) {
-        MutableComponent body = Component.translatable(crimeKey(row));
+        MutableComponent body = dev.otectus.mcacrime.network.ServerRulesView.crime(row.crimeType());
         body.append("\n").append(Component.translatable(resolutionKey(row.resolution()))
                 .withStyle(s -> s.withColor(PanelColours.resolution(row.resolution()))));
         body.append("\n").append(Component.translatable(row.witnessed()
@@ -223,9 +223,6 @@ public final class CaseDossierScreen extends Screen {
                 panelLeft + 8, panelTop + 34, maxLineW, PanelColours.TEXT_DISABLED);
     }
 
-    private static String crimeKey(CaseLedgerS2CPacket.Row row) {
-        return "crime." + row.crimeType().getNamespace() + "." + row.crimeType().getPath();
-    }
 
     private static String resolutionKey(Resolution resolution) {
         return "gui.mcacrime.resolution." + resolution.name().toLowerCase(Locale.ROOT);

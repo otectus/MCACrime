@@ -276,6 +276,7 @@ public final class DamageIncidentService {
         context.put(dev.otectus.mcacrime.ledger.CrimeContext.DAMAGE_ATTRIBUTION,
                 hit.source.getEntity() != hit.actor ? "tame_owner"
                         : hit.source.getDirectEntity() != hit.actor ? "projectile_or_indirect" : "direct");
+        context.put("damage_outcome", lethal ? "kill" : "harm");
         return IncidentService.commitPlayer(hit.id, player, crime, hit.victim, hit.level, WitnessResult.none(),
                 "damage", context).isPresent();
     }

@@ -88,9 +88,9 @@ public final class CapitalSentenceGameTests {
         clear(helper);
 
         CrimeRecord killing = guardKilling(offender);
-        UUID sentence = arrest(helper, data, offender, killing);
+        UUID sentence = arrest(helper, data, offender, killing, true);
 
-        helper.assertTrue(CapitalSentenceService.mark(data, offender, sentence, false)
+        helper.assertTrue(CapitalSentenceService.mark(data, offender, sentence, false, 0L, 0L, true)
                         == SentenceKind.CAPITAL,
                 "killing a guard did not produce a capital sentence");
         helper.assertTrue(CapitalSentenceService.condemned(level.getServer(), offender),
@@ -181,7 +181,7 @@ public final class CapitalSentenceGameTests {
             UUID condemnedId = condemned.getUUID();
             ServerPlayer executioner = mockPlayer(helper);
 
-            UUID sentence = arrest(helper, data, condemnedId, guardKilling(condemnedId));
+            UUID sentence = arrest(helper, data, condemnedId, guardKilling(condemnedId), false);
             data.setSentenceKind(sentence, SentenceKind.CAPITAL);
             data.getCustody(condemnedId).setSentenceKind(SentenceKind.CAPITAL);
             helper.assertTrue(CapitalSentenceService.condemned(level.getServer(), condemnedId),
@@ -240,7 +240,7 @@ public final class CapitalSentenceGameTests {
             LivingEntity guard = pig(helper, new BlockPos(3, 1, 2));
             UUID condemnedId = condemned.getUUID();
 
-            UUID sentence = arrest(helper, data, condemnedId, guardKilling(condemnedId));
+            UUID sentence = arrest(helper, data, condemnedId, guardKilling(condemnedId), false);
             data.setSentenceKind(sentence, SentenceKind.CAPITAL);
             data.getCustody(condemnedId).setSentenceKind(SentenceKind.CAPITAL);
 
@@ -281,9 +281,9 @@ public final class CapitalSentenceGameTests {
 
     /** Lawful custody plus a bound sentence, which is what an arrest leaves behind. */
     private static UUID arrest(GameTestHelper helper, CrimeWorldData data, UUID offender,
-                               CrimeRecord charge) {
+                               CrimeRecord charge, boolean player) {
         ServerLevel level = helper.getLevel();
-        helper.assertTrue(CustodyService.captureLawful(data, offender, false, CustodyOwner.guard(GUARD),
+        helper.assertTrue(CustodyService.captureLawful(data, offender, player, CustodyOwner.guard(GUARD),
                         level.getGameTime(), BlockPos.ZERO, level.dimension().location()).ok(),
                 "the offender could not be taken into lawful custody");
         data.addRecord(charge);

@@ -288,7 +288,8 @@ public final class CondemnedEscortService {
         ServerLevel level = captive == null ? null : (ServerLevel) captive.level();
         long now = server.overworld().getGameTime();
 
-        if (!CapitalSentenceService.condemned(server, captiveId)) {
+        if (!ExecutionAuthorization.featureEnabled() || !ExecutionAuthorization.guardMayExecute()
+                || !CapitalSentenceService.condemned(server, captiveId)) {
             // Pardoned or commuted while the pair were walking. Nobody dies; the walk simply stops.
             end(server, captiveId, escort, "clemency");
             return;

@@ -149,7 +149,7 @@ dependencies {
     locksPublishedProbe 'curse.maven:locks-reforged-1467684:9400848'
 
     // Native menu adapter only. The real Locks mod owns its classes at runtime.
-    def locksClasses = file(project.findProperty('locksClasses') ?: "${projectDir}/../Locks_Reforged_1.21.1/build/classes/java/main")
+    def locksClasses = file(project.findProperty('locksClasses') ?: "${projectDir}/../../LocksReforged/neoforge-1.21.1/build/classes/java/main")
     if (locksClasses.exists()) {
         compileOnly files(locksClasses)
     } else if (project.hasProperty('requireLocks')) {
@@ -581,6 +581,7 @@ def apiReadModel = [
         'dev/otectus/mcacrime/job/OccupationSource',
         'dev/otectus/mcacrime/job/OccupationStatus',
         'dev/otectus/mcacrime/ledger/CapitalSentenceService',
+        'dev/otectus/mcacrime/ledger/CapitalPolicy',
         'dev/otectus/mcacrime/ledger/CrimeRecord',
         'dev/otectus/mcacrime/ledger/CrimeResolutionEntry',
         'dev/otectus/mcacrime/ledger/Resolution',

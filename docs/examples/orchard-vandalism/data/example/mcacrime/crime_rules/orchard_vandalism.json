@@ -1,0 +1,22 @@
+{
+  "trigger": "mcacrime:block_break",
+  "crime": "example:orchard_vandalism",
+  "priority": 50,
+  "conditions": {
+    "all": [
+      {
+        "actor": "player"
+      },
+      {
+        "block": "#example:orchard_blocks"
+      },
+      {
+        "inSettlement": true
+      },
+      {
+        "dimension": "minecraft:overworld"
+      }
+    ]
+  },
+  "cooldownTicks": 20
+}

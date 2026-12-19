@@ -135,6 +135,12 @@ public final class JusticeService {
         List<CrimeRecord> cases = new ArrayList<>();
         EnumSet<LegalDecision.Basis> basis = EnumSet.noneOf(LegalDecision.Basis.class);
         for (CrimeRecord record : data.actionableFor(offender)) {
+            if (!dev.otectus.mcacrime.config.LawOverrides.flag(record.type(), "guard", true)) continue;
+            // Count-only evidence mode cannot turn a concealed identity into a public one.
+            if ("true".equals(record.context().get(dev.otectus.mcacrime.ledger.CrimeContext.MASKED))) {
+                var metadata = data.store(dev.otectus.mcacrime.ledger.CaseManagementStore.class).metadata(record.id());
+                if (metadata == null || !metadata.publiclyIdentified()) continue;
+            }
             String detection = record.context().get("detection");
             LegalDecision.Basis reason = !settings.observations() ? LegalDecision.Basis.LEGACY_CASE
                     : "command".equals(detection) || "jailbreak".equals(detection)

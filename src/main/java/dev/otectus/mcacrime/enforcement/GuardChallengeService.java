@@ -356,7 +356,8 @@ public final class GuardChallengeService {
         player.sendSystemMessage(Component.translatable("mcacrime.challenge.charges_header", open.size()));
         for (CrimeRecord record : open.stream().limit(8).toList()) {
             player.sendSystemMessage(Component.translatable("mcacrime.challenge.charge_row",
-                    Component.translatable("crime.mcacrime." + record.type().getPath())));
+                    Component.translatableWithFallback(dev.otectus.mcacrime.crime.type.CrimeTypeRegistry.translationKey(record.type()),
+                            dev.otectus.mcacrime.crime.type.CrimeTypeRegistry.display(record.type()))));
         }
         if (challenge.canPay()) {
             player.sendSystemMessage(Component.translatable("mcacrime.challenge.total_due",

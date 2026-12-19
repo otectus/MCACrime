@@ -2,7 +2,7 @@
 
 **MCA: Crime** (`mcacrime`) adds a complete law, justice, custody, disguise, lock-security, and criminal underworld simulation on top of **MCA Reborn** villages. Villagers notice, remember, investigate, gossip, flee, testify, or summon Town Guards, while players can live as honest deputies, petty pickpockets, masked highwaymen, or hunted outlaws.
 
-Every subsystem runs server-side with live configuration syncing (`protocol "26"`), a craftable **Field Guide**, optional deep integration with companion MCA & RPG mods, and full per-world rule overrides.
+Every subsystem runs server-side with live configuration syncing (`protocol "27"`), the **`CINEMATIC`** medieval-fantasy UI theme (switchable live to `VANILLA` via `guiStyle`), consolidated legal HUD notifications (`crime_notifications`), a craftable **Field Guide**, optional deep integration with companion MCA & RPG mods, and full per-world rule overrides.
 
 ---
 
@@ -12,7 +12,7 @@ Every subsystem runs server-side with live configuration syncing (`protocol "26"
 
 | Requirement | Minecraft 1.20.1 (Forge) | Minecraft 1.21.1 (NeoForge) | Side |
 |---|---|---|---|
-| **Mod Version** | `0.9.7` | `0.9.7` | Both |
+| **Mod Version** | `1.0.1` | `1.0.1` | Both |
 | **Java** | Java 17 | Java 21 | Both |
 | **Mod Loader** | Minecraft Forge `47.4.10+` (`[47,)`) | NeoForge `21.1.248+` (`[21.1.248,21.2)`) | Both |
 | **MCA Reborn (`mca`)** | `[7.6, 8)` *(7.6.20–7.7.2 probed; 7.6 requires Architectury)* | `[7.7, 8)` *(7.7.0–7.8.0-beta.1 probed; 7.7.36+ floor-footprint Blueprint scan; no Architectury required)* | Both |

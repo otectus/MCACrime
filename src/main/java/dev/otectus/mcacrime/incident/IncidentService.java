@@ -111,8 +111,36 @@ public final class IncidentService {
             @Nullable Long karmaOverride, @Nullable Long heatOverride,
             @Nullable ObservationSnapshot snapshot, @Nullable IncidentContext incidentContext) {
         if (!available(level) || offender == null || offender.getServer() != level.getServer()) return Optional.empty();
+        if (!CrimeTypeRegistry.enabled(crimeId)) return Optional.empty();
+        var choices = CrimeTypeRegistry.classify(incidentId, offender, victim, level, crimeId,
+                detection, incidentContext, provenance, snapshot);
+        Optional<CrimeRecordView> primary = Optional.empty();
+        for (var choice : choices) {
+            boolean original = choice.type().equals(crimeId);
+            var facts = new LinkedHashMap<>(provenance);
+            if (!choice.rule().isEmpty()) {
+                facts.put("rule", choice.rule());
+                facts.put("base", crimeId.toString());
+                facts.put("operation", incidentId.toString());
+            }
+            var result = commitSelected(choice.incident(), offender, choice.type(), victim, level,
+                    witnesses, detection, facts, original ? karmaOverride : null, original ? heatOverride : null,
+                    choice.observation(), incidentContext);
+            if (choice.incident().equals(incidentId)) {
+                if (result.isEmpty()) return result;
+                primary = result;
+            }
+        }
+        return primary;
+    }
+
+    private static Optional<CrimeRecordView> commitSelected(UUID incidentId, ServerPlayer offender,
+            ResourceLocation crimeId, @Nullable LivingEntity victim, ServerLevel level,
+            WitnessResult witnesses, String detection, Map<String, String> provenance,
+            @Nullable Long karmaOverride, @Nullable Long heatOverride,
+            @Nullable ObservationSnapshot snapshot, @Nullable IncidentContext incidentContext) {
         var type = CrimeTypeRegistry.getOrBuiltin(crimeId).orElse(null);
-        if (type == null) return Optional.empty();
+        if (type == null || !CrimeTypeRegistry.enabled(crimeId)) return Optional.empty();
         CrimeAwareness awareness = "mug_attempt".equals(detection) ? CrimeAwareness.robbery() : type.awareness();
         WitnessResult effective = snapshot != null ? snapshot.witnesses()
                 : "command".equals(detection) || "jailbreak".equals(detection)
@@ -187,10 +215,29 @@ public final class IncidentService {
             ResourceLocation crimeId, @Nullable LivingEntity victim, ServerLevel level, String detection,
             Set<CrimeFlag> flags) {
         if (!available(level) || offender == null || offender.level() != level) return Optional.empty();
+        if (!CrimeTypeRegistry.enabled(crimeId)) return Optional.empty();
+        Optional<CrimeRecordView> primary = Optional.empty();
+        for (var choice : CrimeTypeRegistry.classify(incidentId, offender, victim, level, crimeId,
+                detection, null, Map.of(), null)) {
+            var result = commitSelectedNpc(choice, offender, victim, level, detection, flags);
+            if (choice.incident().equals(incidentId)) {
+                if (result.isEmpty()) return result;
+                primary = result;
+            }
+        }
+        return primary;
+    }
+
+    private static Optional<CrimeRecordView> commitSelectedNpc(CrimeTypeRegistry.Choice choice, LivingEntity offender,
+            @Nullable LivingEntity victim, ServerLevel level, String detection, Set<CrimeFlag> flags) {
+        UUID incidentId = choice.incident();
+        ResourceLocation crimeId = choice.type();
         var type = CrimeTypeRegistry.getOrBuiltin(crimeId).orElse(null);
-        if (type == null) return Optional.empty();
-        var effective = WitnessChecker.resolve(level, offender, victim, type.awareness());
+        if (type == null || !CrimeTypeRegistry.enabled(crimeId)) return Optional.empty();
+        var effective = choice.observation() != null ? choice.observation().witnesses()
+                : WitnessChecker.resolve(level, offender, victim, type.awareness());
         var context = context(victim, effective, detection);
+        if (!choice.rule().isEmpty()) context.put("rule", choice.rule());
         context.put(CrimeContext.OFFENDER_KIND, "npc");
         context.put(CrimeContext.FLAGS, CrimeFlag.encode(flags == null || flags.isEmpty()
                 ? java.util.EnumSet.noneOf(CrimeFlag.class) : java.util.EnumSet.copyOf(flags)));
@@ -215,11 +262,30 @@ public final class IncidentService {
             Set<UUID> capturedWitnesses, String detection, Set<CrimeFlag> flags) {
         if (!available(level) || incidentId == null || offenderId == null || victimId == null
                 || crimeId == null || dimension == null || location == null
-                || CrimeTypeRegistry.getOrBuiltin(crimeId).isEmpty()) return Optional.empty();
+                || !CrimeTypeRegistry.enabled(crimeId)) return Optional.empty();
+        Optional<CrimeRecordView> primary = Optional.empty();
+        for (var choice : CrimeTypeRegistry.receipt(incidentId, offenderId, crimeId, level, location, authority)) {
+            var view = recordReceipt(level, choice, offenderId, victimId, dimension, location, observedAt, authority,
+                    capturedWitnesses, detection, flags, incidentId, crimeId);
+            if (choice.incident().equals(incidentId)) {
+                if (view.isEmpty()) return view;
+                primary = view;
+            }
+        }
+        return primary;
+    }
+
+    private static Optional<CrimeRecordView> recordReceipt(ServerLevel level, CrimeTypeRegistry.Choice choice,
+            UUID offenderId, UUID victimId, ResourceLocation dimension, BlockPos location, long observedAt,
+            @Nullable CrimeCommunityKey authority, Set<UUID> capturedWitnesses, String detection,
+            Set<CrimeFlag> flags, UUID operation, ResourceLocation base) {
+        var incidentId = choice.incident();
+        var crimeId = choice.type();
         Set<UUID> witnesses = new TreeSet<>();
         witnesses.add(victimId);
         if (capturedWitnesses != null) witnesses.addAll(capturedWitnesses);
         Map<String, String> context = new LinkedHashMap<>();
+        provenance(context, choice, operation, base);
         context.put(CrimeContext.DETECTION, detection == null ? "npc_snapshot" : detection);
         context.put(CrimeContext.OFFENDER_KIND, "npc");
         context.put(CrimeContext.VICTIM_ROLE, "player");
@@ -252,28 +318,45 @@ public final class IncidentService {
      */
     public static Optional<CrimeRecordView> commitRansom(UUID demandId, ServerPlayer captor,
             LivingEntity victim, ServerLevel level, long amount) {
-        if (!available(level)) return Optional.empty();
-        var context = context(victim, WitnessResult.none(), "ransom");
-        context.put(CrimeContext.RANSOM_ID, demandId.toString());
-        CrimeRecord record = record(demandId, captor, victim, CrimeIds.EXTORTION, level,
-                WitnessResult.none(), 0, 0, amount, context);
-        return commitPrepared(CrimeWorldData.get(level.getServer()), record, () -> {}, () -> {},
-                () -> CrimeIntegrationHooks.onCommitted(level.getServer(), record.view()));
+        return ransom(demandId, captor, victim, level, amount, false);
     }
 
     /** Audit fact for a paid NPC-captor ransom (freed first; NPC offender flagged). */
     public static Optional<CrimeRecordView> commitNpcRansom(UUID demandId, LivingEntity captor,
             LivingEntity victim, ServerLevel level, long amount) {
-        if (!available(level) || captor == null) return Optional.empty();
-        var context = context(victim, WitnessResult.none(), "ransom");
-        context.put(CrimeContext.RANSOM_ID, demandId.toString());
-        context.put(dev.otectus.mcacrime.ledger.CrimeFlag.CONTEXT_KEY,
-                dev.otectus.mcacrime.ledger.CrimeFlag.encode(
-                        java.util.EnumSet.of(dev.otectus.mcacrime.ledger.CrimeFlag.NPC_OFFENDER)));
-        CrimeRecord record = record(demandId, captor, victim, CrimeIds.EXTORTION, level,
-                WitnessResult.none(), 0, 0, amount, context);
-        return commitPrepared(CrimeWorldData.get(level.getServer()), record, () -> {}, () -> {},
-                () -> CrimeIntegrationHooks.onCommitted(level.getServer(), record.view()));
+        return ransom(demandId, captor, victim, level, amount, true);
+    }
+
+    private static void provenance(Map<String, String> context, CrimeTypeRegistry.Choice choice,
+                                   UUID operation, ResourceLocation base) {
+        if (choice.rule().isEmpty()) return;
+        context.put("rule", choice.rule());
+        context.put("base", base.toString());
+        context.put("operation", operation.toString());
+    }
+
+    private static Optional<CrimeRecordView> ransom(UUID demandId, LivingEntity captor, LivingEntity victim,
+                                                    ServerLevel level, long amount, boolean npc) {
+        if (!available(level) || captor == null || !CrimeTypeRegistry.enabled(CrimeIds.EXTORTION))
+            return Optional.empty();
+        Optional<CrimeRecordView> primary = Optional.empty();
+        for (var choice : CrimeTypeRegistry.classify(demandId, captor, victim, level, CrimeIds.EXTORTION,
+                "ransom", null, Map.of(), new ObservationSnapshot(WitnessResult.none(), false, level.getGameTime()))) {
+            var context = context(victim, WitnessResult.none(), "ransom");
+            context.put(CrimeContext.RANSOM_ID, demandId.toString());
+            provenance(context, choice, demandId, CrimeIds.EXTORTION);
+            if (npc) context.put(CrimeFlag.CONTEXT_KEY, CrimeFlag.encode(java.util.EnumSet.of(CrimeFlag.NPC_OFFENDER)));
+            boolean original = choice.incident().equals(demandId);
+            CrimeRecord record = record(choice.incident(), captor, victim, choice.type(), level,
+                    WitnessResult.none(), 0, 0, original ? amount : 0, context);
+            var view = commitPrepared(CrimeWorldData.get(level.getServer()), record, () -> {}, () -> {},
+                    () -> CrimeIntegrationHooks.onCommitted(level.getServer(), record.view()));
+            if (original) {
+                if (view.isEmpty()) return view;
+                primary = view;
+            }
+        }
+        return primary;
     }
 
     /**

@@ -137,6 +137,8 @@ public final class CrimeWorldData extends SavedData {
     private static final int MAX_LOCKS = 8192;
     /** One row per capital sentence ever handed down. Custodial sentences write no row at all. */
     private static final int MAX_SENTENCE_KINDS = 4096;
+    /** One immutable eligibility decision per sentence, including custodial decisions. */
+    private static final int MAX_SENTENCE_DECISIONS = 4096;
     /** Rows kept in one archive section. Bounded: the archive is written by migration, not gameplay. */
     private static final int MAX_ARCHIVE_ENTRIES = 4096;
     private final Map<UUID, ReconciliationDecision> reconciliationDecisions = new LinkedHashMap<>();
@@ -364,6 +366,9 @@ public final class CrimeWorldData extends SavedData {
      * every sentence in a world written before this release was.
      */
     private final Map<UUID, dev.otectus.mcacrime.ledger.SentenceKind> sentenceKinds =
+            new LinkedHashMap<>();
+    /** Immutable first-bind decisions; custodial results are retained to block replay upgrades. */
+    private final Map<UUID, dev.otectus.mcacrime.ledger.CapitalPolicy.Decision> sentenceDecisions =
             new LinkedHashMap<>();
     /**
      * The schema whose one-time reconciliation has already run against this store.
@@ -919,8 +924,8 @@ public final class CrimeWorldData extends SavedData {
             return new ArrayList<>();
         }
         List<CrimeRecord> out = new ArrayList<>();
-        for (CrimeRecord record : actionableFor(offender)) {
-            if (sentenceId.equals(record.sentenceId())) {
+        for (CrimeRecord record : recordsForSentence(sentenceId)) {
+            if (record.actionable() && offender.equals(record.offender())) {
                 out.add(record);
             }
         }
@@ -2942,6 +2947,45 @@ public final class CrimeWorldData extends SavedData {
         return Map.copyOf(sentenceKinds);
     }
 
+    @Nullable
+    public dev.otectus.mcacrime.ledger.CapitalPolicy.Decision sentenceDecision(@Nullable UUID sentenceId) {
+        return sentenceId == null ? null : sentenceDecisions.get(sentenceId);
+    }
+
+    /** Records the one immutable first-bind decision and, when applicable, the executable kind. */
+    public boolean recordSentenceDecision(@Nullable UUID sentenceId,
+                                          @Nullable dev.otectus.mcacrime.ledger.CapitalPolicy.Decision decision) {
+        if (sentenceId == null || decision == null || frozen()) return false;
+        dev.otectus.mcacrime.ledger.CapitalPolicy.Decision existing = sentenceDecisions.get(sentenceId);
+        if (existing != null) return existing.equals(decision);
+        trimOrphanedSentenceDecisions();
+        if (atCapacity(sentenceDecisions, sentenceId, MAX_SENTENCE_DECISIONS, "sentence decision")) return false;
+        if (decision.capital() && atCapacity(sentenceKinds, sentenceId, MAX_SENTENCE_KINDS, "sentence kind")) return false;
+        sentenceDecisions.put(sentenceId, decision);
+        if (decision.capital()) sentenceKinds.put(sentenceId, dev.otectus.mcacrime.ledger.SentenceKind.CAPITAL);
+        setDirty();
+        return true;
+    }
+
+    /** Retain auditable decisions while their cases or custody survive; reclaim only true orphans. */
+    private void trimOrphanedSentenceDecisions() {
+        if (sentenceDecisions.size() < MAX_SENTENCE_DECISIONS) return;
+        Set<UUID> live = new HashSet<>();
+        custody.values().forEach(held -> live.add(held.getSentenceId()));
+        if (sentenceDecisions.keySet().removeIf(id -> !casesBySentenceId.containsKey(id) && !live.contains(id))) {
+            setDirty();
+            return;
+        }
+        var rows = sentenceDecisions.keySet().iterator();
+        while (rows.hasNext() && sentenceDecisions.size() > MAX_SENTENCE_DECISIONS - 128) {
+            UUID id = rows.next();
+            if (!live.contains(id) && recordsForSentence(id).stream().noneMatch(CrimeRecord::actionable)) {
+                rows.remove();
+                setDirty();
+            }
+        }
+    }
+
     /**
      * The schema whose one-time reconciliation has already run here. 0 means none has.
      *
@@ -3063,6 +3107,9 @@ public final class CrimeWorldData extends SavedData {
         if (!kindTag.isEmpty()) {
             tag.put("sentenceKinds", kindTag);
         }
+        CompoundTag decisionTag = new CompoundTag();
+        sentenceDecisions.forEach((sentenceId, decision) -> decisionTag.put(sentenceId.toString(), saveSentenceDecision(decision)));
+        if (!decisionTag.isEmpty()) tag.put("sentenceDecisions", decisionTag);
 
         CompoundTag profileTag = new CompoundTag();
         villagerProfiles.forEach((uuid, profile) -> profileTag.put(uuid.toString(), profile.save()));
@@ -3398,6 +3445,17 @@ public final class CrimeWorldData extends SavedData {
                 }
             } catch (RuntimeException e) {
                 data.quarantine("sentence kind: " + e.getMessage(), kindTag);
+            }
+        }
+        CompoundTag decisionTag = tag.getCompound("sentenceDecisions");
+        for (String key : decisionTag.getAllKeys()) {
+            try {
+                dev.otectus.mcacrime.ledger.CapitalPolicy.Decision decision = loadSentenceDecision(decisionTag.getCompound(key));
+                if (decision != null && data.sentenceDecisions.size() < MAX_SENTENCE_DECISIONS) {
+                    data.sentenceDecisions.put(UUID.fromString(key), decision);
+                }
+            } catch (RuntimeException e) {
+                data.quarantine("sentence decision: " + e.getMessage(), decisionTag.getCompound(key));
             }
         }
 
@@ -3919,5 +3977,35 @@ public final class CrimeWorldData extends SavedData {
                     "", victimName, "", false, false, 0L, 0L, 0L, false, 0);
             caseManagementStore.backfillMetadataOnLoad(meta);
         }
+    }
+
+    private static CompoundTag saveSentenceDecision(dev.otectus.mcacrime.ledger.CapitalPolicy.Decision decision) {
+        CompoundTag tag = new CompoundTag();
+        tag.putBoolean("capital", decision.capital());
+        tag.putString("reason", decision.reason());
+        ListTag cases = new ListTag();
+        for (UUID id : decision.cases()) cases.add(net.minecraft.nbt.StringTag.valueOf(id.toString()));
+        tag.put("cases", cases);
+        if (decision.heat() != null) tag.putLong("heat", decision.heat());
+        tag.putBoolean("hasHeat", decision.heat() != null);
+        tag.putLong("threshold", decision.threshold());
+        tag.putString("mode", decision.mode());
+        tag.putString("basis", decision.basis());
+        tag.putInt("revision", decision.revision());
+        tag.putString("crime", decision.crime());
+        return tag;
+    }
+
+    @Nullable
+    private static dev.otectus.mcacrime.ledger.CapitalPolicy.Decision loadSentenceDecision(CompoundTag tag) {
+        if (tag == null || !tag.contains("reason")) return null;
+        List<UUID> cases = new ArrayList<>();
+        for (Tag entry : tag.getList("cases", Tag.TAG_STRING)) {
+            try { cases.add(UUID.fromString(entry.getAsString())); } catch (IllegalArgumentException ignored) { }
+        }
+        Long heat = tag.getBoolean("hasHeat") ? tag.getLong("heat") : null;
+        return new dev.otectus.mcacrime.ledger.CapitalPolicy.Decision(tag.getBoolean("capital"),
+                tag.getString("reason"), List.copyOf(cases), heat, tag.getLong("threshold"),
+                tag.getString("mode"), tag.getString("basis"), tag.getInt("revision"), tag.getString("crime"));
     }
 }

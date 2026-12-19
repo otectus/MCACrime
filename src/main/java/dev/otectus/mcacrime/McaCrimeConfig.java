@@ -384,6 +384,12 @@ public final class McaCrimeConfig {
         public final ModConfigSpec.IntValue executionDelayTicks;
         public final ModConfigSpec.BooleanValue requiresExecutionDevice;
         public final ModConfigSpec.BooleanValue guardKillingIsCapital;
+        public final ModConfigSpec.ConfigValue<List<? extends String>> lawOverrides;
+        public final ModConfigSpec.IntValue capitalLawVersion;
+        public final ModConfigSpec.ConfigValue<List<String>> capitalWhitelist, capitalBlacklist;
+        public final ModConfigSpec.BooleanValue capitalHeatEnabled;
+        public final ModConfigSpec.ConfigValue<Integer> capitalHeatThreshold;
+        public final ModConfigSpec.ConfigValue<String> capitalHeatMode, capitalHeatBasis;
         public final ModConfigSpec.BooleanValue npcOffendersEligible;
         public final ModConfigSpec.IntValue condemnedEscortTimeoutTicks;
         public final ModConfigSpec.IntValue executionSiteSearchRadius;
@@ -1684,6 +1690,9 @@ public final class McaCrimeConfig {
                             "packet or scheduled task carries out a sentence, and the device acts only while a",
                             "live execution authorisation names this subject, this device and this actor.")
                     .push("sentencing").push("capitalPunishment");
+            lawOverrides = b.comment("Owner overrides in priority order, e.g. #example:property fineMultiplier=1.5.",
+                            "Last matching field wins. See docs/LAW.md for fields.")
+                    .defineListAllowEmpty("lawOverrides", List.<String>of(), value -> value instanceof String);
             capitalPunishmentEnabled = b.comment(
                     "Master switch for the whole feature. Off leaves the guillotine a usable device that",
                     "never receives a lawful execution order.")
@@ -1705,12 +1714,23 @@ public final class McaCrimeConfig {
                     "while enabled is false; ConfigValidator refuses any other combination, because a",
                     "capital sentence with no device requirement is an automatic death.")
                     .define("requiresExecutionDevice", true);
-            guardKillingIsCapital = b.comment(
-                    "The only offence gate there is. Off means no offence qualifies and every sentence is",
-                    "custodial, whatever the Heat, the charge count or the band -- which is what \"never",
-                    "automatic\" means in practice: killing a guard is the sole capital path, and this",
-                    "switch removes even that one.")
+            guardKillingIsCapital = b.comment("Legacy migration input only. Use crimeWhitelist after upgrade.")
                     .define("guardKillingIsCapital", true);
+            capitalLawVersion = b.comment("Migration marker. Leave at 1.").defineInRange("lawVersion", 1, 1, 1);
+            // Validate the entire policy together. Loader list correction can silently remove denials.
+            capitalWhitelist = b.comment("Exact crime IDs, #namespace:group or *. Empty matches no crime.")
+                    .define("crimeWhitelist", List.of("mcacrime:kill_villager", "mcacrime:kill_guard",
+                            "mcacrime:mugging_murder", "mcacrime:murder_player"), value -> value != null);
+            capitalBlacklist = b.comment("Exclude each matching case from both routes. Other charges can still qualify using aggregate Heat.")
+                    .define("crimeBlacklist", List.<String>of(), value -> value != null);
+            capitalHeatEnabled = b.comment("Allow aggregate player Heat to qualify an eligible case at first binding.")
+                    .define("heatEnabled", false);
+            capitalHeatThreshold = b.comment("Inclusive minimum Heat, 1 through heatMax. Changing this never activates Heat.")
+                    .define("heatThreshold", 500, value -> value != null);
+            capitalHeatMode = b.comment("OR, AND or HEAT_ONLY. Ignored while heatEnabled is false.")
+                    .define("heatMode", "OR", value -> value != null);
+            capitalHeatBasis = b.comment("SENTENCING uses surrender-adjusted Heat. PRE_SURRENDER uses the original value.")
+                    .define("heatBasis", "SENTENCING", value -> value != null);
             npcOffendersEligible = b.comment(
                     "Whether a villager offender may be capitally sentenced at all. Off by default: an NPC",
                     "arrest is carried out by another NPC with no player in the loop, and a village that",
@@ -2594,7 +2614,7 @@ public final class McaCrimeConfig {
             b.pop();
 
             b.push("debug");
-            strictJsonValidation = b.comment("Treat any malformed/unknown crime JSON as a hard error (later phases).")
+            strictJsonValidation = b.comment("Fail the resource reload on invalid law JSON. Otherwise retain the last valid law and report errors.")
                     .define("strictJsonValidation", false);
             debugLogging = b.define("debugLogging", false);
             b.pop();

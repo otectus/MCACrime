@@ -193,11 +193,10 @@ public final class CrimeHelpPages {
         lines.add(Line.everyone(t("mcacrime.help.guillotine.4")));
         lines.add(Line.everyone(t("mcacrime.help.guillotine.5", ExecutionAuthorization.bladeTicks())));
         lines.add(Line.everyone(t("mcacrime.help.guillotine.6")));
-        boolean guardKilling = read(() -> McaCrimeConfig.COMMON.guardKillingIsCapital.get(), true);
-        lines.add(Line.everyone(t(guardKilling ? "mcacrime.help.guillotine.7" : "mcacrime.help.guillotine.7.off")));
+        lines.add(Line.everyone(t("mcacrime.help.guillotine.7")));
         boolean npc = read(() -> McaCrimeConfig.COMMON.npcOffendersEligible.get(), false);
         lines.add(Line.everyone(t("mcacrime.help.guillotine.8",
-                onOff(() -> McaCrimeConfig.COMMON.capitalPunishmentEnabled.get(), true),
+                onOff(() -> dev.otectus.mcacrime.ledger.CapitalPolicy.masterEnabled(), true),
                 onOff(() -> McaCrimeConfig.COMMON.guillotineEnabled.get(), true),
                 t(npc ? "mcacrime.help.npc.can" : "mcacrime.help.npc.cannot"))));
         lines.add(Line.everyone(t("mcacrime.help.guillotine.9", ExecutionAuthorization.windowTicks())));

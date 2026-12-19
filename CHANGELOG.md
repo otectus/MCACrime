@@ -5,7 +5,15 @@ All notable changes to MCA: Crime.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.0.1] - 2026-12-14
+## [1.0.1] - 2026-12-19
+
+### New law and sentencing options
+
+- Murder of a villager, killing a guard, lethal mugging and unlawful player murder now qualify by default. PvP law remains optional.
+- Choose charges or groups, exclude exceptions, or enable a minimum Heat requirement. Heat starts off.
+- Review the law with `/crime capital show`. Operators can preview mixed cases and surrender, and inspect the reason behind a sentence.
+- Add offenses through server datapacks, tune their consequences and give players readable names without requiring a resource pack.
+- Existing sentences retain their decisions. Servers that switched off the old guard rule keep an empty eligibility list.
 
 ### Fixed
 - **MCA: Reputation integration write-probe NPE (`compat/reputation/CrimeReputationCompat`):** Replaced `McaReputationApi.resolve(null, ...)` inside `writesAccepted()` with a cached reflective `McaReputationApi.isIntegrationEnabled(SOURCE)` probe that falls back cleanly to `McaReputationConfig.crimeIntegrationEnabled()` (and then `McaReputationApi.isEnabled()` on older Reputation builds), eliminating `[MCA: Reputation] resolve() failed for player null incident null` `NullPointerException` log spam when running alongside `MCA: Reputation 0.7.0`.

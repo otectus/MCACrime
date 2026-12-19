@@ -48,6 +48,8 @@ public final class McaCrime {
 
     public McaCrime(IEventBus modBus, ModContainer container) {
         dev.otectus.mcacrime.config.CrimeGameRules.register();
+        dev.otectus.mcacrime.config.CapitalMigration.beforeRegistration(
+                net.neoforged.fml.loading.FMLPaths.CONFIGDIR.get().resolve("mcacrime-common.toml"));
         container.registerConfig(ModConfig.Type.COMMON, McaCrimeConfig.COMMON_SPEC);
         container.registerConfig(ModConfig.Type.CLIENT, McaCrimeConfig.CLIENT_SPEC);
 

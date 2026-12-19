@@ -651,14 +651,16 @@ public final class CaseLifecycleService {
             }
         }
 
+        // Dismissal can remove the final supporting charge. Never retry under a changed law.
         if (CapitalSentenceService.condemned(server, offender)) {
-            UUID capSid = CapitalSentenceService.live(data).get(offender);
-            boolean offenderIsNpc = !PlayerIdentity.isKnownPlayer(server, offender);
-            boolean stillCapital = capSid != null
-                    && CapitalSentenceService.qualifies(CapitalSentenceService.casesFor(data, offender, capSid), offenderIsNpc);
-            if (!stillCapital) {
-                CapitalSentenceService.commute(server, offender);
-            }
+            var custody = data.getCustody(offender);
+            UUID sid = custody == null ? null : custody.getSentenceId();
+            var decision = data.sentenceDecision(sid);
+            var support = decision == null ? java.util.Set.<UUID>of() : new java.util.HashSet<>(decision.cases());
+            boolean supported = CapitalSentenceService.casesFor(data, offender, sid).stream().anyMatch(record ->
+                    decision == null ? dev.otectus.mcacrime.crime.type.CrimeIds.KILL_GUARD.equals(record.type())
+                            : support.contains(record.id()));
+            if (!supported) CapitalSentenceService.commute(server, offender);
         }
 
         return new StepResult(released, retained, deferred, note);

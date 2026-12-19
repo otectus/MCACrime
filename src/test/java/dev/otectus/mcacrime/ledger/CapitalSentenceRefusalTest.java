@@ -43,17 +43,17 @@ class CapitalSentenceRefusalTest {
 
     /** A fine never clears a capital case, before or after anybody is arrested for it. */
     @Test
-    void aGuardKillingIsNotFinable() {
-        assertTrue(SettlementPolicy.mandatoryCustody(caseOf(CrimeIds.KILL_GUARD)),
-                "the one offence that may end in a death sentence is not a price list entry");
+    void murderIsNotFinable() {
+        for (String id : CapitalPolicy.MURDERS)
+            assertTrue(SettlementPolicy.mandatoryCustody(caseOf(ResourceLocation.tryParse(id))), id);
     }
 
     @Test
     void everyOtherOffenceIsStillFinable() {
         for (ResourceLocation type : java.util.List.of(CrimeIds.THEFT, CrimeIds.HARM_VILLAGER,
-                CrimeIds.ASSAULT_GUARD, CrimeIds.KILL_VILLAGER, CrimeIds.POSSESS_CONTRABAND)) {
+                CrimeIds.ASSAULT_GUARD, CrimeIds.POSSESS_CONTRABAND)) {
             assertFalse(SettlementPolicy.mandatoryCustody(caseOf(type)),
-                    type + " must stay finable; the capital rule is one offence, not a mood");
+                    type + " must stay finable");
         }
     }
 

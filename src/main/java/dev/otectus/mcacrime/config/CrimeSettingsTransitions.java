@@ -20,6 +20,8 @@ public final class CrimeSettingsTransitions {
     private static final Map<MinecraftServer, CrimeWorldSettings> LAST = new WeakHashMap<>();
     private CrimeSettingsTransitions() {}
     @SubscribeEvent public static void tick(ServerTickEvent.Pre event) {
+        if (!dev.otectus.mcacrime.detention.ExecutionAuthorization.featureEnabled())
+            dev.otectus.mcacrime.detention.ExecutionAuthorization.clearAll();
         var current = CrimeWorldSettings.resolve(event.getServer());
         var previous = LAST.put(event.getServer(), current);
         if ((!current.playerReports() || !current.observations())

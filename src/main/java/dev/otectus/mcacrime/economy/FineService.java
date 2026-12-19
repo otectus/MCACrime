@@ -90,7 +90,7 @@ public final class FineService {
         UUID transactionId = UUID.randomUUID();
         List<CrimeCaseService.Resolved> notifications = new ArrayList<>();
         Payment payment = pay(data, now, quote,
-                amount -> charge(data, transactionId, player, amount, now),
+                amount -> CrimeState.getHeat(player) == quote.heat() && charge(data, transactionId, player, amount, now),
                 CrimeCaseService.ResolutionGate.ALLOW_ALL, transactionId,
                 notifications::add);
         if (!payment.paid()) {
@@ -156,7 +156,7 @@ public final class FineService {
      * charge — which is what "debit, then resolve, and hope" amounts to — means a refusal leaves the
      * player poorer and the case open, and there is no way back from that inside one tick.
      *
-     * <p>Nothing here reads config: the price and the eligibility both arrived in the quote.
+     * <p>Eligibility and crime pricing modifiers are checked again before debit.
      */
     public static Payment pay(CrimeWorldData data, long now, SettlementQuote quote, Purse purse,
                               CrimeCaseService.ResolutionGate gate) {
@@ -273,7 +273,8 @@ public final class FineService {
         for (SettlementQuote.CaseRef ref : quote.cases()) {
             CrimeRecord record = data.recordById(ref.id()).orElse(null);
             if (record == null || !record.offender().equals(quote.offender()) || !record.actionable()
-                    || SettlementPolicy.mandatoryCustody(record) || record.sentenceId() != null
+                    || SettlementPolicy.mandatoryCustody(record, quote.heat())
+                    || !SettlementPolicy.reference(record).equals(ref) || record.sentenceId() != null
                     || record.resolutionRevision() != ref.revision()) {
                 return false;
             }

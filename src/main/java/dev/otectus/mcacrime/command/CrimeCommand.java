@@ -112,6 +112,7 @@ public final class CrimeCommand {
     }
 
     private static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+        LawCommand.register(dispatcher);
         dispatcher.register(Commands.literal("crime")
                 // A bare /crime used to be an "incomplete command" error; it now opens the help overview
                 // (0.8.0), which is read-only and open to everybody, the console included.
@@ -699,6 +700,12 @@ public final class CrimeCommand {
             src.sendSuccess(() -> Component.translatable("mcacrime.command.status.sentence.paused." + pause)
                     .withStyle(ChatFormatting.YELLOW), false);
         }
+        var law = CrimeWorldData.get(server).sentenceDecision(jail.getSentenceId());
+        if (law != null) {
+            src.sendSuccess(law::message, false);
+            if (law.capital() && !CrimeWorldData.get(server).sentenceKind(jail.getSentenceId()).capital())
+                src.sendSuccess(() -> Component.translatable("mcacrime.law.commuted"), false);
+        }
         var cases = CrimeWorldData.get(server).casesForSentence(player.getUUID(), jail.getSentenceId());
         if (cases.isEmpty()) {
             src.sendSuccess(() -> Component.translatable("mcacrime.command.status.sentence.heat_only"), false);
@@ -707,13 +714,15 @@ public final class CrimeCommand {
             for (int i = 0; i < cases.size(); i++) {
                 var type = cases.get(i).type();
                 if (i > 0) list.append(Component.literal(", "));
-                list.append(Component.translatable("crime." + type.getNamespace() + "." + type.getPath()));
+                list.append(Component.translatableWithFallback(CrimeTypeRegistry.translationKey(type), CrimeTypeRegistry.display(type)));
             }
             src.sendSuccess(() -> Component.translatable("mcacrime.command.status.sentence.charges", list), false);
         }
         long obligation = dev.otectus.mcacrime.jail.JailService.sentenceHeat(player);
         src.sendSuccess(() -> Component.translatable("mcacrime.command.status.sentence.heat", obligation), false);
-        boolean bail = McaCrimeConfig.COMMON.enableBail.get();
+        boolean bail = McaCrimeConfig.COMMON.enableBail.get()
+                && !(dev.otectus.mcacrime.ledger.CapitalSentenceService.refusesBail()
+                && CrimeWorldData.get(server).sentenceKind(jail.getSentenceId()).capital());
         src.sendSuccess(() -> bail
                 ? Component.translatable("mcacrime.command.status.sentence.options_bail",
                         dev.otectus.mcacrime.economy.Currencies.active().format(
@@ -909,14 +918,23 @@ public final class CrimeCommand {
         MinecraftServer server = src.getServer();
         src.sendSuccess(() -> Component.translatable("mcacrime.command.reload.start"), true);
         server.reloadResources(server.getPackRepository().getSelectedIds())
-                .thenRunAsync(() -> src.sendSuccess(() -> Component.translatable("mcacrime.command.reload.done",
-                        CrimeTypeRegistry.size(), CrimeTypeRegistry.lastErrors().size()), true), server);
+                .whenCompleteAsync((result, failure) -> {
+                    if (failure != null) {
+                        src.sendFailure(Component.literal("Reload failed. See the server log."));
+                    } else if (!CrimeTypeRegistry.lastErrors().isEmpty()) {
+                        src.sendFailure(Component.literal("Law reload rejected. Run /crime validate. "
+                                + CrimeTypeRegistry.lastErrors().get(0)));
+                    } else {
+                        src.sendSuccess(() -> Component.translatable("mcacrime.command.reload.done",
+                                CrimeTypeRegistry.size(), 0), true);
+                    }
+                }, server);
         return 1;
     }
 
     private static String formatRecord(CrimeRecord r) {
         String village = r.villageId().isPresent() ? Integer.toString(r.villageId().getAsInt()) : "-";
-        return r.type().getPath()
+        return r.type().toString()
                 + (r.witnessed() ? " [witnessed]" : " [unwitnessed]")
                 + " karma=" + r.karmaDelta() + " heat=" + r.heatGenerated()
                 + " village=" + village
@@ -2219,6 +2237,9 @@ public final class CrimeCommand {
             return 0;
         }
         var sentence = view.get();
+        var finding = CrimeWorldData.get(server).sentenceDecision(sentence.sentenceId());
+        if (finding != null) ctx.getSource().sendSuccess(() -> Component.literal(finding.summary()
+                + " · revision=" + finding.revision() + " · supporting cases=" + finding.cases().size()), false);
         if (sentence.pendingExecution()) {
             long[] device = sentence.device().orElse(new long[] {0L, 0L, 0L});
             ctx.getSource().sendSuccess(() -> Component.translatable("mcacrime.capital.inspect.pending",

@@ -18,11 +18,31 @@ import net.minecraft.resources.ResourceLocation;
  * </ul>
  */
 public record CrimeType(ResourceLocation id, long karmaDelta, long heatDelta,
-                        double witnessedMultiplier, String victimTag, CrimeAwareness awareness) {
+                        double witnessedMultiplier, String victimTag, CrimeAwareness awareness,
+                        boolean enabled, String translationKey, String display,
+                        double fineMultiplier, double jailMultiplier, boolean mandatoryCustody,
+                        boolean settleable, java.util.List<String> groups,
+                        String description, java.util.Map<String, String> responses) {
+    public CrimeType {
+        groups = java.util.List.copyOf(groups);
+        responses = java.util.Map.copyOf(responses);
+    }
+
 
     public CrimeType(ResourceLocation id, long karmaDelta, long heatDelta,
                      double witnessedMultiplier, String victimTag) {
-        this(id, karmaDelta, heatDelta, witnessedMultiplier, victimTag, CrimeAwareness.defaults(id));
+        this(id, karmaDelta, heatDelta, witnessedMultiplier, victimTag, CrimeAwareness.defaults(id),
+                true, defaultTranslationKey(id), "", 1.0D, 1.0D, false, true, java.util.List.of(), "", java.util.Map.of());
+    }
+
+    public CrimeType(ResourceLocation id, long karmaDelta, long heatDelta,
+                     double witnessedMultiplier, String victimTag, CrimeAwareness awareness) {
+        this(id, karmaDelta, heatDelta, witnessedMultiplier, victimTag, awareness,
+                true, defaultTranslationKey(id), "", 1.0D, 1.0D, false, true, java.util.List.of(), "", java.util.Map.of());
+    }
+
+    private static String defaultTranslationKey(ResourceLocation id) {
+        return "crime." + id.getNamespace() + "." + id.getPath().replace('/', '.');
     }
 
     public static final Codec<CrimeType> CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -31,7 +51,21 @@ public record CrimeType(ResourceLocation id, long karmaDelta, long heatDelta,
             Codec.LONG.fieldOf("heatDelta").forGetter(CrimeType::heatDelta),
             Codec.DOUBLE.optionalFieldOf("witnessedMultiplier", 1.0).forGetter(CrimeType::witnessedMultiplier),
             Codec.STRING.optionalFieldOf("victimTag", "").forGetter(CrimeType::victimTag),
-            CrimeAwareness.optional(CrimeAwareness.CODEC, "awareness").forGetter(t -> java.util.Optional.of(t.awareness()))
-    ).apply(instance, (id, karma, heat, multiplier, tag, awareness) ->
-            new CrimeType(id, karma, heat, multiplier, tag, awareness.orElseGet(() -> CrimeAwareness.defaults(id)))));
+            CrimeAwareness.optional(CrimeAwareness.CODEC, "awareness").forGetter(t -> java.util.Optional.of(t.awareness())),
+            Codec.BOOL.optionalFieldOf("enabled", true).forGetter(CrimeType::enabled),
+            Codec.STRING.optionalFieldOf("translationKey", "").forGetter(CrimeType::translationKey),
+            Codec.STRING.optionalFieldOf("display", "").forGetter(CrimeType::display),
+            Codec.DOUBLE.optionalFieldOf("fineMultiplier", 1.0D).forGetter(CrimeType::fineMultiplier),
+            Codec.DOUBLE.optionalFieldOf("jailMultiplier", 1.0D).forGetter(CrimeType::jailMultiplier),
+            Codec.BOOL.optionalFieldOf("mandatoryCustody", false).forGetter(CrimeType::mandatoryCustody),
+            Codec.BOOL.optionalFieldOf("settleable", true).forGetter(CrimeType::settleable),
+            Codec.STRING.listOf().optionalFieldOf("groups", java.util.List.of()).forGetter(CrimeType::groups),
+            Codec.STRING.optionalFieldOf("description", "").forGetter(CrimeType::description),
+            Codec.unboundedMap(Codec.STRING, Codec.STRING).optionalFieldOf("responses", java.util.Map.of())
+                    .forGetter(CrimeType::responses)
+    ).apply(instance, (id, karma, heat, multiplier, tag, awareness, enabled, key, display, fine, jail,
+                        custody, settleable, groups, description, responses) -> new CrimeType(id, karma, heat, multiplier, tag,
+            awareness.orElseGet(() -> CrimeAwareness.defaults(id)), enabled,
+            key.isBlank() ? defaultTranslationKey(id) : key, display, fine, jail, custody, settleable,
+            groups, description, responses)));
 }

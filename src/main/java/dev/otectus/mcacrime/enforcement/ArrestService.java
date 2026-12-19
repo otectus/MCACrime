@@ -153,7 +153,7 @@ public final class ArrestService {
             return Outcome.REFUSED;
         }
 
-        List<CrimeRecord> assessed = CrimeWorldData.get(server).actionableFor(player.getUUID());
+        List<CrimeRecord> assessed;
         // The royal decree this arrest answers (0.7.8): the arresting guard's own village's, or with no
         // guard, the decree of the village the player is giving themselves up in.
         UUID decree = null;
@@ -162,6 +162,9 @@ public final class ArrestService {
             assessed = decision.cases();
             decree = decision.decree();
         } else {
+            // An unattended jail is lawful authority, not a global case search: retain only cases
+            // visible through neutral-jurisdiction evidence.
+            assessed = dev.otectus.mcacrime.justice.JusticeService.forJurisdiction(level, player, null).cases();
             decree = dev.otectus.mcacrime.decree.DecreeService.inForceHere(player)
                     .map(dev.otectus.mcacrime.decree.Decree::id).orElse(null);
         }
@@ -181,7 +184,8 @@ public final class ArrestService {
                 && held.getOwner().type() == CustodyOwnerType.OFFICER;
 
         McaCrimeConfig.Common c = McaCrimeConfig.COMMON;
-        long heat = sentencingHeat.orElseGet(() -> CrimeState.getHeat(player));
+        long preSurrenderHeat = CrimeState.getHeat(player);
+        long heat = sentencingHeat.orElse(preSurrenderHeat);
         long sentence = SentenceCalculator.sentenceFor(heat, CrimeState.getBand(player),
                 charges, c.sentenceBaseTicks.get(), c.sentenceTicksPerHeat.get(),
                 c.sentenceTicksPerCharge.get(), c.blueFineMultiplier.get(), c.maxJailCommandTicks.get());
@@ -190,6 +194,7 @@ public final class ArrestService {
             // The waiver belongs in the number, not in an edit applied to a sentence afterwards.
             sentence = SentenceCalculator.afterSurrender(sentence, c.surrenderSentenceReductionPct.get());
         }
+        sentence = Math.min(c.maxJailCommandTicks.get(), modifiedSentenceTicks(sentence, assessed));
         if (decree != null) {
             // A decree's term is the Crown's, and is the floor however the arrest came about (0.7.8).
             sentence = Math.max(sentence, Math.min(c.maxJailCommandTicks.get(),
@@ -279,8 +284,9 @@ public final class ArrestService {
         // The sentence kind, decided once, from the cases this arrest assessed (§3.19, M6.6). After
         // the binding and never before it: a capital mark on a sentence that failed to bind would
         // condemn somebody nobody is holding.
-        if (SentenceAssignmentService.assign(CrimeWorldData.get(server), player.getUUID(),
-                sentenceId, assessedCaseIds, level.getGameTime())) {
+        SentenceAssignmentService.Assignment assignment = SentenceAssignmentService.assignResult(
+                CrimeWorldData.get(server), player.getUUID(), sentenceId, assessedCaseIds, level.getGameTime());
+        if (assignment.successful()) {
             if (resuming != null) {
                 // The assignment is frozen from the first intake and only confirms the id here. What is
                 // new since -- the jailbreak, anything done on the run -- is bound now; cases the term
@@ -296,14 +302,11 @@ public final class ArrestService {
                 if (prevShare != null) {
                     shares.putAll(prevShare.caseTickShares());
                 }
-                int perCase = (int) Math.min(Integer.MAX_VALUE, Math.max(1L, sentence / Math.max(1, assessed.size())));
-                for (CrimeRecord rec : assessed) {
-                    shares.putIfAbsent(rec.id(), perCase);
-                }
+                if (assignment.fresh() && resuming == null) shares.clear();
+                for (var share : sentenceShares(10000, assessed).entrySet())
+                    shares.putIfAbsent(share.getKey(), share.getValue());
                 SentenceAssignmentService.recordShares(world, sentenceId, shares, level.getGameTime());
             }
-            dev.otectus.mcacrime.ledger.CapitalSentenceService.mark(CrimeWorldData.get(server),
-                    player.getUUID(), sentenceId, false);
         } else {
             CustodyService.release(server, player.getUUID(),
                     dev.otectus.mcacrime.captivity.CustodyReleaseReason.ADMIN);
@@ -319,6 +322,8 @@ public final class ArrestService {
         if (!EscortService.beginChecked(player, arrestingResponder, destination, sentence)) {
             return abort(player, Outcome.NO_CELL, null);
         }
+        dev.otectus.mcacrime.ledger.CapitalSentenceService.mark(CrimeWorldData.get(server),
+                    player.getUUID(), sentenceId, false, heat, preSurrenderHeat, assignment.fresh() && resuming == null);
         player.sendSystemMessage(Component.translatable("mcacrime.arrest.taken"));
         // Serving this term answers the decree; recorded only now that the arrest is real (0.7.8).
         dev.otectus.mcacrime.decree.DecreeService.bindSentence(server, player.getUUID(), decree, sentenceId);
@@ -552,6 +557,26 @@ public final class ArrestService {
         return SentenceCalculator.sentenceFor(CrimeState.getHeat(player), CrimeState.getBand(player),
                 charges, c.sentenceBaseTicks.get(), c.sentenceTicksPerHeat.get(),
                 c.sentenceTicksPerCharge.get(), c.blueFineMultiplier.get(), c.maxJailCommandTicks.get());
+    }
+
+    /** Applies every assessed crime's jail multiplier once to its share of a fresh aggregate term. */
+    private static long modifiedSentenceTicks(long sentence, List<CrimeRecord> assessed) {
+        if (sentence <= 0L || assessed == null || assessed.isEmpty()) return sentence;
+        double factor = assessed.stream().mapToDouble(record ->
+                dev.otectus.mcacrime.crime.type.CrimeTypeRegistry.jailMultiplier(record.type())).average().orElse(1D);
+        return Math.max(1L, Math.round(sentence * factor));
+    }
+
+    private static java.util.Map<UUID, Integer> sentenceShares(long sentence, List<CrimeRecord> assessed) {
+        java.util.Map<UUID, Integer> shares = new java.util.LinkedHashMap<>();
+        if (sentence <= 0L || assessed == null || assessed.isEmpty()) return shares;
+        double base = (double) sentence / assessed.size();
+        for (CrimeRecord record : assessed) {
+            double multiplier = dev.otectus.mcacrime.crime.type.CrimeTypeRegistry.jailMultiplier(record.type());
+            long ticks = Math.round(base * Math.max(0.0D, multiplier));
+            shares.put(record.id(), (int) Math.min(Integer.MAX_VALUE, Math.max(1L, ticks)));
+        }
+        return shares;
     }
 
     /** The guard's display name, or an empty component when the responder has gone. */

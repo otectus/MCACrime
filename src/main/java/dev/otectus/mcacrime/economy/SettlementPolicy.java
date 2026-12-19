@@ -1,6 +1,8 @@
 package dev.otectus.mcacrime.economy;
 
 import dev.otectus.mcacrime.McaCrimeConfig;
+import dev.otectus.mcacrime.crime.type.CrimeTypeRegistry;
+import dev.otectus.mcacrime.ledger.CapitalPolicy;
 import dev.otectus.mcacrime.api.model.CrimeCommunityKey;
 import dev.otectus.mcacrime.crime.Band;
 import dev.otectus.mcacrime.ledger.CrimeContext;
@@ -143,7 +145,7 @@ public final class SettlementPolicy {
         List<FineAllocation.FineCase> priceable = new ArrayList<>(selectable.size());
         for (CrimeRecord record : selectable) {
             priceable.add(new FineAllocation.FineCase(record.id(), record.heatGenerated(),
-                    record.fineAmount(), record.timeCommitted()));
+                    price(record, settings, band), record.timeCommitted()));
         }
         double bandMultiplier = band == Band.BLUE ? settings.blueFineMultiplier() : 1.0D;
         FineAllocation.Allocation allocation = FineAllocation.allocate(priceable, heat,
@@ -151,19 +153,12 @@ public final class SettlementPolicy {
                 settings.maxCasesPerPayment(), payAll);
 
         List<SettlementQuote.CaseRef> refs = new ArrayList<>(allocation.caseIds().size());
-        for (UUID caseId : allocation.caseIds()) {
-            for (CrimeRecord record : selectable) {
-                if (record.id().equals(caseId)) {
-                    // Refused before a single emerald moves, not after: a case that must end in custody
-                    // is not a more expensive fine, it is not a fine.
-                    if (mandatoryCustody(record) || record.sentenceId() != null) {
-                        return SettlementQuote.refused(offender, heat,
-                                SettlementQuote.RejectReason.MANDATORY_CUSTODY);
-                    }
-                    refs.add(new SettlementQuote.CaseRef(caseId, record.resolutionRevision()));
-                    break;
-                }
-            }
+        // FineAllocation always selects an oldest-first prefix of selectable.
+        for (int i = 0; i < allocation.caseIds().size(); i++) {
+            CrimeRecord record = selectable.get(i);
+            if (mandatoryCustody(record, heat) || record.sentenceId() != null)
+                return SettlementQuote.refused(offender, heat, SettlementQuote.RejectReason.MANDATORY_CUSTODY);
+            refs.add(reference(record));
         }
 
         long amount = allocation.caseIds().isEmpty() && payAll
@@ -192,14 +187,12 @@ public final class SettlementPolicy {
             CrimeRecord record = data.recordById(id).orElse(null);
             if (record == null || !offender.equals(record.offender()) || !record.actionable())
                 return SettlementQuote.refused(offender, heat, SettlementQuote.RejectReason.STALE);
-            if (mandatoryCustody(record) || record.sentenceId() != null)
+            if (mandatoryCustody(record, heat) || record.sentenceId() != null)
                 return SettlementQuote.refused(offender, heat, SettlementQuote.RejectReason.MANDATORY_CUSTODY);
-            refs.add(new SettlementQuote.CaseRef(id, record.resolutionRevision()));
+            refs.add(reference(record));
             attributable = dev.otectus.mcacrime.util.SafeMath.addSat(attributable,
                     Math.max(0L, record.heatGenerated()));
-            cost = dev.otectus.mcacrime.util.SafeMath.addSat(cost, record.fineAmount() > 0L
-                    ? record.fineAmount() : FineAllocation.price(record.heatGenerated(), settings.fineBase(),
-                    settings.finePerHeat(), band == Band.BLUE ? settings.blueFineMultiplier() : 1.0D));
+            cost = dev.otectus.mcacrime.util.SafeMath.addSat(cost, price(record, settings, band));
         }
         long cleared = Math.min(Math.max(0L, heat), attributable);
         if (cleared >= settings.jailableHeatThreshold())
@@ -214,6 +207,10 @@ public final class SettlementPolicy {
 
     /** Whether this case carries the flag that closes the money branch entirely. */
     public static boolean mandatoryCustody(CrimeRecord record) {
+        return mandatoryCustody(record, null);
+    }
+
+    public static boolean mandatoryCustody(CrimeRecord record, Long heat) {
         if (record == null) {
             return false;
         }
@@ -221,16 +218,21 @@ public final class SettlementPolicy {
                 .contains(CrimeFlag.MANDATORY_CUSTODY)) {
             return true;
         }
-        // A fine never clears a capital case (0.7.5 §3.19). Killing a guard is the one offence that
-        // may end in a death sentence, and buying it off before anybody was even arrested would make
-        // the whole feature a price list. It stays chargeable, servable and pardonable.
-        //
-        // It closes the whole quote rather than being quietly dropped from it, which is the rule this
-        // branch has always had: a settlement that paid for everything except the charge that mattered
-        // would leave the player believing they had settled up.
-        return dev.otectus.mcacrime.ledger.CapitalSentenceService.featureEnabled()
-                && dev.otectus.mcacrime.ledger.CapitalSentenceService.guardKillingIsCapital()
-                && dev.otectus.mcacrime.ledger.CapitalSentenceService.qualifyingOffence(record.type());
+        return CrimeTypeRegistry.mandatoryCustody(record.type()) || !CrimeTypeRegistry.settleable(record.type())
+                || CapitalPolicy.assess(List.of(record), false, heat, heat).capital();
+    }
+
+    static SettlementQuote.CaseRef reference(CrimeRecord record) {
+        return new SettlementQuote.CaseRef(record.id(), record.resolutionRevision(),
+                CrimeTypeRegistry.fineMultiplier(record.type()));
+    }
+
+    private static long price(CrimeRecord record, Settings settings, Band band) {
+        if (record.fineAmount() > 0L) return record.fineAmount();
+        long price = FineAllocation.price(record.heatGenerated(), settings.fineBase(), settings.finePerHeat(),
+                band == Band.BLUE ? settings.blueFineMultiplier() : 1.0D);
+        return price == 0 ? 0 : Math.max(1L, dev.otectus.mcacrime.util.SafeMath.mulSat(price,
+                CrimeTypeRegistry.fineMultiplier(record.type())));
     }
 
     /**
