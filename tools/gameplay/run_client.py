@@ -52,8 +52,13 @@ def main():
         parser.error('Refusing to reuse an existing client directory')
     work.mkdir(parents=True)
     (work / 'mods').mkdir()
-    (work / 'natives').mkdir()
     (work / 'config').mkdir()
+    if args.role == 'orchard':
+        (work / 'config/mcacrime-common.toml').write_text(
+            '[sentencing.capitalPunishment]\nheatEnabled = true\nheatThreshold = 18\n')
+        shutil.copytree(Path(__file__).resolve().parents[2] / 'docs/examples/orchard-vandalism',
+                        work / 'orchard-pack')
+    (work / 'natives').mkdir()
     for key in ('common', 'client'):
         source = getattr(args, key + '_config')
         if source:

@@ -246,6 +246,7 @@ test {
 // then skips on its assumption instead of proving anything -- MaskColorsTest checks the sixteen standard
 // mask colours against vanilla's own dye blend, which needs real item stacks.
 ext.bootstrappedTests = [
+        'dev.otectus.mcacrime.crime.type.LawCompilerTest',
         'dev.otectus.mcacrime.mask.MaskColorsTest',
         'dev.otectus.mcacrime.compat.TownsteadPropsTest',
         'dev.otectus.mcacrime.compat.townstead.TownsteadV1AdapterTest',
@@ -633,6 +634,7 @@ def apiReadModel = [
         'dev/otectus/mcacrime/job/OccupationSource',
         'dev/otectus/mcacrime/job/OccupationStatus',
         'dev/otectus/mcacrime/ledger/CapitalSentenceService',
+        'dev/otectus/mcacrime/ledger/CapitalPolicy',
         'dev/otectus/mcacrime/ledger/CrimeRecord',
         'dev/otectus/mcacrime/ledger/CrimeResolutionEntry',
         'dev/otectus/mcacrime/ledger/Resolution',

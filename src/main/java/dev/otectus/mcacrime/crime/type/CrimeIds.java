@@ -10,7 +10,7 @@ public final class CrimeIds {
     public static final ResourceLocation KILL_VILLAGER = new ResourceLocation(McaCrime.MOD_ID, "kill_villager");
     public static final ResourceLocation ASSAULT_GUARD = new ResourceLocation(McaCrime.MOD_ID, "assault_guard");
     /**
-     * 0.7.5 §3.19: killing a guard, and the only offence that may ever produce a capital sentence.
+     * Killing a guard is one of the four default murder charges.
      *
      * <p>Its own id rather than a victim-class test at sentencing time, because everything downstream
      * keys off the crime id: the ledger row, the dossier line, the witness rules, the warrant, the

@@ -48,7 +48,7 @@ Crimes are defined in datapack JSON files under `data/mcacrime/mcacrime/crimes/*
 | `mcacrime:kidnap` | `-40` | `+35` | `villager` | Binding/restraining a villager (or kidnapping a player when `enableKidnappingPlayer = true`) and abducting them. |
 | `mcacrime:kill_villager` | `-50` | `+40` | `villager` | Slaying an innocent villager. Also incurs major MCA: Reputation tragedy if enabled. |
 | `mcacrime:mugging_murder` | `-70` | `+55` | `villager` | Killing a villager while actively extorting or mugging them. |
-| `mcacrime:kill_guard` | `-80` | `+60` | `guard` | Slaying a Town Guard. **Sole capital offense** eligible for death sentencing (`sentencing.capitalPunishment`). |
+| `mcacrime:kill_guard` | `-80` | `+60` | `guard` | Slaying a Town Guard. One of four default capital offenses. |
 | `mcacrime:assault_player` | `-10` | `+15` | `player` | Attacking another player (only counts when `pvpCountsAsCrime = true`; disabled by default). |
 | `mcacrime:murder_player` | `-50` | `+40` | `player` | Killing another player (only counts when `pvpCountsAsCrime = true`). |
 | `mcacrime:possess_contraband` | `-8` | `+12` | *(none)* | Being inspected/caught carrying items tagged in `#mcacrime:illicit_goods` (`enableContraband = true`). |
@@ -140,3 +140,7 @@ Every recorded offense creates a **Case ID** (visible by short prefix in `/crime
 
 - Need to know what happens once handcuffs click? Read [Restraints, Jail & Custody](CUSTODY_JAIL_AND_DEVICES.md).
 - Want to hide behind a mask or secure chests with safes and keys? Read [Locks, Masks & Jobs](LOCKS_AND_MASKS.md).
+
+## Sentencing law
+
+See [capital policy and overrides](LAW.md) for the four murder IDs, Heat timing and exclusions. Use `/crime capital show` before surrender and `/crime status` to review an active sentence.

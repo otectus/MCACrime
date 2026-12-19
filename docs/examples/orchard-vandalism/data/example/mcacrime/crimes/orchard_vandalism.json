@@ -1,0 +1,18 @@
+{
+  "id": "example:orchard_vandalism",
+  "display": {
+    "translationKey": "crime.example.orchard_vandalism",
+    "fallback": "Orchard vandalism"
+  },
+  "description": "Breaking protected orchard leaves inside a settlement.",
+  "karmaDelta": -8,
+  "heatDelta": 12,
+  "witnessedMultiplier": 1.5,
+  "awareness": {
+    "visualRadius": 16,
+    "soundRadius": 8,
+    "severity": 0.3,
+    "violent": false,
+    "memoryDays": 4
+  }
+}

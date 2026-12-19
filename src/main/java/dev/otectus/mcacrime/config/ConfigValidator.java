@@ -1018,7 +1018,7 @@ public final class ConfigValidator {
      */
     public static List<String> validateCapitalPunishment(boolean enabled, boolean requiresDevice,
                                                          int executionDelayTicks, boolean guardMayExecute,
-                                                         boolean guardKillingIsCapital,
+                                                         boolean hasEligibilityRoute,
                                                          boolean npcOffendersEligible,
                                                          int condemnedEscortTimeoutTicks,
                                                          int executionSiteSearchRadius) {
@@ -1037,10 +1037,8 @@ public final class ConfigValidator {
                     + "out a sentence, and a condemned captive with no player willing to do it stays in "
                     + "custody indefinitely.");
         }
-        if (enabled && !guardKillingIsCapital) {
-            problems.add("sentencing.capitalPunishment.guardKillingIsCapital is false while the feature is "
-                    + "enabled: killing a guard is the only offence that may ever produce a capital "
-                    + "sentence, so nothing can qualify and every sentence is custodial.");
+        if (enabled && !hasEligibilityRoute) {
+            problems.add("sentencing.capitalPunishment has no active route, so nothing can qualify.");
         }
         if (enabled && npcOffendersEligible) {
             problems.add("sentencing.capitalPunishment.npcOffendersEligible is true: a villager offender "
@@ -1852,8 +1850,11 @@ public final class ConfigValidator {
         problems.addAll(validateCapitalPunishment(
                 c.capitalPunishmentEnabled.get(), c.requiresExecutionDevice.get(),
                 c.executionDelayTicks.get(), c.guardMayExecute.get(),
-                c.guardKillingIsCapital.get(), c.npcOffendersEligible.get(),
+                true, c.npcOffendersEligible.get(),
                 c.condemnedEscortTimeoutTicks.get(), c.executionSiteSearchRadius.get()));
+        problems.addAll(LawOverrides.errors());
+        problems.addAll(dev.otectus.mcacrime.ledger.CapitalPolicy.current().warnings());
+        problems.addAll(dev.otectus.mcacrime.crime.type.CrimeTypeRegistry.lastErrors());
         problems.addAll(validateExecutionTiming(c.capitalPunishmentEnabled.get(),
                 c.executionDelayTicks.get(),
                 c.guillotineEnabled.get() ? c.guillotineActivationDelayTicks.get() : 0,

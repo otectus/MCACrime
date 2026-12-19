@@ -1,0 +1,7 @@
+{
+  "id": "example:festival_disruption",
+  "display": "Festival disruption",
+  "profile": "example:minor",
+  "karmaDelta": -2,
+  "heatDelta": 3
+}

@@ -1,0 +1,7 @@
+{
+  "trigger": "example:orchard_festival",
+  "crime": "example:festival_disruption",
+  "conditions": {
+    "actor": "player"
+  }
+}

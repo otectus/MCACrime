@@ -74,7 +74,7 @@ On **1.20.1 Forge**, per-swing multi-hit deduplication prevents a single Epic Fi
 ## Bug Report Checklist
 
 When reporting a bug to pack authors or developers, include **all** of the following:
-1. **Minecraft version, Loader & Mod Versions:** e.g., `1.20.1 Forge 47.4.10 / mcacrime 0.9.7` or `1.21.1 NeoForge 21.1.248 / mcacrime 0.9.7`, plus exact `mca` & companion mod versions.
+1. **Minecraft version, Loader & Mod Versions:** e.g., `1.20.1 Forge 47.4.10 / mcacrime 1.0.1` or `1.21.1 NeoForge 21.1.248 / mcacrime 1.0.1`, plus exact `mca` & companion mod versions.
 2. **Active Config vs World Rules:** Run `/crime rules status` to check whether `mcaCrimeUseWorldRules` is overriding `mcacrime-common.toml`.
 3. **Diagnostic Command Outputs (level `2–3`):**
    - `/crime validate`

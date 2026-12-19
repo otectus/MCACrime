@@ -58,7 +58,7 @@
       "nav_title": "Configuration",
       "section": "pack-makers",
       "order": 6,
-      "summary": "Full configuration guide covering mcacrime-common.toml, mcacrime-client.toml, live reloading, restraint presets, game rules, and all 573 keys (549 common, 24 client)."
+      "summary": "Full configuration guide covering mcacrime-common.toml, mcacrime-client.toml, live reloading, restraint presets, game rules, and all 591 keys (557 common, 34 client)."
     },
     {
       "file": "COMPATIBILITY.md",
@@ -95,6 +95,24 @@
       "section": "players",
       "order": 10,
       "summary": "Answers to frequent gameplay and integration questions, Blueprint prison troubleshooting, and an operator bug-report diagnostic checklist."
+    },
+    {
+      "file": "LAW.md",
+      "slug": "mca-crime-law",
+      "title": "MCA: Crime: Choosing the law",
+      "nav_title": "Choosing the law",
+      "section": "pack-makers",
+      "order": 11,
+      "summary": "Capital punishment presets, Heat, migration and a five-minute orchard tutorial."
+    },
+    {
+      "file": "RULES.md",
+      "slug": "mca-crime-rules",
+      "title": "MCA: Crime: Crime datapack reference",
+      "nav_title": "Crime datapack reference",
+      "section": "pack-makers",
+      "order": 12,
+      "summary": "Crime definitions, groups, conditions, triggers and consequences."
     }
   ]
 }

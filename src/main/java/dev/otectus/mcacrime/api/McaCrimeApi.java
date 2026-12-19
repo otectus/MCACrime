@@ -70,6 +70,14 @@ import java.util.UUID;
  * perform would silently never fire.
  */
 public final class McaCrimeApi {
+    /** Submit a server-confirmed external rule event. Reuse the same operation ID on retries. */
+    public static boolean submitLawEvent(net.minecraft.server.level.ServerPlayer actor,
+                                         net.minecraft.resources.ResourceLocation event, java.util.UUID operationId) {
+        return actor != null && event != null && operationId != null && actor.getServer() != null
+                && actor.getServer().isSameThread()
+                && dev.otectus.mcacrime.crime.type.CrimeTypeRegistry.submit(actor, event.toString(), operationId);
+    }
+
 
     /**
      * Incremented only on a breaking change to this class's signatures.

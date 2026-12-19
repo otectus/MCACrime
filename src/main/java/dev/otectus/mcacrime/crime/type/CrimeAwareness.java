@@ -16,6 +16,7 @@ public record CrimeAwareness(double visualRadius, double soundRadius, double sev
     ).apply(i, CrimeAwareness::new));
 
     public static CrimeAwareness defaults(ResourceLocation crime) {
+        if (!crime.getNamespace().equals("mcacrime")) return new CrimeAwareness(10, 2, 0.25, false, 3);
         return switch (crime.getPath()) {
             case "kill_villager", "mugging_murder", "murder_player" -> new CrimeAwareness(28, 36, 1, true, 60);
             case "harm_villager", "assault_guard", "assault_player" -> new CrimeAwareness(20, 22, 0.7, true, 24);

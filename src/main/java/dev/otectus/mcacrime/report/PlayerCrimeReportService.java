@@ -188,7 +188,8 @@ public final class PlayerCrimeReportService {
         CrimeWorldData world = CrimeWorldData.get(server);
         PlayerReportData reportData = PlayerReportData.get(server);
         CrimeObservation evidence = world.observation(evidenceId).orElse(null);
-        if (!eligibleAtCommit(player, evidence, level, menu) || reportData.reported(player.getUUID(), evidenceId)) {
+        if (!eligibleAtCommit(player, evidence, level, menu)
+                || !dev.otectus.mcacrime.config.LawOverrides.flag(evidence.actionId(), "report", true) || reportData.reported(player.getUUID(), evidenceId)) {
             return SubmitResult.rejected("mcacrime.report.rejected.evidence_unavailable");
         }
 
@@ -300,6 +301,7 @@ public final class PlayerCrimeReportService {
         PlayerReportData reports = PlayerReportData.get(level.getServer());
         long now = level.getGameTime();
         return world.observationsBy(player.getUUID()).stream()
+                .filter(row -> dev.otectus.mcacrime.config.LawOverrides.flag(row.actionId(), "report", true))
                 .filter(CrimeObservation::pending).filter(row -> !row.expired(now))
                 .filter(row -> !reports.reported(player.getUUID(), row.observationId()))
                 .filter(row -> world.recordById(row.incidentId()).map(record -> record.actionable()).orElse(false)

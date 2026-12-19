@@ -187,6 +187,10 @@ public final class PropertyTheftService {
             if (marked != receipt && data.putPropertyReceipt(marked)) {
                 remaining -= receipt.count();
                 restored++;
+                // The return itself is unconditional. Only the public credit can be suppressed.
+                if (receipt.incidentId() != null && data.recordById(receipt.incidentId())
+                        .map(record -> !dev.otectus.mcacrime.config.LawOverrides.flag(record.type(), "restitution", true))
+                        .orElse(false)) continue;
                 // Restitution in the open: the goods came back to where they were taken from. Keyed by the
                 // transfer id, so a lot can be told once; published only where nothing else publishes it.
                 java.util.Map<String, String> params = new java.util.LinkedHashMap<>();
@@ -232,6 +236,10 @@ public final class PropertyTheftService {
             PropertyReceipt marked = receipt.restored(now);
             if (marked != receipt && data.putPropertyReceipt(marked)) {
                 restored++;
+                // The return itself is unconditional. Only the public credit can be suppressed.
+                if (receipt.incidentId() != null && data.recordById(receipt.incidentId())
+                        .map(record -> !dev.otectus.mcacrime.config.LawOverrides.flag(record.type(), "restitution", true))
+                        .orElse(false)) continue;
             }
         }
         return restored;

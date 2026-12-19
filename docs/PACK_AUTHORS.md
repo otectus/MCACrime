@@ -202,7 +202,7 @@ Four external triggers consumed by Townstead 0.8.0+ when `townstead.chronicleCon
 
 ## MCA: Reputation Incidents, Profiles & Credit Policies
 
-When **MCA: Reputation** is installed, eight shipped incident files live under `data/mcacrime/mcareputation/incidents/*.json`, alongside `incident_profiles/*.json` and `credit_policies/*.json` (`captive_rescue`, `legal_settlement`). Notice `harm_villager` and `kill_villager` map straight to MCA: Reputation's own `mcareputation:villager_assaulted` and `mcareputation:villager_killed` IDs.
+When **MCA: Reputation** is installed, **9** shipped incident files live under `data/mcacrime/mcareputation/incidents/*.json` (`captive_rescued`, `fine_paid`, `guard_assaulted`, `guard_killed`, `jailbreak`, `kidnapping`, `mugging_murder`, `sentence_served`, `theft`), alongside `incident_profiles/*.json` and `credit_policies/*.json` (`captive_rescue`, `legal_settlement`). Notice `harm_villager` and `kill_villager` map straight to MCA: Reputation's own `mcareputation:villager_assaulted` and `mcareputation:villager_killed` IDs.
 
 ```json
 {
@@ -242,8 +242,8 @@ On Minecraft **1.21.1 NeoForge**, the five restraint enchantments (`exhaust`, `f
 
 Use singular directories (`tags/block`, `tags/item`, `tags/entity_type`) on 1.21.1 and plural (`tags/blocks`, `tags/items`, `tags/entity_types`) on 1.20.1:
 
-- **Item Tags:** `mcacrime:weapons`, `mcacrime:weapons_blacklist`, `mcacrime:illicit_goods`, `mcacrime:fence_buys`, `mcacrime:fence_sells`, `mcacrime:thief_theft_immune`, `mcacrime:sand_bottle_inputs`, `mcacrime:restraints`, `mcacrime:cuff_keys`, `mcacrime:keys`, `mcacrime:lockpicks`, `mcacrime:cutting_tools`, `mcacrime:can_reinforce_padlock`, `mcacrime:masks` (`cloth`, `leather`, `clay`, `metal`), `locks:lock_picks`.
-- **Block Tags:** `mcacrime:lockable_blocks`, `mcacrime:reinforced_blocks`, `mca:iron_bars` (`reinforced_bars`, `reinforced_bars_gap`), `mca:iron_doors` (`cell_door`).
+- **Item Tags:** `mcacrime:weapons`, `mcacrime:weapons_blacklist`, `mcacrime:illicit_goods`, `mcacrime:fence_buys`, `mcacrime:fence_sells`, `mcacrime:fence_blacklist`, `mcacrime:thief_theft_immune`, `mcacrime:sand_bottle_inputs`, `mcacrime:restraints`, `mcacrime:cuff_keys`, `mcacrime:keys`, `mcacrime:lockpicks`, `mcacrime:cutting_tools`, `mcacrime:can_reinforce_padlock`, `mcacrime:masks` (`cloth`, `leather`, `clay`, `metal`), `locks:lock_picks`.
+- **Block Tags:** `mcacrime:lockable_blocks`, `mcacrime:non_lockable_blocks`, `mcacrime:reinforced_blocks`, `mca:iron_bars` (`reinforced_bars`, `reinforced_bars_gap`), `mca:iron_doors` (`cell_door`).
 - **Entity Type Tags:** `mcacrime:restrainable_entities`, `mcacrime:chainable_entities`, `mcacrime:always_resists_weapon_threats`, `mcacrime:never_resists_weapon_threats`, `mcacrime:armed_villager_roles`, `mcacrime:sand_immune`.
 - **Damage Types:** `mcacrime:hang` *(in `#minecraft:bypasses_armor`)*, `mcacrime:imbue`.
 
@@ -302,7 +302,7 @@ Third-party village generators, custom datapack settlements, excluded structures
 
 ## Minecraft 1.20.1 (Forge) vs 1.21.1 (NeoForge) Port Notes
 
-| Area | 1.20.1 Forge (`0.9.7`) | 1.21.1 NeoForge (`0.9.7`) |
+| Area | 1.20.1 Forge (`1.0.1`) | 1.21.1 NeoForge (`1.0.1`) |
 |---|---|---|
 | **Runtime & Loader** | Java 17, Forge `47.4.10+`, `ForgeConfigSpec` | Java 21, NeoForge `21.1.248+`, `ModConfigSpec`, no Architectury |
 | **Item & Block State** | Legacy ItemStack NBT tags | Vanilla Data Components (`minecraft:dyed_color`, `mcacrime:key_ring_labels`, etc.) |
@@ -312,3 +312,7 @@ Third-party village generators, custom datapack settlements, excluded structures
 | **MCA Blueprint Scan** | Counts `#mca:iron_bars` & `#mca:iron_doors` in prison walls | MCA `7.7.36+` counts prison parts placed inside the floor footprint |
 | **MCA: Kingdoms** | `[capitals.decrees].externalWarrants = true` supported (`0.4.0+`, verified with `0.4.1`) | `[capitals.decrees].externalWarrants = true` supported (`549` COMMON keys, full config parity; companion jar unavailable on `1.21.1 NeoForge`) |
 | **Exposure Photos** | Verified Exposure `1.7.7` frame capture adapter | Unverified adapter; photos attach as claim items only |
+
+## Custom offenses
+
+Start with [the orchard tutorial and owner presets](LAW.md). See [the field reference](RULES.md) for profiles, group merging, triggers and conditions.

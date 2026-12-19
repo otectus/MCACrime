@@ -42,6 +42,14 @@ public final class CrimeGameRules {
     public static final GameRules.Key<GameRules.IntegerValue> CASE_EXPIRY_DAYS =
             integer("mcaCrimeCaseExpiryDays", 7, 1, 365);
 
+    // Zero inherits COMMON, so upgrading an existing world never silently activates a new route.
+    public static final GameRules.Key<GameRules.IntegerValue> CAPITAL = integer("mcaCrimeCapital", 0, 0, 1);
+    public static final GameRules.Key<GameRules.IntegerValue> CAPITAL_HEAT = integer("mcaCrimeCapitalHeat", 0, 0, 2);
+    public static final GameRules.Key<GameRules.IntegerValue> CAPITAL_THRESHOLD =
+            integer("mcaCrimeCapitalThreshold", 0, 0, 1_000_000_000);
+    public static final GameRules.Key<GameRules.IntegerValue> CAPITAL_MODE = integer("mcaCrimeCapitalMode", 0, 0, 3);
+    public static final GameRules.Key<GameRules.IntegerValue> CAPITAL_BASIS = integer("mcaCrimeCapitalBasis", 0, 0, 2);
+
     private static final Set<GameRules.IntegerValue> NORMALIZING =
             Collections.newSetFromMap(new IdentityHashMap<>());
 
@@ -70,7 +78,7 @@ public final class CrimeGameRules {
     private static GameRules.Key<GameRules.IntegerValue> integer(String name, int defaultValue, int min, int max) {
         GameRules.Type<GameRules.IntegerValue> type = GameRules.IntegerValue.create(defaultValue,
                 (server, value) -> {
-                    normalize(value, server, min, max);
+                    if (!name.startsWith("mcaCrimeCapital")) normalize(value, server, min, max);
                     CrimeWorldSettings.invalidate();
                     if (server != null && !CrimeWorldSettings.isApplying()) {
                         dev.otectus.mcacrime.network.CrimeNetwork.broadcastServerRules(server);

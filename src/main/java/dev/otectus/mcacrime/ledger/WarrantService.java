@@ -148,7 +148,10 @@ public final class WarrantService {
         UUID id = offender.getUUID();
         Warrant current = data.warrant(id);
         long now = server.overworld().getGameTime();
-        List<CrimeRecord> actionable = data.actionableFor(id);
+        List<CrimeRecord> open = data.actionableFor(id);
+        List<CrimeRecord> actionable = open.stream()
+                .filter(r -> dev.otectus.mcacrime.config.LawOverrides.flag(r.type(), "warrant", true)).toList();
+        if (event.isWanted() && !open.isEmpty() && actionable.isEmpty()) return;
         UUID openingRecord = event.isWanted() && !actionable.isEmpty() ? actionable.get(0).id() : null;
         Optional<Warrant> next = applyWanted(current, id, event.isWanted(), UUID.randomUUID(),
                 topOffense(actionable, current == null ? null : current.topOffense()), openingRecord, now);
@@ -181,8 +184,10 @@ public final class WarrantService {
         UUID id = offender.getUUID();
         Warrant current = data.warrant(id);
         long now = server.overworld().getGameTime();
+        if (!dev.otectus.mcacrime.config.LawOverrides.flag(event.getCrimeType(), "warrant", true)) return;
         Optional<Warrant> next = applyCrime(current, event.getHeatApplied(), event.getRecordId(),
-                topOffense(data.actionableFor(id), event.getCrimeType()), now);
+                topOffense(data.actionableFor(id).stream()
+                        .filter(r -> dev.otectus.mcacrime.config.LawOverrides.flag(r.type(), "warrant", true)).toList(), event.getCrimeType()), now);
         if (next.isEmpty()) {
             return;
         }

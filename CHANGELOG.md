@@ -14,7 +14,15 @@ Townstead, reached only by reflection and a plugin-gated mixin config, and silen
 install that does not have it. MCA Capitals is optional the same way: bound by name, verified against
 1.3.5, 1.3.6 and 1.3.7, and silently absent without it.
 
-## [1.0.1] - 2026-12-14
+## [1.0.1] - 2026-12-19
+
+### New law and sentencing options
+
+- Murder of a villager, killing a guard, lethal mugging and unlawful player murder now qualify by default. PvP law remains optional.
+- Choose charges or groups, exclude exceptions, or enable a minimum Heat requirement. Heat starts off.
+- Review the law with `/crime capital show`. Operators can preview mixed cases and surrender, and inspect the reason behind a sentence.
+- Add offenses through server datapacks, tune their consequences and give players readable names without requiring a resource pack.
+- Existing sentences retain their decisions. Servers that switched off the old guard rule keep an empty eligibility list.
 
 ### Fixed
 - **MCA: Reputation integration write-probe NPE (`compat/reputation/CrimeReputationCompat`):** Replaced `McaReputationApi.resolve(null, ...)` inside `writesAccepted()` with a cached reflective `McaReputationApi.isIntegrationEnabled(SOURCE)` probe that falls back cleanly to `McaReputationConfig.crimeIntegrationEnabled()` (and then `McaReputationApi.isEnabled()` on older Reputation builds), eliminating `[MCA: Reputation] resolve() failed for player null incident null` `NullPointerException` log spam when running alongside `MCA: Reputation 0.7.0`.

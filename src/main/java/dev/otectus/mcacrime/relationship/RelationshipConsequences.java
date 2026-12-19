@@ -43,6 +43,7 @@ public final class RelationshipConsequences {
 
     @SubscribeEvent
     public static void onCrimeCommitted(CrimeCommittedEvent event) {
+        if (!dev.otectus.mcacrime.config.LawOverrides.flag(event.getCrimeType(), "relationship", true)) return;
         ServerPlayer offender = event.getPlayer();
         UUID victimId = event.getVictim();
         if (victimId == null || !(offender.level() instanceof ServerLevel level)) {
@@ -153,6 +154,7 @@ public final class RelationshipConsequences {
                                             net.minecraft.resources.ResourceLocation crimeType,
                                             @Nullable UUID recordId,
                                             @Nullable CrimeCommunityKey community) {
+        if (!dev.otectus.mcacrime.config.LawOverrides.flag(crimeType, "relationship", true)) return;
         int repDrop = McaCrimeConfig.COMMON.villageRepDrop.get();
         if (repDrop <= 0 || level.getServer() == null || community == null) {
             return;

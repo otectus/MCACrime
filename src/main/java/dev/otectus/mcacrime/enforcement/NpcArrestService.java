@@ -61,7 +61,8 @@ public final class NpcArrestService {
             basis = observeIntervention(level, guard, basis).orElse(null);
         }
         CrimeRecord charge = admissibleCase(level, guard, basis).orElse(null);
-        if (charge == null || !charge.offender().equals(thiefId)) return false;
+        if (charge == null || !dev.otectus.mcacrime.config.LawOverrides.flag(charge.type(), "guard", true)
+                || !charge.offender().equals(thiefId)) return false;
         return commitArrest(level, thief, guard, charge);
     }
 
@@ -74,7 +75,9 @@ public final class NpcArrestService {
                                        CrimeRecord charge, boolean ignoreCurrentCustody) {
         MinecraftServer server = level == null ? null : level.getServer();
         return server != null && suspect != null && suspect.isAlive() && validGuard(level, guard)
-                && charge != null && charge.actionable() && charge.offender().equals(suspect.getUUID())
+                && charge != null && charge.actionable()
+                && dev.otectus.mcacrime.config.LawOverrides.flag(charge.type(), "guard", true)
+                && charge.offender().equals(suspect.getUUID())
                 && arrestableSuspect(server, suspect)
                 && (ignoreCurrentCustody || !CustodyRegistry.isCaptive(server, suspect.getUUID()))
                 && ServerMutationGate.allows(server)
@@ -107,24 +110,29 @@ public final class NpcArrestService {
                 dev.otectus.mcacrime.restraint.AppliedRestraint.ApplicationContext.LAWFUL,
                 arrested == null ? null : arrested.getCustodyId());
         UUID npcSentenceId = UUID.randomUUID();
-        if (!SentenceAssignmentService.assign(data, thiefId, npcSentenceId,
-                List.of(charge.id()), level.getGameTime())) {
+        SentenceAssignmentService.Assignment assignment = SentenceAssignmentService.assignResult(data, thiefId, npcSentenceId,
+                List.of(charge.id()), level.getGameTime());
+        if (!assignment.successful()) {
             CustodyService.release(server, thiefId, CustodyReleaseReason.ADMIN);
             return false;
         }
-        // A villager offender takes the same path, and only with npcOffendersEligible on (§3.19): an
-        // NPC arrest has no player in the loop at all, so a village that executes its own by itself is
-        // opt-in rather than default.
-        dev.otectus.mcacrime.ledger.CapitalSentenceService.mark(data, thiefId, npcSentenceId, true);
         CustodyRecord record = data.getCustody(thiefId);
         // A wanted accomplice serves the accomplice term, a thief serves the thief term. Read from the
         // accomplice table rather than from the charge, so the thief path is untouched by construction:
         // a villager with no accomplice record cannot reach the first branch at all.
         dev.otectus.mcacrime.state.world.AccompliceRecord accomplice = data.accomplice(thiefId);
         boolean asAccomplice = accomplice != null && accomplice.wanted();
-        record.setRemainingJailTicks(npcSentenceTicks(accomplice,
+        long baseTicks = npcSentenceTicks(accomplice,
                 dev.otectus.mcacrime.config.CrimeWorldSettings.resolve(server).thiefJailTicks(),
-                McaCrimeConfig.COMMON.accompliceJailTicks.get()));
+                McaCrimeConfig.COMMON.accompliceJailTicks.get());
+        double multiplier = dev.otectus.mcacrime.crime.type.CrimeTypeRegistry.jailMultiplier(charge.type());
+        record.setRemainingJailTicks(multiplier == 1D ? baseTicks : Math.min(McaCrimeConfig.COMMON.maxJailCommandTicks.get(),
+                Math.max(1L, Math.round(baseTicks * multiplier))));
+        // A villager offender takes the same path, and only with npcOffendersEligible on (§3.19): an
+        // NPC arrest has no player in the loop at all, so a village that executes its own by itself is
+        // opt-in rather than default.
+        dev.otectus.mcacrime.ledger.CapitalSentenceService.mark(data, thiefId, npcSentenceId, true,
+                null, null, assignment.fresh());
         if (asAccomplice) {
             // The warrant is spent on the arrest and the arrest is counted, which is what makes bailing
             // the same relative out a second time cost more than the first.

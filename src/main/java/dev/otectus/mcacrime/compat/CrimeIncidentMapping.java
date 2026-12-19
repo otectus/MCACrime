@@ -83,7 +83,10 @@ public final class CrimeIncidentMapping {
 
     /** The single incident this crime type produces, or empty when it has no civic meaning. */
     public static Optional<ResourceLocation> incidentFor(ResourceLocation crimeType) {
-        return Optional.ofNullable(INCIDENTS.get(crimeType));
+        String mapping = dev.otectus.mcacrime.config.LawOverrides.value(crimeType, "incident");
+        if ("none".equals(mapping)) return Optional.empty();
+        return Optional.ofNullable(INCIDENTS.get(mapping == null ? crimeType
+                : ResourceLocation.tryParse("mcacrime:" + mapping)));
     }
 
     /**

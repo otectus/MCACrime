@@ -240,6 +240,10 @@ public final class ReportService {
             return Optional.empty();
         }
 
+        if (!dev.otectus.mcacrime.config.LawOverrides.flag(observation.actionId(), "report", true)) {
+            data.replaceObservation(observation.withReportState(ReportState.SUPPRESSED));
+            return Optional.empty();
+        }
         CrimeReport report = new CrimeReport(reportId, observation.incidentId(), observation.observationId(),
                 reporter.getUUID(), observation.suspectedActorId(), observation.actionId(), jurisdiction,
                 now, now + McaCrimeConfig.COMMON.observationStatuteTicks.get(),
@@ -257,12 +261,13 @@ public final class ReportService {
                 report.jurisdiction(), report.confidence(), report.authoritative()));
 
         ServerPlayer suspect = report.suspectId() == null ? null : server.getPlayerList().getPlayer(report.suspectId());
-        if (suspect != null && !authoritative) {
+        if (suspect != null && !authoritative && dev.otectus.mcacrime.config.LawOverrides.flag(report.actionId(), "dialogue", true)) {
             CrimeDialogueService.speak(reporter, suspect, DialogueEvents.REPORT_FILED,
                     CrimeDialogueService.context(level, reporter, suspect, report.incidentId(),
                             DialogueEvents.REPORT_FILED));
         }
-        if (suspect != null && report.supportsArrest(McaCrimeConfig.COMMON.reportConfidenceThreshold.get()))
+        if (suspect != null && dev.otectus.mcacrime.config.LawOverrides.flag(report.actionId(), "guard", true)
+                && report.supportsArrest(McaCrimeConfig.COMMON.reportConfidenceThreshold.get()))
             dev.otectus.mcacrime.enforcement.GuardEnforcement.alert(suspect, "mcacrime.msg.guardaggro.reported", 600L);
         return Optional.of(report);
     }

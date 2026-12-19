@@ -3,12 +3,14 @@ package dev.otectus.mcacrime.ledger;
 import dev.otectus.mcacrime.McaCrime;
 import dev.otectus.mcacrime.McaCrimeConfig;
 import dev.otectus.mcacrime.captivity.CustodyRecord;
-import dev.otectus.mcacrime.crime.type.CrimeIds;
 import dev.otectus.mcacrime.detention.ExecutionAuthorization;
 import dev.otectus.mcacrime.state.world.CrimeWorldData;
 import dev.otectus.mcacrime.state.world.ServerMutationGate;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.server.ServerLifecycleHooks;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -17,31 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * Whether a sentence is capital, and everything that may change that answer (0.7.5 §3.19, M6.6).
- *
- * <p>The whole feature's gate lives here, and it is deliberately small enough to read in one sitting:
- *
- * <ul>
- *   <li><b>One offence.</b> {@link #qualifies} is true only for an unresolved
- *       {@code mcacrime:kill_guard} case. No Heat, no charge count, no band and no combination of
- *       other crimes reaches it — a mugging that killed a guard files {@code mugging_murder} and is
- *       not one of these.</li>
- *   <li><b>Two switches.</b> {@code enabled} turns the feature off entirely and
- *       {@code guardKillingIsCapital} removes the only qualifying offence. Either one off means every
- *       sentence is custodial.</li>
- *   <li><b>Marked once.</b> {@link #mark} is idempotent and never upgrades: a sentence already bound
- *       keeps the kind it was bound with, so a replayed arrival, a second arrest or a re-priced
- *       holding term cannot turn a custodial sentence into a death sentence.</li>
- *   <li><b>Cleared only by clemency.</b> {@link #commute} and {@link #pardon} are the only ways back,
- *       and both are explicit privileged transactions — which {@link CaseTransitions} already
- *       requires of any pardon.</li>
- * </ul>
- *
- * <p>It is also the {@link ExecutionAuthorization.CondemnedSource}: M4 shipped the device half with a
- * source that condemned nobody, and {@link #install} replaces it with this. That indirection is why
- * a guillotine in a build with no capital sentence detains and releases and never executes.
- */
+/** Applies the first lawful binding's decision and manages the current kind and clemency. */
 public final class CapitalSentenceService {
 
     private CapitalSentenceService() {
@@ -52,20 +30,20 @@ public final class CapitalSentenceService {
     /** {@code sentencing.capitalPunishment.enabled} (and {@code requiresExecutionDevice}). */
     public static boolean featureEnabled() {
         try {
-            return McaCrimeConfig.COMMON.capitalPunishmentEnabled.get()
+            return CapitalPolicy.masterEnabled()
                     && McaCrimeConfig.COMMON.requiresExecutionDevice.get();
         } catch (IllegalStateException | NullPointerException notLoaded) {
-            return true;
+            return ServerLifecycleHooks.getCurrentServer() == null;
         }
     }
 
-    /** {@code sentencing.capitalPunishment.guardKillingIsCapital}: the only offence gate. */
+    /** Compatibility query. The legacy TOML flag is only a migration input. */
+    @Deprecated
     public static boolean guardKillingIsCapital() {
-        try {
-            return McaCrimeConfig.COMMON.guardKillingIsCapital.get();
-        } catch (IllegalStateException | NullPointerException notLoaded) {
-            return true;
-        }
+        var policy = CapitalPolicy.current();
+        String id = "mcacrime:kill_guard";
+        return policy.valid() && (policy.allow().contains("*") || policy.allow().contains(id))
+                && !policy.deny().contains("*") && !policy.deny().contains(id);
     }
 
     /** {@code sentencing.capitalPunishment.npcOffendersEligible}. Off by default. */
@@ -107,13 +85,12 @@ public final class CapitalSentenceService {
     // --- eligibility ---------------------------------------------------------------------------------
 
     /**
-     * Whether one crime id is the qualifying offence.
+     * Compatibility query for the shipped murder preset.
      *
-     * <p>Pure, and the single point the whole feature turns on. Everything else about eligibility is
-     * configuration, which is why this takes none.
+     * Use CapitalPolicy.current() for live owner settings.
      */
     public static boolean qualifyingOffence(@Nullable ResourceLocation crimeType) {
-        return CrimeIds.KILL_GUARD.equals(crimeType);
+        return crimeType != null && CapitalPolicy.MURDERS.contains(crimeType.toString());
     }
 
     /**
@@ -143,8 +120,7 @@ public final class CapitalSentenceService {
 
     /** The same question against the live configuration. */
     public static boolean qualifies(Collection<CrimeRecord> assessed, boolean offenderIsNpc) {
-        return qualifies(assessed, featureEnabled(), guardKillingIsCapital(), offenderIsNpc,
-                npcOffendersEligible());
+        return assessed != null && CapitalPolicy.assess(assessed, offenderIsNpc, null, null).capital();
     }
 
     /** The assessed cases behind one sentence, resolved from the ledger. */
@@ -170,26 +146,45 @@ public final class CapitalSentenceService {
      */
     public static SentenceKind mark(@Nullable CrimeWorldData data, @Nullable UUID offender,
                                     @Nullable UUID sentenceId, boolean offenderIsNpc) {
+        return mark(data, offender, sentenceId, offenderIsNpc, null, null, false);
+    }
+
+    /** Records the policy result only for a fresh successful binding. */
+    public static SentenceKind mark(@Nullable CrimeWorldData data, @Nullable UUID offender,
+                                    @Nullable UUID sentenceId, boolean offenderIsNpc,
+                                    @Nullable Long sentencingHeat, @Nullable Long preSurrenderHeat,
+                                    boolean freshBinding) {
         if (data == null || offender == null || sentenceId == null) {
             return SentenceKind.CUSTODIAL;
+        }
+        CustodyRecord held = data.getCustody(offender);
+        if (held == null || !held.isLawful() || held.isCaptivePlayer() == offenderIsNpc
+                || !offender.equals(held.getCaptive()) || !sentenceId.equals(held.getSentenceId())) {
+            // This is not the sentence the custody is serving. Marking it would condemn somebody for a
+            // binding nobody is holding them under.
+            return SentenceKind.CUSTODIAL;
+        }
+        CapitalPolicy.Decision prior = data.sentenceDecision(sentenceId);
+        if (prior != null) {
+            SentenceKind kind = data.sentenceKind(sentenceId);
+            mirror(data, offender, kind);
+            return kind;
         }
         SentenceKind existing = data.sentenceKind(sentenceId);
         if (existing.capital()) {
             mirror(data, offender, existing);
             return existing;
         }
-        CustodyRecord held = data.getCustody(offender);
-        if (held != null && held.getSentenceId() != null && !sentenceId.equals(held.getSentenceId())) {
-            // This is not the sentence the custody is serving. Marking it would condemn somebody for a
-            // binding nobody is holding them under.
+        if (!SentenceAssignmentService.consume(held, sentenceId) || !freshBinding) {
             return SentenceKind.CUSTODIAL;
         }
-        if (!qualifies(casesFor(data, offender, sentenceId), offenderIsNpc)) {
-            return SentenceKind.CUSTODIAL;
-        }
-        if (!data.setSentenceKind(sentenceId, SentenceKind.CAPITAL)) {
+        CapitalPolicy.Decision decision = CapitalPolicy.assess(casesFor(data, offender, sentenceId), offenderIsNpc,
+                sentencingHeat, preSurrenderHeat);
+        if (!data.recordSentenceDecision(sentenceId, decision)) {
             return SentenceKind.CUSTODIAL; // the store refused; nobody is condemned by a failed write
         }
+        notifyDecision(data, offender, decision);
+        if (!decision.capital()) return SentenceKind.CUSTODIAL;
         mirror(data, offender, SentenceKind.CAPITAL);
         CustodyRecord bound = data.getCustody(offender);
         dev.otectus.mcacrime.incident.IncidentNotifications.post(
@@ -198,8 +193,8 @@ public final class CapitalSentenceService {
                         bound == null || bound.getOwner() == null ? null
                                 : bound.getOwner().ownerUuid().orElse(null),
                         bound == null ? 0L : bound.getRemainingJailTicks()));
-        McaCrime.LOGGER.info("MCA: Crime - sentence {} for {} is capital: an unresolved {} case stands",
-                sentenceId, offender, CrimeIds.KILL_GUARD);
+        McaCrime.LOGGER.info("MCA: Crime - sentence {} for {} is capital under {}",
+                sentenceId, offender, decision.summary());
         return SentenceKind.CAPITAL;
     }
 
@@ -210,6 +205,12 @@ public final class CapitalSentenceService {
             held.setSentenceKind(kind);
             data.setDirty();
         }
+    }
+
+    private static void notifyDecision(CrimeWorldData data, UUID offender, CapitalPolicy.Decision decision) {
+        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+        ServerPlayer player = server == null ? null : server.getPlayerList().getPlayer(offender);
+        if (player != null) player.sendSystemMessage(decision.message());
     }
 
     // --- reading -------------------------------------------------------------------------------------
@@ -239,10 +240,9 @@ public final class CapitalSentenceService {
             if (held == null) {
                 return false;
             }
-            if (held.isCondemned()) {
-                return true;
-            }
-            return data.sentenceKind(held.getSentenceId()).capital();
+            // A kidnapped prisoner still cannot be ransomed. A mirror alone cannot authorize a strike.
+            return subject.equals(held.getCaptive()) && (held.isCondemned()
+                    || data.sentenceKind(held.getSentenceId()).capital());
         } catch (RuntimeException failed) {
             return false; // a broken read must never authorise a death
         }
@@ -364,7 +364,13 @@ public final class CapitalSentenceService {
      * source says nobody is, and a guillotine can detain and release and nothing else.
      */
     public static void install() {
-        ExecutionAuthorization.bind(CapitalSentenceService::condemned);
+        ExecutionAuthorization.bind((server, subject) -> {
+            if (server == null || subject == null || !ServerMutationGate.allows(server)) return false;
+            var data = CrimeWorldData.get(server);
+            var custody = data.getCustody(subject);
+            return custody != null && custody.isLawful() && !custody.isInRecovery()
+                    && subject.equals(custody.getCaptive()) && data.sentenceKind(custody.getSentenceId()).capital();
+        });
     }
 
     /** Restores "nobody is condemned". Server stop, and every test's setup. */

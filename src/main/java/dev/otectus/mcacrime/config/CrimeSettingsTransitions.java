@@ -17,6 +17,8 @@ public final class CrimeSettingsTransitions {
     private CrimeSettingsTransitions() {}
     @SubscribeEvent public static void tick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.START) return;
+        if (!dev.otectus.mcacrime.detention.ExecutionAuthorization.featureEnabled())
+            dev.otectus.mcacrime.detention.ExecutionAuthorization.clearAll();
         var current = CrimeWorldSettings.resolve(event.getServer());
         var previous = LAST.put(event.getServer(), current);
         if ((!current.playerReports() || !current.observations())

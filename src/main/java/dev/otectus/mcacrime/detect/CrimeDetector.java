@@ -68,14 +68,14 @@ public final class CrimeDetector {
 
     /** Karma to apply: full (×witnessedMultiplier) when witnessed, else scaled by unwitnessedKarmaFactor (§3.5). */
     public static long karmaFor(CrimeType type, boolean witnessed, double unwitnessedKarmaFactor) {
-        double multiplier = witnessed ? type.witnessedMultiplier() : unwitnessedKarmaFactor;
+        double multiplier = witnessed ? dev.otectus.mcacrime.config.LawOverrides.number(type.id(), "witnessedMultiplier", type.witnessedMultiplier()) : dev.otectus.mcacrime.config.LawOverrides.number(type.id(), "unwitnessedKarmaFactor", unwitnessedKarmaFactor);
         return Math.round(type.karmaDelta() * multiplier);
     }
 
     /** Heat to apply: only when witnessed (×witnessedMultiplier), else 0 unless requireWitnessForHeat is off (§3.5). */
     public static long heatFor(CrimeType type, boolean witnessed, boolean requireWitnessForHeat) {
         if (witnessed) {
-            return Math.round(type.heatDelta() * type.witnessedMultiplier());
+            return Math.round(type.heatDelta() * dev.otectus.mcacrime.config.LawOverrides.number(type.id(), "witnessedMultiplier", type.witnessedMultiplier()));
         }
         return requireWitnessForHeat ? 0L : type.heatDelta();
     }

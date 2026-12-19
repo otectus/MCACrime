@@ -763,3 +763,15 @@ CrimeDialogueHooks.addResolver("mcaconversations",
 `addResolver(id, resolver)` replaces an existing id in place; `removeResolver(id)` is idempotent;
 `resolverIds()` lists the chain for `/crime debug integrations`. Registered from an add-on's common
 setup; MCA: Conversations 1.8.0 is the first consumer.
+
+## 1.0.1 server law events
+
+`public static boolean McaCrimeApi.submitLawEvent(ServerPlayer actor, ResourceLocation event, UUID operationId)`
+submits one confirmed external event from the logical server thread. Resolve the actor on the server,
+use a namespaced event with an installed rule and reuse the same operation ID on retries. False means
+no new case was recorded. The method delegates to normal incident processing. It grants no administrative
+authority. Never trust a client-provided actor or result. See [rules](docs/RULES.md).
+
+`CrimeWorldData.sentenceDecision(UUID sentenceId)` can be null on legacy data. Its immutable
+`CapitalPolicy.Decision` describes the initial assessment. Read `sentenceKind(UUID)` for the current
+kind after clemency. Respect case visibility before disclosing charge identifiers.

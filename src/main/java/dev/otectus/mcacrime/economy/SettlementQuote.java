@@ -26,7 +26,10 @@ public record SettlementQuote(UUID offender, List<CaseRef> cases, long amount, l
     public static final long VALIDITY_TICKS = 600L;
 
     /** One case in the offer, at the revision it was priced under. */
-    public record CaseRef(UUID id, long revision) {
+    public record CaseRef(UUID id, long revision, double fineMultiplier) {
+        public CaseRef(UUID id, long revision) {
+            this(id, revision, 1.0D);
+        }
     }
 
     /** Why no offer could be made. Each maps to a message the player already knows. */

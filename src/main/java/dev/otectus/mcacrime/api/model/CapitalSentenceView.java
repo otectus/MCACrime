@@ -7,8 +7,8 @@ import java.util.UUID;
  * A live capital sentence, as a companion mod sees it (0.7.5 §3.19, M6.8).
  *
  * <p>Immutable, entity-free and deliberately unable to change anything: there is no companion method
- * to assign one, carry one out or clear one. A capital sentence is produced by an arrest from an
- * unresolved {@code mcacrime:kill_guard} case and ended by an operator's clemency or by a deliberate
+ * to assign one, carry one out or clear one. A capital sentence is produced by an arrest from
+ * qualifying assessed charges under the law at binding and ended by an operator's clemency or by a deliberate
  * act at a device, and a view that could do either would be a fourth way to kill somebody.
  *
  * <p>{@code pendingExecution} is the one time-bounded fact here, and it is the rescue window: while

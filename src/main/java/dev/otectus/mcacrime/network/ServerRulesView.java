@@ -41,6 +41,12 @@ public final class ServerRulesView {
                 : java.util.Optional.ofNullable(current.values().get(key));
     }
 
+    public static net.minecraft.network.chat.MutableComponent crime(net.minecraft.resources.ResourceLocation id) {
+        String key = value("k:" + id).orElse("crime." + id.getNamespace() + "." + id.getPath());
+        String fallback = value("n:" + id).orElse(id.toString());
+        return net.minecraft.network.chat.Component.translatableWithFallback(key, fallback);
+    }
+
     public static OptionalInt maxKeysPerRing() {
         ServerRulesS2CPacket current = rules;
         return current == null ? OptionalInt.empty() : OptionalInt.of(current.maxKeysPerRing());

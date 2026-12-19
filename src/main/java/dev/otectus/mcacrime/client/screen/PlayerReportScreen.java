@@ -81,7 +81,7 @@ public final class PlayerReportScreen extends Screen {
             int index = start + slot;
             var row = rows.get(index);
             Component base = Component.empty().append(row.suspectName()).append(" — ")
-                    .append(Component.translatable(crimeKey(row)));
+                    .append(dev.otectus.mcacrime.network.ServerRulesView.crime(row.incidentType()));
             Component label = index == selected
                     ? Component.literal("> ").append(base).append(" <") : base;
             AbstractButton b = themedBtn(left + 12, listTop + slot * 23, pw - 24, 20, label,
@@ -216,9 +216,6 @@ public final class PlayerReportScreen extends Screen {
         }
     }
 
-    private static String crimeKey(PlayerCrimeReportService.Choice row) {
-        return "crime." + row.incidentType().getNamespace() + "." + row.incidentType().getPath();
-    }
 
     @Override
     public void onClose() {

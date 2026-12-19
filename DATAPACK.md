@@ -129,10 +129,9 @@ authoring to make malformed content a hard error instead.
 
 ### Adding a new crime
 
-You can add a definition with a new id, and the API and ledger will carry it, but **nothing detects
-it automatically**. Detection is wired to the shipped ids. A new crime type is useful today for
-a companion mod or a command-driven pack that records cases itself; it is not a way to make the mod
-notice a new kind of wrongdoing on its own.
+Use [the event rule reference](docs/RULES.md) with [the tutorial and policy guide](docs/LAW.md).
+The server compiles definitions, groups, profiles and rules together. A rejected update keeps the previous
+snapshot. Cross-namespace overrides use the highest enabled pack containing the explicit ID.
 
 ---
 

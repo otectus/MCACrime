@@ -39,7 +39,7 @@ public final class GuideText {
                     "transport.hook_anchors", "detention.load_radius");
             case PILLORY -> List.of("detention.load_radius", "detention.breakout");
             case JAIL -> List.of("jail.provisioning", "jail.build_cells");
-            case DEVICES -> List.of("detention.capital", "detention.guillotine", "detention.gallows", "detention.snare",
+            case DEVICES -> List.of("detention.capital", "capital.heat", "capital.threshold", "capital.mode", "capital.basis", "detention.guillotine", "detention.gallows", "detention.snare",
                     "detention.unlawful_use");
             case LOCKS -> List.of("locks.ring_capacity", "locks.foreign_policy", "locks.tampering_law",
                     "lockpicking.enabled", "lockpicking.destructive");

@@ -49,7 +49,7 @@ dev.otectus.mcacrime.client.render.mask              4 files
 dev.otectus.mcacrime.client.render.restraint         4 files
 dev.otectus.mcacrime.client.screen                   20 files
 dev.otectus.mcacrime.client.screen.widget            3 files
-dev.otectus.mcacrime.command                         14 files
+dev.otectus.mcacrime.command                         15 files
 dev.otectus.mcacrime.compat                          67 files
 dev.otectus.mcacrime.compat.capitals                 2 files
 dev.otectus.mcacrime.compat.exposure                 1 file
@@ -64,9 +64,9 @@ dev.otectus.mcacrime.compat.reputation               1 file
 dev.otectus.mcacrime.compat.revive                   1 file
 dev.otectus.mcacrime.compat.townstead                8 files
 dev.otectus.mcacrime.compat.townstead.client         1 file
-dev.otectus.mcacrime.config                          8 files
+dev.otectus.mcacrime.config                          10 files
 dev.otectus.mcacrime.crime                           3 files
-dev.otectus.mcacrime.crime.type                      6 files
+dev.otectus.mcacrime.crime.type                      12 files
 dev.otectus.mcacrime.decree                          13 files
 dev.otectus.mcacrime.detect                          19 files
 dev.otectus.mcacrime.detention                       8 files
@@ -97,7 +97,7 @@ dev.otectus.mcacrime.item.weapon                     7 files
 dev.otectus.mcacrime.jail                            20 files
 dev.otectus.mcacrime.job                             27 files
 dev.otectus.mcacrime.justice                         6 files
-dev.otectus.mcacrime.ledger                          24 files
+dev.otectus.mcacrime.ledger                          25 files
 dev.otectus.mcacrime.lockpick                        6 files
 dev.otectus.mcacrime.locks                           19 files
 dev.otectus.mcacrime.loot                            3 files
@@ -306,6 +306,7 @@ Also: `sounds.json` present.
 Run `check_mod.py` for a full consistency check (missing models, lang keys, textures).
 
 <!-- MODMAP:AUTO:END — everything below is hand-maintained and preserved -->
+
 
 
 

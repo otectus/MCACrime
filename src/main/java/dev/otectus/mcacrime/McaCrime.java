@@ -46,6 +46,8 @@ public final class McaCrime {
 
     public McaCrime() {
         dev.otectus.mcacrime.config.CrimeGameRules.register();
+        dev.otectus.mcacrime.config.CapitalMigration.beforeRegistration(
+                net.minecraftforge.fml.loading.FMLPaths.CONFIGDIR.get().resolve("mcacrime-common.toml"));
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, McaCrimeConfig.COMMON_SPEC);
         ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, McaCrimeConfig.CLIENT_SPEC);
 
