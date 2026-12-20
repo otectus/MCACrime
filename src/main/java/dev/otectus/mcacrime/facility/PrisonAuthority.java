@@ -47,6 +47,27 @@ public final class PrisonAuthority {
         };
     }
 
+    /** Resolves MCA village ID at {@code player}'s position, including outer-ring linked permanent jails. */
+    public static int localVillageId(ServerPlayer player) {
+        var level = player.serverLevel();
+        var pos = player.blockPosition();
+        int direct = McaHandles.villageAt(level, pos).orElse(-1);
+        if (direct >= 0) {
+            return direct;
+        }
+        var store = PermanentJails.store(level.getServer());
+        if (store != null) {
+            var dim = level.dimension().location();
+            for (var jail : store.jailsIn(dim)) {
+                if (jail.active() && jail.villageId() >= 0
+                        && (jail.containsProtection(dim, pos) || jail.entrance().closerThan(pos, 16))) {
+                    return jail.villageId();
+                }
+            }
+        }
+        return -1;
+    }
+
     /** The strongest role this player holds over one village right now. */
     public static Role role(ServerPlayer player, ResourceLocation dimension, int village) {
         if (player == null || !player.isAlive() || player.isSpectator()) return Role.NONE;
@@ -54,8 +75,7 @@ public final class PrisonAuthority {
         if (village < 0 || !player.level().dimension().location().equals(dimension)
                 || CrimeWorldData.get(player.serverLevel().getServer()).isCaptive(player.getUUID())) return Role.NONE;
         if (McaCrimeConfig.COMMON.mayorPrisonManagement.get()) {
-            if (McaHandles.villageAt(player.serverLevel(), player.blockPosition()).orElse(-1) == village
-                    && McaHandles.managesVillage(player, village)) return Role.MAYOR;
+            if (localVillageId(player) == village && McaHandles.managesVillage(player, village)) return Role.MAYOR;
             if (KingdomsRealm.rules(player, village)) return Role.RULER;
         }
         var duty = GuardService.onDuty(player);

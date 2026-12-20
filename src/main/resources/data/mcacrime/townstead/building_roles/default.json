@@ -3,5 +3,7 @@
   { "building": "townstead:barracks",   "role": "guard_post" },
   { "building": "townstead:watchtower", "role": "guard_post" },
   { "building": "townstead:infirmary",  "role": "care_room", "capacity": 1 },
-  { "building": "townstead:notice_board", "role": "public_notice" }
+  { "building": "townstead:notice_board", "role": "public_notice" },
+  { "building": "mca:guard_barracks",   "role": "guard_post" },
+  { "building": "mca:bounty_office",    "role": "public_notice" }
 ]

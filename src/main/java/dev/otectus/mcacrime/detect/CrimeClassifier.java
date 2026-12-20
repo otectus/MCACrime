@@ -48,6 +48,9 @@ public final class CrimeClassifier {
         if (victim instanceof net.minecraft.server.level.ServerPlayer) {
             return CrimeIds.MURDER_PLAYER;
         }
+        if (dev.otectus.mcacrime.bounty.pursuit.BountyGuardSpawner.isBountyGuard(victim)) {
+            return CrimeIds.KILL_BOUNTY_GUARD;
+        }
         return McaCompat.isGuard(victim) ? CrimeIds.KILL_GUARD : CrimeIds.KILL_VILLAGER;
     }
 }

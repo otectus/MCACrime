@@ -34,7 +34,7 @@ Heat starts at `0` (upper clamp `1,000,000`), bleeding off naturally by **`1` po
 
 ---
 
-## All 16 Built-In Crimes
+## All 17 Built-In Crimes
 
 Crimes are defined in datapack JSON files under `data/mcacrime/mcacrime/crimes/*.json`. Every crime multiplies its base values by `witnessedMultiplier` (`1.0` default). By default, unwitnessed crimes still apply Karma (`unwitnessedKarmaFactor = 1.0`), whereas Heat is only added when witnessed (`requireWitnessForHeat = true`).
 
@@ -43,12 +43,13 @@ Crimes are defined in datapack JSON files under `data/mcacrime/mcacrime/crimes/*
 | `mcacrime:theft` | `-8` | `+12` | `villager` | Pickpocketing a villager or stealing from protected Townstead/owned containers. |
 | `mcacrime:harm_villager` | `-10` | `+15` | `villager` | Hurting a non-guard villager above the accidental hit threshold (`2.0` max damage, 1 hit per `6000`-tick window). |
 | `mcacrime:extortion` | `-12` | `+10` | `villager` | Coercing or mugging a villager via the Crime menu or intimidation. |
-| `mcacrime:assault_guard` | `-15` | `+25` | `guard` | Attacking a Town Guard (`minorHarmGrace` does **not** excuse guard hits). |
-| `mcacrime:jailbreak` | `-20` | `+30` | *(none)* | Breaking out of handcuffs, chains, detention devices, or fleeing active custody/jail. |
+| `mcacrime:assault_guard` | `-15` | `+25` | `guard` | Attacking a Town Guard or elite bounty guard (`minorHarmGrace` does **not** excuse guard hits). |
+| `mcacrime:jailbreak` | `-20` | `+30` | *(none)* | Breaking out of handcuffs, chains, detention devices, or fleeing active sentenced custody/jail. |
 | `mcacrime:kidnap` | `-40` | `+35` | `villager` | Binding/restraining a villager (or kidnapping a player when `enableKidnappingPlayer = true`) and abducting them. |
 | `mcacrime:kill_villager` | `-50` | `+40` | `villager` | Slaying an innocent villager. Also incurs major MCA: Reputation tragedy if enabled. |
 | `mcacrime:mugging_murder` | `-70` | `+55` | `villager` | Killing a villager while actively extorting or mugging them. |
-| `mcacrime:kill_guard` | `-80` | `+60` | `guard` | Slaying a Town Guard. One of four default capital offenses. |
+| `mcacrime:kill_guard` | `-80` | `+60` | `guard` | Slaying a resident Town Guard. One of four default capital offenses. |
+| `mcacrime:kill_bounty_guard` | `-60` | `+45` | `guard` | Slaying a temporary elite bounty guard dispatched on an active warrant (`1.0.1`). Non-capital by default; configurable via `crimeWhitelist` and `lawOverrides`. |
 | `mcacrime:assault_player` | `-10` | `+15` | `player` | Attacking another player (only counts when `pvpCountsAsCrime = true`; disabled by default). |
 | `mcacrime:murder_player` | `-50` | `+40` | `player` | Killing another player (only counts when `pvpCountsAsCrime = true`). |
 | `mcacrime:possess_contraband` | `-8` | `+12` | *(none)* | Being inspected/caught carrying items tagged in `#mcacrime:illicit_goods` (`enableContraband = true`). |
@@ -102,6 +103,10 @@ Villagers do not immediately suffer total amnesia after escaping a fight. Instea
 - **Thief Defense & Combat Policy (`villageJustice.thiefCombatPolicy`):** Controls when force against Street Thieves is lawful (`thiefDefenseGraceTicks = 1200` ticks / 1 real minute after being mugged; default policy `ALL_THIEVES`, alongside stricter `NORMAL_LAW` and `EVIDENCE_REQUIRED` options). Attacking a Town Guard is always `assault_guard`.
 - **Outlaw Combat (`enforcement.outlawCombatLegal = true`):** Attacking or killing an Outlaw (Red-band player or restrained/active Outlaw villager not already in custody) incurs no charges, Karma loss, Heat, or guard response by default (separate from `redIsLegalTarget = false`, which controls whether guards proactively hunt Red-band players without Wanted Heat, and `pvpCountsAsCrime = false` for non-outlaw players).
 - **Guards & Pursuit (`guardAggroRadius = 16.0`):** Guards challenge Wanted targets (`Heat >= 50`), enforce `resistingArrestTicks` (`2400`), subdue offenders non-lethally when masked unless lethal force is allowed (`maskedOffenderLethalForce = false`), and villagers within `villagerFleeRadius` (`10.0`) flee Outlaws (`enableVillagerFlee = true`).
+- **Elite Bounty Guards, Nonlethal Capture & 5-Minute Escort Rescues (`1.0.1`, `[bounty]`):**
+  - Open warrants on wanted outlaws dispatch temporary Netherite-armored MCA bounty guards (`enableBountyGuards = true`, `bountyGuardsPerParty = 2`, `bountyGuardHealth = 40.0`, `Curse of Vanishing`) bound strictly to the issuing jurisdiction—never triggering civilian panic, bed/population drift, or equipment/XP drops.
+  - Bringing the target down to `<= bountyCaptureHealthFraction` (`0.25` max HP) clamps the blow non-lethally and begins a visible **`ESCORT`** rescue window (`bountyEscortDurationTicks = 6000` online ticks minimum, paused while offline) with a synced countdown, destination, and cuff-struggle HUD.
+  - During the escort walk, captives can struggle free with alternating `Attack`/`Use` inputs (`bountyStruggleRequiredInputs = 76`, 2× faster while escorts are distracted fighting hostile monsters, granting `bountyEscapeGraceTicks = 2400` without adding a pre-sentence `jailbreak` charge), or be rescued at close range by a friend or on-duty Town Guard (`Rescue` action). Unmasked recognized rescuers are charged with `mcacrime:aiding_a_criminal` (and on-duty Town Guards have their duty suspended), while an active mask conceals identity and banks deferred Heat cleanly; neither rescue nor recapture awards farmable rewards.
 
 ---
 

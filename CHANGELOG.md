@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); thi
 
 ## [1.0.1] - 2026-12-19
 
+- Added player-aware lock, automation-lock, and property-law query methods to `McaCrimeApi` (`isLockedAgainst`, `blocksAutomatedTransfer`, `isPropertyAccessDenied`) so companion workstation and storage bridges respect lock ownership, operator exemptions, and carried keys/key rings without linking internal classes.
+- Fixed `CrimeRuleEventAdapters.blockPlace` ignoring synthetic no-op `EntityPlaceEvent` permission probes where the placed state matches the replaced state, preventing false `mcacrime:block_place` law triggers during in-place block edits.
+- Updated `TownsteadBuildingRoles.recognise` with namespace/bare-path fallback for unnamespaced MCA building type IDs and added `mca:guard_barracks` (`guard_post`) and `mca:bounty_office` (`public_notice`) to `data/mcacrime/townstead/building_roles/default.json`.
 - Place the Warden’s Desk facing any horizontal direction. Preserve existing MCA employment when ending a staff appointment.
 - Enable `jail.prisonKeys` for short key-ring loans at the Warden’s Desk. Patrols no longer authorize tampering with private locks inside prisons.
 - Registered iron cell doors support the lockpick dial. Tune the gain with `jail.prisonPickProgress`.
@@ -16,7 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); thi
 - Cancel interrupted transfers after confirmed death. Preserve an active player sentence through respawn.
 - Resolve a granted appeal against its linked civic incident. Send local maintenance bulletins and personal fine assistance and release receipts through MCA mail.
 
-- Use matching client and server builds with network protocol 30. Review prisoners, staff, local rules and history at the Warden’s Desk.
+- Use matching client and server builds with network protocol 31 (`BountyEscortStatusS2CPacket` live escort HUD sync). Review prisoners, staff, local rules and history at the Warden’s Desk.
 - Group linked jail records in the facility directory and preview intake routes and migration details without changing custody.
 - Enable refundable deposits with `jail.depositBail`. Request a hearing, pay at the prison and return before the deadline. Charges stay open during release. Offline payers receive queued refunds once immediately on login (including across restarts), offline hearing deadlines extend across logout and server restart without forfeiting, lapsed bail requests log and notify the prisoner, and third-party payers are notified if a deposit is forfeited.
 - Retain offline prison visit expiry and cancellation mail notices for up to seven game days (`CrimeNewsData.RETENTION`).
@@ -36,13 +39,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); thi
 - Track prisoner beds separately from staff homes, verify MCA building links, and let working jailers inspect nearby cells.
 - Select custom sites with the desk, review cell condition and intake, and deliver eight iron bars for an eligible civic contract when community service is enabled.
 
-### Permanent jails
+### Permanent jails & architectural overhaul
 
+- Redesigned all 16 built-in permanent village jail templates (`plains_watchhouse`, `plains_compact`, `desert_gatehouse`, `desert_compact`, `savanna_veranda`, `savanna_compact`, `taiga_gable`, `taiga_compact`, `snowy_lodge`, `snowy_compact`, `cherry_watchhouse`, `jungle_stilts`, `swamp_boardwalk`, `cave_bastion`, `sky_watchplatform`, `end_watchtower`) and the example custom watchpost datapack into distinct two-story regional civic buildings (`17×15` standard and `13×13` compact) using exclusively `minecraft:*` and `mcacrime:*` blocks.
+- Every built-in permanent jail now features a ground-floor booking hall with a functional `mcacrime:wardens_desk` workstation (with clear `Y=-1` floor clearance below for `jail.jailerMeals` barrel designation), records/archive workspace, a walkable 2-wide interior staircase with continuous upstairs guardrails, an upper watch/briefing floor, stacked reinforced cells (`A` on ground floor, `B` on upper floor), and `one_cell_layers` conversion that turns Cell B into an unlocked furnished archive office when `permanentCellsPerJail = 1`.
+- Separated construction/protection bounds (`protectionMin..protectionMax`), operational prison bounds (`min..max`, excluding the public visitor/release landing), 3D cell bounds (`Slot`), and public street entrances (`entrance`), while preserving conservative legacy landing recognition for pre-1.0.1 commissioned jails.
+- Unified automatic permanent jail commissioning gating across `buildHoldingCell`, `autoCommissionVillageJails`, per-world `/crime facility autocommission`, and provisioning policy, with snapshot-scoped `/crime facility backfill` batches and `/crime facility retry reevaluate`.
+- Added `[jail].villageWhitelist` and `[jail].villageBlacklist` (`namespace:path`, `namespace:*`, and `mca:structureless`, with blacklist precedence and fail-closed invalid non-empty whitelist handling).
+- Added targeted default `"deny_construction": true` for `integrated_villages:airship_village` in `village_rules/overhauls.json` (preserving its `sky` style and `SKY` elevation classification) and hardened `JailSiteValidator` and `CellBuilder` to require 2-block-thick natural load-bearing substrate across `SURFACE`, `WATERFRONT` (shoreline and shallow marsh), `CAVE`, `SKY`, and `END`, rejecting wooden decks, plank hulls, wool balloons, roofs, canopies, and deep open water.
+- Upgraded interrupted-construction journal recovery (`JailCommissioning`) to roll back incrementally across loaded chunks while preserving intervening player block edits, reconciling POIs, forgetting unowned generated cell locks, and preventing neighbor-cascade breakage on two-block doors and bunks.
 - Hide retired jails from ordinary lists. Use `/crime facility jails all` for the previous complete registry.
 - Require a separate operator preview and single-use confirmation for permanent registry deletion. Record the removed site to block automatic adoption and construction there.
 - Distinguish Townstead assignments from permanent jails, inspect a specific ID and restore verified retired sites.
 - Add priority and draining controls, preview and confirm additive cell repairs, and protect registered sites against overlapping commissioning.
 - Apply permanent intake policy before fallback assignments for new player arrests and NPC escorts.
+
+### Elite bounty guards, live capture escort & masked rescues
+
+- Added temporary elite MCA bounty hunting parties (`bounty.enableBountyGuards`, `bountyGuardsPerParty`, `bountyMaxActiveParties`, `bountyDispatchIntervalTicks`, `bountySearchDurationTicks`, `bountyPursuitCooldownTicks`, `bountyGuardHealth`) wearing full Netherite armor (`Protection III` + `Curse of Vanishing`) and `Sharpness III` Netherite swords, bound strictly to the issuing warrant jurisdiction without causing villager panic, bed/population drift, or equipment/loot/XP farming drops.
+- Added the `mcacrime:kill_bounty_guard` crime (`-60` Karma, `+45` Heat, `"guard"` victim tag; non-capital by default, configurable via `crimeWhitelist` and `lawOverrides`).
+- Added server-authoritative nonlethal subdual at `<= bountyCaptureHealthFraction` (`0.25` max health, handling absorption identically across Forge and NeoForge) transitioning into a visible pre-intake **`ESCORT`** rescue window (`bountyEscortDurationTicks = 6000` online ticks minimum, paused while offline) with synced countdown/destination/struggle HUD (`BountyEscortStatusS2CPacket`) and optional `[client].showBountyEscortHints`.
+- Added solo alternating-input cuff struggle escape (`bountyStruggleRequiredInputs = 76`, doubled progress while escort guards are distracted fighting hostile monsters, `bountyEscapeGraceTicks = 2400` recapture grace without spurious pre-sentence `jailbreak` charges), single tether transfer to a surviving partner guard on lead guard death, and close-range rescue by friends or on-duty Town Guards with stage-sampled mask/witness recognition (`mcacrime:aiding_a_criminal` and automatic guard duty suspension when recognized; deferred Heat when concealed behind an active mask; zero rescue or self-dealing bounty payout farming).
+
+### Localization
+
+- Added complete, natural Brazilian Portuguese localization (`assets/mcacrime/lang/pt_br.json`, 2,706 keys) aligned with MCA Reborn's `pt_br` terminology, and maintained 100% 4-locale key and placeholder parity across `en_us`, `pt_br`, `es_es`, and `zh_cn` (`LangParityTest`).
 
 
 ### New law and sentencing options

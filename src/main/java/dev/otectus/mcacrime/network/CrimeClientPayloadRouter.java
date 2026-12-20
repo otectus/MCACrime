@@ -156,6 +156,10 @@ public final class CrimeClientPayloadRouter {
         handler.onCaseViewInvalidated(payload);
     }
 
+    public static void handleBountyEscortStatus(BountyEscortStatusS2CPacket payload, IPayloadContext context) {
+        handler.onBountyEscortStatus(payload);
+    }
+
     /** What the client side supplies. Every method defaults to doing nothing, which is what a server does. */
     public interface Handler {
 
@@ -254,6 +258,9 @@ public final class CrimeClientPayloadRouter {
         }
 
         default void onCaseViewInvalidated(CaseViewInvalidatedS2CPacket payload) {
+        }
+
+        default void onBountyEscortStatus(BountyEscortStatusS2CPacket payload) {
         }
     }
 }

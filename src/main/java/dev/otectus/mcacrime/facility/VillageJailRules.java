@@ -21,6 +21,7 @@ public final class VillageJailRules {
             ResourceLocation ruleId,
             int priority,
             boolean exclude,
+            boolean denyConstruction,
             String provider,
             String style,
             @Nullable String templateOverride,
@@ -36,6 +37,30 @@ public final class VillageJailRules {
             List<ResourceLocation> excludeTags,
             List<ResourceLocation> excludeTypes,
             List<ResourceLocation> excludeDimensions) {
+
+        public Rule(
+                ResourceLocation ruleId,
+                int priority,
+                boolean exclude,
+                String provider,
+                String style,
+                @Nullable String templateOverride,
+                @Nullable String compactTemplateOverride,
+                @Nullable SettlementRecord.ElevationMode elevationMode,
+                int searchRadiusOverride,
+                boolean singleGiantPieceBox,
+                List<ResourceLocation> structureIds,
+                List<ResourceLocation> structureTags,
+                List<ResourceLocation> structureTypes,
+                List<String> idPrefixes,
+                List<ResourceLocation> excludeIds,
+                List<ResourceLocation> excludeTags,
+                List<ResourceLocation> excludeTypes,
+                List<ResourceLocation> excludeDimensions) {
+            this(ruleId, priority, exclude, false, provider, style, templateOverride, compactTemplateOverride,
+                    elevationMode, searchRadiusOverride, singleGiantPieceBox, structureIds, structureTags,
+                    structureTypes, idPrefixes, excludeIds, excludeTags, excludeTypes, excludeDimensions);
+        }
 
         public boolean matches(ResourceLocation dim, ResourceLocation structId, @Nullable ResourceLocation typeId,
                                Set<ResourceLocation> memberTags) {
@@ -72,6 +97,8 @@ public final class VillageJailRules {
     public record Resolution(
             boolean matched,
             boolean excluded,
+            boolean denyConstruction,
+            @Nullable ResourceLocation ruleId,
             String providerId,
             String styleId,
             @Nullable String templateOverride,
@@ -80,8 +107,22 @@ public final class VillageJailRules {
             int searchRadiusOverride,
             boolean singleGiantPieceBox) {
 
+        public Resolution(
+                boolean matched,
+                boolean excluded,
+                String providerId,
+                String styleId,
+                @Nullable String templateOverride,
+                @Nullable String compactTemplateOverride,
+                SettlementRecord.ElevationMode elevationMode,
+                int searchRadiusOverride,
+                boolean singleGiantPieceBox) {
+            this(matched, excluded, false, null, providerId, styleId, templateOverride, compactTemplateOverride,
+                    elevationMode, searchRadiusOverride, singleGiantPieceBox);
+        }
+
         public static Resolution unmatched() {
-            return new Resolution(false, false, "unknown", "auto", null, null,
+            return new Resolution(false, false, false, null, "unknown", "auto", null, null,
                     SettlementRecord.ElevationMode.SURFACE, 0, false);
         }
     }
@@ -113,7 +154,7 @@ public final class VillageJailRules {
             return Resolution.unmatched();
         }
         if (winner.exclude()) {
-            return new Resolution(true, true, winner.provider(), "none", null, null,
+            return new Resolution(true, true, true, winner.ruleId(), winner.provider(), "none", null, null,
                     SettlementRecord.ElevationMode.SURFACE, 0, false);
         }
         String provider = winner.provider();
@@ -131,7 +172,7 @@ public final class VillageJailRules {
         if (giantPiece && radius < 84) {
             radius = 84;
         }
-        return new Resolution(true, false, provider, style,
+        return new Resolution(true, false, winner.denyConstruction(), winner.ruleId(), provider, style,
                 winner.templateOverride(), winner.compactTemplateOverride(), elev, radius, giantPiece);
     }
 
@@ -228,6 +269,8 @@ public final class VillageJailRules {
     private static Rule parseSingle(ResourceLocation id, JsonObject obj) {
         int priority = obj.has("priority") ? obj.get("priority").getAsInt() : 100;
         boolean exclude = obj.has("exclude") && obj.get("exclude").getAsBoolean();
+        boolean denyConstruction = (obj.has("deny_construction") && obj.get("deny_construction").getAsBoolean())
+                || (obj.has("allow_construction") && !obj.get("allow_construction").getAsBoolean());
         String provider = obj.has("provider") ? obj.get("provider").getAsString() : id.getNamespace();
         String style = obj.has("style") ? obj.get("style").getAsString() : "auto";
         String tpl = obj.has("template") && !obj.get("template").isJsonNull() ? obj.get("template").getAsString() : null;
@@ -252,7 +295,7 @@ public final class VillageJailRules {
         if (ids.isEmpty() && tags.isEmpty() && types.isEmpty() && prefixes.isEmpty()) {
             return null;
         }
-        return new Rule(id, priority, exclude, provider, style, tpl, ctpl, elev, radius, giantPiece,
+        return new Rule(id, priority, exclude, denyConstruction, provider, style, tpl, ctpl, elev, radius, giantPiece,
                 ids, tags, types, prefixes, exIds, exTags, exTypes, exDims);
     }
 

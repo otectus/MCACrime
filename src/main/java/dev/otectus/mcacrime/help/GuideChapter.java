@@ -205,10 +205,12 @@ public enum GuideChapter {
                     t(c, "intro"),
                     h(c, "surrender"), step(c, 1),
                     h(c, "serving"), t(c, "serving.text"),
+                    h(c, "bounty_escort"), t(c, "bounty_escort.text", ATTACK, USE, SNEAK),
                     h(c, "facilities"), t(c, "facilities.text"),
                     h(c, "escape"), t(c, "escape.text"),
                     h(c, "recovery"), t(c, "recovery.text"),
-                    items("mcacrime:cell_door", "mcacrime:reinforced_bars", "mcacrime:bunk", "mcacrime:reinforced_lamp"),
+                    items("mcacrime:cell_door", "mcacrime:reinforced_bars", "mcacrime:bunk",
+                            "mcacrime:reinforced_lamp", "mcacrime:wardens_desk"),
                     live());
             case DEVICES -> List.of(
                     t(c, "intro"),

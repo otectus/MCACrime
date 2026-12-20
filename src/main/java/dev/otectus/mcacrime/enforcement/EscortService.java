@@ -444,7 +444,8 @@ public final class EscortService {
         double radius = McaCrimeConfig.COMMON.guardAggroRadius.get();
         for (LivingEntity guard : level.getEntitiesOfClass(LivingEntity.class,
                 prisoner.getBoundingBox().inflate(radius), EntitySelectors::isResponder)) {
-            if (guard.getUUID().equals(escort)) {
+            if (guard.getUUID().equals(escort)
+                    || dev.otectus.mcacrime.bounty.pursuit.BountyGuardSpawner.isBountyGuard(guard)) {
                 continue; // the escort is walking them, not fighting them; leave its hold alone
             }
             McaCompat.clearGuardTarget(guard, prisoner);

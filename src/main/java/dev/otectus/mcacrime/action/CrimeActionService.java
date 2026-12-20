@@ -295,6 +295,7 @@ public final class CrimeActionService {
         if (!ServerMutationGate.allows(actor.getServer())) return false;
         Entity entity = level.getEntity(targetId);
         if (!(entity instanceof LivingEntity target)
+                || dev.otectus.mcacrime.bounty.pursuit.BountyGuardSpawner.isBountyGuard(target)
                 || !target.isAlive()
                 || target.isRemoved()
                 || (target instanceof ServerPlayer sp && sp.isSpectator())

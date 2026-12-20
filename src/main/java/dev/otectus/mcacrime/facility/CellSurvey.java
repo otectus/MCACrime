@@ -249,10 +249,13 @@ public final class CellSurvey {
         while (!queue.isEmpty() && visited.size() <= 2048) {
             var current = queue.remove();
             waiting.remove(current);
-            boolean outside = current.getX() < min.getX() || current.getX() > max.getX()
-                    || current.getZ() < min.getZ() || current.getZ() > max.getZ();
-            if (outside && near == null && (required == null ? SafeCustodyDestination.isSafeStand(level, current)
-                    : required.equals(current))) near = current;
+            boolean outside = (current.getX() < min.getX() || current.getX() > max.getX()
+                    || current.getZ() < min.getZ() || current.getZ() > max.getZ())
+                    && !isIsolatedUpperBalcony(level, current, min.getY(), required);
+            if ((outside || (required != null && required.equals(current)))
+                    && near == null
+                    && (required == null ? SafeCustodyDestination.isSafeStand(level, current)
+                        : required.equals(current))) near = current;
             if (outside && street && sky == null && level.canSeeSky(current)
                     && SafeCustodyDestination.isSafeStand(level, current)) sky = current;
             if (waiting.isEmpty() && (street ? sky != null : near != null)) break;
@@ -263,12 +266,19 @@ public final class CellSurvey {
                         || !level.isLoaded(adjacent)) continue;
                 var state = level.getBlockState(adjacent);
                 if (passableDoor(level, adjacent, state, dir)) {
-                    var landing = adjacent.relative(dir);
-                    if (level.isLoaded(landing) && !visited.contains(landing)
-                            && SafeCustodyDestination.isStructurallySafeStand(level, landing)
-                            && slots.stream().noneMatch(s -> s.containsInterior(landing))) {
-                        visited.add(landing);
-                        queue.add(landing);
+                    for (int doorDy : new int[] { 0, -1 }) {
+                        var landing = adjacent.relative(dir).above(doorDy);
+                        if (doorDy == -1 && !level.getBlockState(adjacent.relative(dir).above()).getCollisionShape(
+                                level, adjacent.relative(dir).above()).isEmpty()) {
+                            continue;
+                        }
+                        if (level.isLoaded(landing) && !visited.contains(landing)
+                                && SafeCustodyDestination.isStructurallySafeStand(level, landing)
+                                && slots.stream().noneMatch(s -> s.containsInterior(landing))) {
+                            visited.add(landing);
+                            queue.add(landing);
+                            break;
+                        }
                     }
                     continue;
                 }
@@ -301,5 +311,26 @@ public final class CellSurvey {
                 || !state.canSurvive(level, pos)) return false;
         var lock = LockTargetNormalizer.forBlock(level, level.dimension().location(), pos);
         return LockService.at(CrimeWorldData.get(level.getServer()), lock).filter(l -> l.locked()).isEmpty();
+    }
+
+    /** Rejects upper-floor window ledges or roof balconies protruding outside X/Z bounds without ground bearing. */
+    private static boolean isIsolatedUpperBalcony(ServerLevel level, BlockPos pos, int buildingMinY,
+                                                  @Nullable BlockPos required) {
+        if (required != null && required.equals(pos)) {
+            return false;
+        }
+        if (pos.getY() <= buildingMinY + 2) {
+            return false;
+        }
+        // High above the ground floor: require solid ground column continuing >= 2 blocks below (hillside terrain),
+        // not a thin 1-block balcony or eave overhanging air!
+        BlockPos under1 = pos.below();
+        BlockPos under2 = pos.below(2);
+        BlockPos under3 = pos.below(3);
+        if (!level.isLoaded(under1) || level.isOutsideBuildHeight(under3)) {
+            return true;
+        }
+        return level.getBlockState(under2).getCollisionShape(level, under2).isEmpty()
+                || level.getBlockState(under3).getCollisionShape(level, under3).isEmpty();
     }
 }

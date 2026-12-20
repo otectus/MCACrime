@@ -663,6 +663,9 @@ public final class CustodyService {
         if (captive == null || captive.getServer() == null) {
             return false;
         }
+        if (dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.tryServerStruggleStep(captive)) {
+            return true;
+        }
         return reportEscapeAttempt(captive, EscapeService.struggleOnce(captive), false);
     }
 

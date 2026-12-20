@@ -24,8 +24,8 @@ import java.util.Set;
 public final class GuardEvents {
 
     /** Crimes that end a commission outright; any other committed crime suspends it. */
-    static final Set<String> REVOKING = Set.of("kill_villager", "kill_guard", "murder_player", "mugging_murder",
-            "kidnap");
+    static final Set<String> REVOKING = Set.of("kill_villager", "kill_guard", "kill_bounty_guard",
+            "murder_player", "mugging_murder", "kidnap");
 
     private GuardEvents() {
     }
@@ -97,6 +97,15 @@ public final class GuardEvents {
         GuardStore store = GuardService.store(server);
         GuardCommission commission = store == null ? null : store.commission(offender.getUUID());
         if (commission == null || !commission.active() || !ServerMutationGate.allows(server)) {
+            return;
+        }
+        // 1.0.1 §4: duty consequences apply when the officer is identified; a successfully concealed
+        // masked rescuer remains unidentified unless witnessed unmasked or otherwise attributed.
+        boolean concealed = event.getRecordView()
+                .flatMap(v -> v.context(dev.otectus.mcacrime.ledger.CrimeContext.MASKED))
+                .map("true"::equals).orElse(false)
+                && McaCrimeConfig.COMMON.maskHidesIdentityFromWitnesses.get();
+        if (concealed) {
             return;
         }
         ResourceLocation type = event.getCrimeType();

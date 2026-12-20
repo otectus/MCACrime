@@ -189,4 +189,9 @@ public final class CrimeClientPayloadHandler implements CrimeClientPayloadRouter
     public void onCaseViewInvalidated(dev.otectus.mcacrime.network.CaseViewInvalidatedS2CPacket payload) {
         CrimeClientHandlers.onCaseViewInvalidated(payload);
     }
+
+    @Override
+    public void onBountyEscortStatus(dev.otectus.mcacrime.network.BountyEscortStatusS2CPacket payload) {
+        CrimeClientHandlers.onBountyEscortStatus(payload);
+    }
 }

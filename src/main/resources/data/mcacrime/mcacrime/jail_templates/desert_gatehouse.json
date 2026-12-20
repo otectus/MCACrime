@@ -2,226 +2,663 @@
   "style": "desert",
   "size": "standard",
   "elevation_mode": "surface",
-  "width": 11,
-  "depth": 11,
+  "width": 17,
+  "depth": 15,
   "max_support_drop": 4,
   "entrance_door": [
-    5,
+    8,
     0,
-    1
+    2
   ],
   "release_point": [
-    5,
+    8,
     0,
     -1
   ],
   "approach_path": [
     [
-      5,
+      7,
+      -1,
+      1
+    ],
+    [
+      8,
+      -1,
+      1
+    ],
+    [
+      9,
+      -1,
+      1
+    ],
+    [
+      7,
       -1,
       0
     ],
     [
-      5,
+      8,
+      -1,
+      0
+    ],
+    [
+      9,
+      -1,
+      0
+    ],
+    [
+      7,
+      -1,
+      -1
+    ],
+    [
+      8,
+      -1,
+      -1
+    ],
+    [
+      9,
       -1,
       -1
     ]
   ],
   "guard_desk": [
-    2,
+    11,
     0,
-    2
+    4
   ],
+  "guard_desk_facing": "west",
   "cells": [
     {
       "index": 0,
       "door": [
-        2,
+        11,
         0,
-        5
+        8
       ],
       "hinge": "left",
       "door_facing": "north",
       "stand": [
-        3,
+        11,
         0,
-        7
+        10
       ],
       "bunk_foot": [
-        1,
+        10,
         0,
-        9
+        12
       ],
       "bunk_facing": "east",
       "min": [
-        1,
+        10,
         0,
-        6
+        9
       ],
       "max": [
-        4,
+        13,
         2,
-        9
+        12
       ]
     },
     {
       "index": 1,
       "door": [
-        8,
-        0,
-        5
+        11,
+        4,
+        8
       ],
-      "hinge": "right",
+      "hinge": "left",
       "door_facing": "north",
       "stand": [
-        7,
-        0,
-        7
+        11,
+        4,
+        10
       ],
       "bunk_foot": [
-        8,
-        0,
-        9
+        10,
+        4,
+        12
       ],
       "bunk_facing": "east",
       "min": [
-        6,
-        0,
-        6
+        10,
+        4,
+        9
       ],
       "max": [
-        9,
-        2,
-        9
+        13,
+        6,
+        12
       ]
     }
   ],
   "palette": {
     ".": "EMPTY",
     "u": "SUPPORT_PILLAR",
-    "F": "FOUNDATION",
-    "f": "FLOOR_EXTERIOR",
+    "F": {
+      "role": "FOUNDATION",
+      "block": "minecraft:cut_sandstone"
+    },
+    "z": {
+      "role": "WALL_ACCENT",
+      "block": "minecraft:cut_sandstone"
+    },
+    "f": {
+      "role": "FLOOR_EXTERIOR",
+      "block": "minecraft:smooth_sandstone"
+    },
+    "U": {
+      "role": "FLOOR_UPPER",
+      "block": "minecraft:smooth_sandstone"
+    },
     "C": "FLOOR_CELL",
-    "W": "WALL_PRIMARY",
-    "A": "WALL_ACCENT",
+    "W": {
+      "role": "WALL_PRIMARY",
+      "block": "minecraft:sandstone"
+    },
+    "Y": {
+      "role": "WALL_UPPER",
+      "block": "minecraft:smooth_sandstone"
+    },
+    "A": {
+      "role": "WALL_ACCENT",
+      "block": "minecraft:orange_terracotta"
+    },
     "K": "WALL_CELL",
-    "P": "PILLAR",
-    "R": "ROOF_PRIMARY",
-    "Q": "ROOF_SLAB",
-    "N": "ROOF_STAIRS_NORTH",
-    "S": "ROOF_STAIRS_SOUTH",
-    "e": "ROOF_STAIRS_EAST",
-    "w": "ROOF_STAIRS_WEST",
-    "H": "PORCH_FENCE",
-    "s": "PORCH_STAIRS",
-    "D": "DESK_BLOCK",
-    "c": "SEAT_STAIRS",
-    "L": "LANTERN",
+    "X": "CHISELED_CELL",
+    "P": {
+      "role": "PILLAR",
+      "block": "minecraft:cut_sandstone"
+    },
+    "Z": {
+      "role": "PILLAR",
+      "block": "minecraft:chiseled_sandstone",
+      "axis": "x"
+    },
+    "V": {
+      "role": "PILLAR",
+      "block": "minecraft:chiseled_sandstone",
+      "axis": "z"
+    },
+    "R": {
+      "role": "ROOF_PRIMARY",
+      "block": "minecraft:smooth_sandstone"
+    },
+    "Q": {
+      "role": "ROOF_SLAB",
+      "block": "minecraft:smooth_sandstone_slab",
+      "slab": "bottom"
+    },
+    "q": {
+      "role": "ROOF_SLAB",
+      "block": "minecraft:smooth_sandstone_slab",
+      "slab": "top"
+    },
+    "N": {
+      "role": "ROOF_STAIRS_NORTH",
+      "block": "minecraft:sandstone_stairs"
+    },
+    "S": {
+      "role": "ROOF_STAIRS_SOUTH",
+      "block": "minecraft:sandstone_stairs"
+    },
+    "e": {
+      "role": "ROOF_STAIRS_EAST",
+      "block": "minecraft:sandstone_stairs"
+    },
+    "w": {
+      "role": "ROOF_STAIRS_WEST",
+      "block": "minecraft:sandstone_stairs"
+    },
+    "^": {
+      "role": "STAIR_NORTH",
+      "block": "minecraft:sandstone_stairs"
+    },
+    "v": {
+      "role": "TRIM_STAIRS",
+      "block": "minecraft:sandstone_stairs",
+      "facing": "south",
+      "half": "top"
+    },
+    "n": {
+      "role": "TRIM_STAIRS",
+      "block": "minecraft:sandstone_stairs",
+      "facing": "south",
+      "half": "top"
+    },
+    "m": {
+      "role": "TRIM_STAIRS",
+      "block": "minecraft:sandstone_stairs",
+      "facing": "north",
+      "half": "top"
+    },
+    "<": {
+      "role": "TRIM_STAIRS",
+      "block": "minecraft:sandstone_stairs",
+      "facing": "east",
+      "half": "top"
+    },
+    ">": {
+      "role": "TRIM_STAIRS",
+      "block": "minecraft:sandstone_stairs",
+      "facing": "west",
+      "half": "top"
+    },
+    "s": {
+      "role": "PORCH_STAIRS",
+      "block": "minecraft:sandstone_stairs"
+    },
+    "H": {
+      "role": "PORCH_FENCE",
+      "block": "minecraft:sandstone_wall"
+    },
+    "r": {
+      "role": "RAIL_FENCE",
+      "block": "minecraft:birch_fence"
+    },
+    "D": {
+      "role": "WARDENS_DESK",
+      "facing": "west"
+    },
+    "T": {
+      "role": "TRIM_SLAB",
+      "block": "minecraft:smooth_sandstone_slab",
+      "slab": "top"
+    },
+    "d": {
+      "role": "DESK_BLOCK",
+      "block": "minecraft:crafting_table"
+    },
+    "k": "BOOKSHELF",
+    "c": {
+      "role": "SEAT_STAIRS",
+      "block": "minecraft:sandstone_stairs",
+      "facing": "west"
+    },
+    "i": {
+      "role": "SEAT_STAIRS",
+      "block": "minecraft:sandstone_stairs",
+      "facing": "north"
+    },
+    "j": {
+      "role": "SEAT_STAIRS",
+      "block": "minecraft:sandstone_stairs",
+      "facing": "south"
+    },
+    "L": {
+      "role": "LANTERN",
+      "block": "minecraft:lantern",
+      "hanging": true
+    },
+    "l": {
+      "role": "LANTERN",
+      "block": "minecraft:lantern",
+      "hanging": false
+    },
     "M": "LAMP",
     "b": "BARS_EXTERIOR",
     "B": "BARS_INTERIOR",
     "G": "BARS_GAP",
-    "g": "GLASS_SHUTTER",
-    "E": "ENTRANCE_DOOR",
+    "g": {
+      "role": "WINDOW_PANE",
+      "block": "minecraft:birch_fence"
+    },
+    "h": {
+      "role": "GLASS_SHUTTER",
+      "block": "minecraft:sandstone_wall"
+    },
+    "E": {
+      "role": "ENTRANCE_DOOR",
+      "block": "minecraft:jungle_door"
+    },
     "O": "CELL_DOOR",
     "1": "BUNK_EAST",
-    "t": "PATH_BLOCK"
+    "t": {
+      "role": "PATH_BLOCK",
+      "block": "minecraft:smooth_sandstone"
+    }
   },
   "layers": [
     {
       "y": -1,
       "rows": [
-        "  FFFsFFF  ",
-        "FFFFFFFFFFF",
-        "FfffffffffF",
-        "FfffffffffF",
-        "FfffffffffF",
-        "KCCCCCCCCCK",
-        "KCCCCCCCCCK",
-        "KCCCCCCCCCK",
-        "KCCCCCCCCCK",
-        "KCCCCCCCCCK",
-        "KKKKKKKKKKK"
+        " F   FFtttF      ",
+        "FFFFFFFtttF      ",
+        " FfffFFFFFFFFFFFF",
+        " FfffffffffffffF ",
+        " FfffffffffffffF ",
+        "FFfffffffffffffF ",
+        " FfffffffffffffFF",
+        " FfffffffffffffF ",
+        " FfffffffCCCCCCF ",
+        "FFfffffffCCCCCCF ",
+        " FfffffffCCCCCCFF",
+        " FfffffffCCCCCCF ",
+        " FfffffffCCCCCCF ",
+        "FFFFFFFFFCCCCCCFF",
+        " F   F   F  F  F "
       ]
     },
     {
       "y": 0,
       "rows": [
-        "  H.....H  ",
-        "PAAWWEWWAAP",
-        "PcD.......P",
-        "P.........P",
-        "P.........P",
-        "KKOBBKBBOKK",
-        "K....K....K",
-        "K....K....K",
-        "K....K....K",
-        "K11..K..11K",
-        "KKKKKKKKKKK"
+        "   n   ...       ",
+        "FPWWWPF...F nn   ",
+        " Wj..PWAEAPWWWWPF",
+        " W............kW ",
+        " WkkP......D.c.W ",
+        " PWWW......T...W ",
+        " WWWW.........kP ",
+        " W^^P..........W ",
+        "FP.......KBOBBKPF",
+        " W...j...K....KA ",
+        " W...TT..K....KA ",
+        " W.......K....KP ",
+        " Wkk.k.d.K11..KA ",
+        "FPWWWPWWWKKKKKKPF",
+        " F       F    F  "
       ]
     },
     {
       "y": 1,
       "rows": [
-        "   .....   ",
-        "PWbWWEWWbWP",
-        "b.........b",
-        "P.........P",
-        "P.........P",
-        "KKOGBKBGOKK",
-        "K....B....K",
-        "b....K....b",
-        "K....B....K",
-        "K....K....K",
-        "KKKKbKbKKKK"
+        "       ...       ",
+        "HPWgWPP...P      ",
+        " W...PWWEWPWggWPH",
+        " W............kW ",
+        " WWWW..........g ",
+        " PvvW..........g ",
+        " W^^P..........P ",
+        " W..r..........W ",
+        "HP.......KBOGBKPH",
+        " W.......K....KW ",
+        " g.......K....KW ",
+        " g.......K....KP ",
+        " Wkk.....K....KW ",
+        "HPWWgPgWWKKKXKKPH",
+        " H       H  m H  "
       ]
     },
     {
       "y": 2,
       "rows": [
-        "  H  L  H  ",
-        "PAAWWAWWAAP",
-        "P.........P",
-        "P.........P",
-        "P.........P",
-        "KKBBBKBBBKK",
-        "K....B....K",
-        "K....K....K",
-        "K....B....K",
-        "K....K....K",
-        "KKKKKKKKKKK"
+        "       ...       ",
+        "<PWgWPPL.LP      ",
+        " W.L.PWWXWPWggWP>",
+        " W.............W ",
+        " WWWW..........W ",
+        " P^^P...L......W ",
+        " W..r..........P ",
+        " W.............W ",
+        "<P.......KBBBBKP>",
+        " W.......K....KW ",
+        " W....L..K....KW ",
+        " W.......K....KP ",
+        " W.......K....KW ",
+        "<PWWWPWWWKKKbKKP>",
+        " m       m    m  "
       ]
     },
     {
       "y": 3,
       "rows": [
-        "  QQQRQQQ  ",
-        "RRRRRRRRRRR",
-        "RRRRRRRRRRR",
-        "RRRRRMRRRRR",
-        "RRRRRRRRRRR",
-        "RRRRRRRRRRR",
-        "RRRRRRRRRRR",
-        "RRRMRKRMRRR",
-        "RRRRRRRRRRR",
-        "RRRRRRRRRRR",
-        "RRRRRRRRRRR"
+        "      NNNNN      ",
+        " PZZZPRRRRR      ",
+        " VUUUPZZZZZZZZZP ",
+        " VUUUUUUUUUUUUUV ",
+        " V^^UUUUUUUUUUUV ",
+        " V..UUUMUUUUUUUV ",
+        " V..UUUUUUUUUUUV ",
+        " V..UUUUUUUUUUUV ",
+        " VUUUUUUUCCCCCCV ",
+        " VUUUUUUUCCCCCCV ",
+        " VUUUUUUUCCCMCCV ",
+        " VUUUUUUUCCCCCCV ",
+        " VUUUUUUUCCCCCCV ",
+        " PZZZZZZZZZZZZZP ",
+        "                 "
       ]
     },
     {
       "y": 4,
       "rows": [
-        "           ",
-        " Q A Q A Q ",
-        "           ",
-        " A       A ",
-        "           ",
-        " Q       Q ",
-        "           ",
-        " A       A ",
-        "           ",
-        "           ",
-        " Q A Q A Q "
+        "  nnn            ",
+        " PYYYP      nn   ",
+        " Y...PYYYYPYYYYP ",
+        " Y..........TTkY ",
+        " Y..r.......i..Y ",
+        " P..r..........Y ",
+        " Y..r..........P ",
+        " Y..r..........Y ",
+        " PrrP....KBOBBKP ",
+        " Y...j...K....KY ",
+        " Y..TT...K....KY ",
+        " Y..i....K....KP ",
+        " Ykk.....K11..KY ",
+        " PYYYPYYYKKKKKKP ",
+        "            m    "
+      ]
+    },
+    {
+      "y": 5,
+      "rows": [
+        "                 ",
+        " PgggP           ",
+        " Y...PYgggPHggHP ",
+        " Y............kY ",
+        " Y.............g ",
+        " g.............g ",
+        " g.............P ",
+        " Y.............Y ",
+        " P.......KBOGBKP ",
+        " Y.......K....KY ",
+        " g.......K....KY ",
+        " g.......K....KP ",
+        " Yk......K....KY ",
+        " PYYgPgYYKKKXKKP ",
+        "                 "
+      ]
+    },
+    {
+      "y": 6,
+      "rows": [
+        "                 ",
+        " PgggP           ",
+        " Y...PAgggPnnnnP ",
+        " Y.............Y ",
+        " Y.............Y ",
+        " P......L......Y ",
+        " Y.............P ",
+        " Y.............Y ",
+        " P.......KBBBBKP ",
+        " Y.......K....KY ",
+        " Y...L...K....KY ",
+        " Y.......K....KP ",
+        " Y.......K....KY ",
+        " PAAAPAAAKKKbKKP ",
+        "                 "
+      ]
+    },
+    {
+      "y": 7,
+      "rows": [
+        "                 ",
+        " PZZZP           ",
+        " VUUUPZZZZZZZZZP ",
+        " VUMUUUUUUUUUUUV ",
+        " VUUUUUUUUUUUUUV ",
+        " VUUUUUUMUUUUUUV ",
+        " VUUUUUUUUUUUUUV ",
+        " VUUUUUUUUUUUUUV ",
+        " VUUUUUUUCCCCCCV ",
+        " VUUUUUUUCCCCCCV ",
+        " VUUUUUUUCCCMCCV ",
+        " VUUUUUUUCCCCCCV ",
+        " VUUUUUUUCCCCCCV ",
+        " PZZZZZZZZZZZZZP ",
+        "                 "
+      ]
+    },
+    {
+      "y": 8,
+      "rows": [
+        "                 ",
+        " zzbzz           ",
+        " z...zQzQzQzQzQz ",
+        " z...z         Q ",
+        " z.M.z         z ",
+        " z...z         Q ",
+        " z...z         z ",
+        " z...z         Q ",
+        " zzzzz         z ",
+        " Q             Q ",
+        " z             z ",
+        " Q             Q ",
+        " z             z ",
+        " zQzQzQzQzQzQzQz ",
+        "                 "
+      ]
+    },
+    {
+      "y": 9,
+      "rows": [
+        "                 ",
+        " AAbAA           ",
+        " A...A   Q     Q ",
+        " A...A           ",
+        " b...A           ",
+        " A...A           ",
+        " A...A           ",
+        " A...A           ",
+        " AAAAA         Q ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        " Q       Q     Q ",
+        "                 "
+      ]
+    },
+    {
+      "y": 10,
+      "rows": [
+        "nnnnnnn          ",
+        "<zzzzz>          ",
+        "<zRRRz>          ",
+        "<zRRRz>          ",
+        "<zRRRz>          ",
+        "<zRRRz>          ",
+        "<zRRRz>          ",
+        "<zRRRz>          ",
+        "<zzzzz>          ",
+        "mmmmmmm          ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 "
+      ]
+    },
+    {
+      "y": 11,
+      "rows": [
+        "                 ",
+        " zQzQz           ",
+        " Q   Q           ",
+        " z   z           ",
+        " Q   Q           ",
+        " z   z           ",
+        " Q   Q           ",
+        " z   z           ",
+        " zQzQz           ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 "
+      ]
+    },
+    {
+      "y": 12,
+      "rows": [
+        "                 ",
+        " l   l           ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        " l   l           ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 "
+      ]
+    }
+  ],
+  "one_cell_layers": [
+    {
+      "y": 4,
+      "rows": [
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "          Y.YY   ",
+        "                 ",
+        "                 ",
+        "            cT   ",
+        "          kk d   ",
+        "                 ",
+        "                 "
+      ]
+    },
+    {
+      "y": 5,
+      "rows": [
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "          Y.gY   ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "          kk     ",
+        "                 ",
+        "                 "
+      ]
+    },
+    {
+      "y": 6,
+      "rows": [
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "          YAYY   ",
+        "                 ",
+        "           L     ",
+        "                 ",
+        "                 ",
+        "                 ",
+        "                 "
       ]
     }
   ]

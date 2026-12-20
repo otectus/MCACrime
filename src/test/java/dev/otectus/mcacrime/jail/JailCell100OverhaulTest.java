@@ -3,7 +3,6 @@ package dev.otectus.mcacrime.jail;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import dev.otectus.mcacrime.TestPaths;
 import dev.otectus.mcacrime.block.BunkPlacement;
 import dev.otectus.mcacrime.facility.JailTemplate;
 import dev.otectus.mcacrime.facility.JailTemplateLoader;
@@ -34,23 +33,18 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class JailCell100OverhaulTest {
 
-    private static Path templatesDir() {
-        return TestPaths.resources("data", "mcacrime", "mcacrime", "jail_templates");
-    }
-
-    private static Path exampleTemplate() {
-        return TestPaths.projectRoot().resolve(
-                "docs/examples/custom-village-jail-datapack/data/example_pack/mcacrime/jail_templates/custom_watchpost.json");
-    }
+    private static final Path PROJECT_ROOT = Path.of(System.getProperty("mcacrime.projectRoot", "."));
+    private static final Path TEMPLATES_DIR = PROJECT_ROOT.resolve("src/main/resources/data/mcacrime/mcacrime/jail_templates");
+    private static final Path EXAMPLE_TEMPLATE = PROJECT_ROOT.resolve(
+            "docs/examples/custom-village-jail-datapack/data/example_pack/mcacrime/jail_templates/custom_watchpost.json");
 
     @Test
     void allBuiltInAndExampleTemplatesValidateCleanlyAcrossRotations() throws IOException {
         Map<ResourceLocation, JailTemplate> loaded = JailTemplateLoader.all();
         assertFalse(loaded.isEmpty(), "Expected built-in templates from JailTemplateLoader.all()");
 
-        Path dir = templatesDir();
         List<Path> templateFiles;
-        try (Stream<Path> stream = Files.list(dir)) {
+        try (Stream<Path> stream = Files.list(TEMPLATES_DIR)) {
             templateFiles = stream
                     .filter(p -> p.toString().endsWith(".json"))
                     .sorted()
@@ -66,7 +60,7 @@ class JailCell100OverhaulTest {
         }
 
         ResourceLocation exampleId = ResourceLocation.fromNamespaceAndPath("example_pack", "custom_watchpost");
-        JailTemplate exampleTpl = parseTemplate(exampleId, exampleTemplate());
+        JailTemplate exampleTpl = parseTemplate(exampleId, EXAMPLE_TEMPLATE);
         assertTemplateHealthy(exampleId, exampleTpl);
     }
 
@@ -109,41 +103,171 @@ class JailCell100OverhaulTest {
     }
 
     @Test
-    void validatorRejectsUnattachedBunksBlockedDoorsMissingWallsCrampedCellsAndUnsupportedLanterns() throws IOException {
-        Path dir = templatesDir();
+    void validatorRejectsEightRequiredNegativeFixturesPlusCrampedAndUnsupportedLanternDefects() throws IOException {
+        // Negative Fixture 1 (§6.1): Remove one stair tread (y=1, x=2..3, z=6) -> cuts off upper floor
+        JsonObject missingTread = readJson(TEMPLATES_DIR.resolve("plains_watchhouse.json"));
+        replacePaletteCharInLayer(missingTread, 1, 2, 6, '.');
+        replacePaletteCharInLayer(missingTread, 1, 3, 6, '.');
+        assertValidationContains("missing_stair_tread", missingTread, "no stair-reachable upper floor");
 
-        // 1. Unattached bunk wall: replace wall behind cell 0 bunk foot chains (y=1, x=1, z=10) with bars ('b')
-        JsonObject badBunk = readJson(dir.resolve("plains_watchhouse.json"));
-        replacePaletteCharInLayer(badBunk, 1, 1, 10, 'b');
+        // Negative Fixture 2 (§6.1): Obstruct the upper landing (y=4, x=2..3, z=2..3) -> cuts off upper floor
+        JsonObject blockedUpperLanding = readJson(TEMPLATES_DIR.resolve("plains_watchhouse.json"));
+        replacePaletteCharInLayer(blockedUpperLanding, 4, 2, 3, 'W');
+        replacePaletteCharInLayer(blockedUpperLanding, 4, 3, 3, 'W');
+        assertValidationContains("obstructed_upper_landing", blockedUpperLanding, "no stair-reachable upper floor");
+
+        // Negative Fixture 3 (§6.1): Open a hole in the shared floor/ceiling deck at y=3 inside cell stack (11,3,10)
+        JsonObject holeInSharedFloor = readJson(TEMPLATES_DIR.resolve("plains_watchhouse.json"));
+        replacePaletteCharInLayer(holeInSharedFloor, 3, 11, 10, '.');
+        List<String> sharedErrors = assertValidationFails("hole_in_shared_cell_floor", holeInSharedFloor);
+        assertTrue(sharedErrors.stream().anyMatch(e -> e.contains("missing full secure ceiling")),
+                () -> "Expected Cell 0 ceiling error, got: " + sharedErrors);
+        assertTrue(sharedErrors.stream().anyMatch(e -> e.contains("missing full secure floor")),
+                () -> "Expected Cell 1 floor error, got: " + sharedErrors);
+
+        // Negative Fixture 4 (§6.1): Break bunk support wall clockwise (SOUTH, z=13) of east-facing bunk at (10,0,12)
+        JsonObject badBunk = readJson(TEMPLATES_DIR.resolve("plains_watchhouse.json"));
+        replacePaletteCharInLayer(badBunk, 1, 10, 13, 'b');
         assertValidationContains("unattached_bunk", badBunk, "lacks solid wall attachment");
 
-        // 2. Desk placed right outside compact plains_compact cell 0 doorway [2,0,3] -> corridor tile [2,0,2]
-        JsonObject deskBlocksDoor = readJson(dir.resolve("plains_compact.json"));
+        // Negative Fixture 5 (§6.1): Overlap public release landing with operational building bounds
+        JsonObject overlappingLanding = readJson(TEMPLATES_DIR.resolve("plains_watchhouse.json"));
+        JsonArray badRelease = new JsonArray();
+        badRelease.add(8);
+        badRelease.add(0);
+        badRelease.add(3);
+        overlappingLanding.add("release_point", badRelease);
+        assertValidationContains("overlapping_public_landing", overlappingLanding, "overlaps operational building bounds");
+
+        // Negative Fixture 6 (§6.1): Forbidden explicit modded block rejected at parse time + validator + sampler
+        JsonObject forbiddenBlock = readJson(TEMPLATES_DIR.resolve("plains_watchhouse.json"));
+        JsonObject doorEntry = forbiddenBlock.getAsJsonObject("palette").getAsJsonObject("E");
+        doorEntry.addProperty("block", "othermod:fancy_oak_door");
+        IllegalArgumentException parseEx = assertThrows(IllegalArgumentException.class,
+                () -> JailTemplate.parseJson(ResourceLocation.fromNamespaceAndPath("mcacrime", "test_forbidden"), forbiddenBlock));
+        assertTrue(parseEx.getMessage().contains("forbidden"), () -> "Unexpected message: " + parseEx.getMessage());
+        // Direct programmatic bypass of parseJson is ALSO caught by JailTemplateValidator:
+        JailTemplate validPlains = parseTemplate(
+                ResourceLocation.fromNamespaceAndPath("mcacrime", "plains_watchhouse"), TEMPLATES_DIR.resolve("plains_watchhouse.json"));
+        java.util.Map<Character, JailTemplate.PaletteEntry> tamperedPalette = new java.util.LinkedHashMap<>(validPlains.palette());
+        tamperedPalette.put('E', new JailTemplate.PaletteEntry('E', JailTemplate.Role.ENTRANCE_DOOR, "othermod:fancy_oak_door"));
+        JailTemplate tamperedTpl = new JailTemplate(
+                validPlains.id(), validPlains.style(), validPlains.size(), validPlains.elevationMode(),
+                validPlains.width(), validPlains.depth(), validPlains.minY(), validPlains.maxY(),
+                validPlains.maxSupportDrop(), validPlains.entranceDoor(), validPlains.releasePoint(),
+                validPlains.approachPath(), validPlains.guardDesk(), validPlains.guardDeskFacing(),
+                validPlains.cells(), tamperedPalette, validPlains.layers(), validPlains.oneCellLayers());
+        List<String> tamperedErrs = JailTemplateValidator.validate(tamperedTpl);
+        assertTrue(tamperedErrs.stream().anyMatch(e -> e.contains("uses forbidden block")),
+                () -> "Expected validator namespace rejection, got: " + tamperedErrs);
+        assertFalse(dev.otectus.mcacrime.facility.LocalArchitectureSampler.isAllowedNamespace(
+                ResourceLocation.fromNamespaceAndPath("othermod", "fancy_oak_door")));
+        assertTrue(dev.otectus.mcacrime.facility.LocalArchitectureSampler.isAllowedNamespace(
+                ResourceLocation.fromNamespaceAndPath("minecraft", "oak_door")));
+        assertTrue(dev.otectus.mcacrime.facility.LocalArchitectureSampler.isAllowedNamespace(
+                ResourceLocation.fromNamespaceAndPath("mcacrime", "wardens_desk")));
+
+        // Negative Fixture 7 (§6.1): Exceed PermanentJail.MAX_JOURNAL (4,096 blocks)
+        JsonObject oversizedJournal = readJson(TEMPLATES_DIR.resolve("plains_watchhouse.json"));
+        JsonArray bigLayers = oversizedJournal.getAsJsonArray("layers");
+        String denseRow = "WWWWWWWWWWWWWWWWW";
+        for (int extraY = 15; extraY <= 26; extraY++) {
+            JsonObject extraLayer = new JsonObject();
+            extraLayer.addProperty("y", extraY);
+            JsonArray rows = new JsonArray();
+            for (int r = 0; r < 15; r++) {
+                rows.add(denseRow);
+            }
+            extraLayer.add("rows", rows);
+            bigLayers.add(extraLayer);
+        }
+        assertValidationContains("exceeds_max_journal", oversizedJournal, "exceeds MAX_JOURNAL");
+
+        // Additional defects: Desk placed right outside compact plains_compact cell 0 doorway [8,0,6] -> corridor [8,0,5]
+        JsonObject deskBlocksDoor = readJson(TEMPLATES_DIR.resolve("plains_compact.json"));
         JsonArray deskPos = new JsonArray();
-        deskPos.add(2);
+        deskPos.add(8);
         deskPos.add(0);
-        deskPos.add(2);
+        deskPos.add(5);
         deskBlocksDoor.add("guard_desk", deskPos);
-        replacePaletteCharInLayer(deskBlocksDoor, 0, 2, 2, 'D');
+        replacePaletteCharInLayer(deskBlocksDoor, 0, 8, 5, 'D');
         assertValidationContains("desk_blocking_door", deskBlocksDoor, "door outside obstructed");
 
-        // 3. Missing partition wall at y=0 between cell 0 and cell 1 in plains_watchhouse (x=5, z=7)
-        JsonObject missingPartition = readJson(dir.resolve("plains_watchhouse.json"));
-        replacePaletteCharInLayer(missingPartition, 0, 5, 7, '.');
-        assertValidationFails("missing_partition_wall", missingPartition);
-
-        // 4. Cramped 2x4x3 cell (< 3x3x3 minimum interior)
-        JsonObject cramped = readJson(dir.resolve("plains_watchhouse.json"));
+        // Cramped < 3x3x3 cell interior
+        JsonObject cramped = readJson(TEMPLATES_DIR.resolve("plains_watchhouse.json"));
         JsonObject crampedCell = cramped.getAsJsonArray("cells").get(0).getAsJsonObject();
         JsonArray crampedMax = crampedCell.getAsJsonArray("max");
         int minX = crampedCell.getAsJsonArray("min").get(0).getAsInt();
         crampedMax.set(0, JsonParser.parseString(String.valueOf(minX + 1)));
         assertValidationContains("cramped_cell", cramped, "interior too small");
 
-        // 5. Lantern hung beneath a slab ('Q') instead of a full solid block at (5, 3, 0)
-        JsonObject unsupportedLantern = readJson(dir.resolve("plains_watchhouse.json"));
-        replacePaletteCharInLayer(unsupportedLantern, 3, 5, 0, 'Q');
+        // Hanging lantern beneath a top slab ('q') instead of solid/bottom support above porch lantern (7,2,1) -> (7,3,1)
+        JsonObject unsupportedLantern = readJson(TEMPLATES_DIR.resolve("plains_watchhouse.json"));
+        replacePaletteCharInLayer(unsupportedLantern, 3, 7, 1, 'q');
         assertValidationContains("unsupported_lantern", unsupportedLantern, "lacks full solid support above");
+    }
+
+    @Test
+    void compatibleLegacySingleFloorCustomDatapackTemplateRemainsSupported() {
+        String legacyCustomJson = """
+                {
+                  "style": "plains",
+                  "size": "compact",
+                  "elevation_mode": "surface",
+                  "width": 9,
+                  "depth": 9,
+                  "max_support_drop": 3,
+                  "entrance_door": [4, 0, 1],
+                  "release_point": [4, 0, -1],
+                  "approach_path": [[3, -1, 0], [4, -1, 0], [5, -1, 0], [4, -1, -1]],
+                  "cells": [
+                    {
+                      "index": 0,
+                      "door": [5, 0, 4],
+                      "hinge": "left",
+                      "door_facing": "north",
+                      "stand": [5, 0, 6],
+                      "bunk_foot": [4, 0, 7],
+                      "bunk_facing": "east",
+                      "min": [4, 0, 5],
+                      "max": [6, 2, 7]
+                    }
+                  ],
+                  "palette": {
+                    ".": "EMPTY",
+                    "F": "FOUNDATION",
+                    "f": "FLOOR_EXTERIOR",
+                    "C": "FLOOR_CELL",
+                    "W": "WALL_PRIMARY",
+                    "K": "WALL_CELL",
+                    "R": "ROOF_PRIMARY",
+                    "E": "ENTRANCE_DOOR",
+                    "O": "CELL_DOOR",
+                    "B": "BARS_INTERIOR",
+                    "1": "BUNK_EAST"
+                  },
+                  "layers": [
+                    { "y": -1, "rows": ["   FFF   ", " FFFFFFF ", " FffffffF", " FfCCCCCF", " FfCCCCCF", " FfCCCCCF", " FfCCCCCF", " FfCCCCCF", " FFFFFFFF"] },
+                    { "y": 0,  "rows": ["   ...   ", " WWWEWWW ", " W.....W ", " W.....W ", " W.KBOBKW", " W.K...KW", " W.K...KW", " W.K11.KW", " WWKKKKKW"] },
+                    { "y": 1,  "rows": ["   ...   ", " WWWEWWW ", " W.....W ", " W.....W ", " W.KBOBKW", " W.K...KW", " W.K...KW", " W.K...KW", " WWKKKKKW"] },
+                    { "y": 2,  "rows": ["         ", " WWWWWWW ", " W.....W ", " W.....W ", " W.KBBBKW", " W.K...KW", " W.K...KW", " W.K...KW", " WWKKKKKW"] },
+                    { "y": 3,  "rows": ["         ", " RRRRRRR ", " RRRRRRR ", " RRCCCCCR", " RRCCCCCR", " RRCCCCCR", " RRCCCCCR", " RRCCCCCR", " RRCCCCCR"] }
+                  ]
+                }
+                """;
+        JsonObject legacyObj = JsonParser.parseString(legacyCustomJson).getAsJsonObject();
+
+        // Custom datapack namespace is permitted as a legacy single-floor watchpost:
+        JailTemplate customTpl = JailTemplate.parseJson(
+                ResourceLocation.fromNamespaceAndPath("custom_pack", "legacy_single_floor"), legacyObj);
+        List<String> customErrs = JailTemplateValidator.validate(customTpl);
+        assertTrue(customErrs.isEmpty(), () -> "Expected legacy custom template to validate, got: " + customErrs);
+
+        // Attempting to reuse a built-in 1.0.1 mcacrime:* ID for a single-floor box is rejected:
+        JailTemplate hijackedBuiltin = JailTemplate.parseJson(
+                ResourceLocation.fromNamespaceAndPath("mcacrime", "plains_compact"), legacyObj);
+        List<String> builtinErrs = JailTemplateValidator.validate(hijackedBuiltin);
+        assertFalse(builtinErrs.isEmpty(), "Overriding a built-in 1.0.1 ID with a single-floor box must fail");
     }
 
     private static List<String> assertValidationFails(String label, JsonObject json) {

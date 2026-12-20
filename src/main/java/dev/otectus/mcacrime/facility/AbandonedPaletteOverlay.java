@@ -5,8 +5,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * Applies subtle weathered / overgrown blocks to abandoned-village jails while keeping reinforced cells, doors,
- * locks and movement paths strictly intact (0.9.7).
+ * Applies subtle weathered / overgrown masonry along footings and corners on abandoned-village jails while keeping
+ * reinforced cells, doors, locks, supports, stairs and safe lighting strictly intact (0.9.7; refined in 1.0.1).
  */
 public final class AbandonedPaletteOverlay {
 
@@ -19,20 +19,22 @@ public final class AbandonedPaletteOverlay {
         if (mod != 0) {
             return state;
         }
-        return switch (role) {
+        BlockState weathered = switch (role) {
             case FOUNDATION, SUPPORT_PILLAR -> {
                 if (state.is(Blocks.COBBLESTONE)) yield Blocks.MOSSY_COBBLESTONE.defaultBlockState();
                 if (state.is(Blocks.STONE_BRICKS)) yield Blocks.MOSSY_STONE_BRICKS.defaultBlockState();
-                yield state;
-            }
-            case WALL_ACCENT -> {
-                if (state.is(Blocks.COBBLESTONE)) yield Blocks.MOSSY_COBBLESTONE.defaultBlockState();
-                if (state.is(Blocks.STONE_BRICKS)) yield Blocks.CRACKED_STONE_BRICKS.defaultBlockState();
                 if (state.is(Blocks.DEEPSLATE_BRICKS)) yield Blocks.CRACKED_DEEPSLATE_BRICKS.defaultBlockState();
                 yield state;
             }
-            case LANTERN -> Blocks.AIR.defaultBlockState(); // unlit exterior porch lantern in abandoned town
+            case WALL_ACCENT, WALL_PRIMARY -> {
+                if (state.is(Blocks.COBBLESTONE)) yield Blocks.MOSSY_COBBLESTONE.defaultBlockState();
+                if (state.is(Blocks.STONE_BRICKS)) yield Blocks.CRACKED_STONE_BRICKS.defaultBlockState();
+                if (state.is(Blocks.DEEPSLATE_BRICKS)) yield Blocks.CRACKED_DEEPSLATE_BRICKS.defaultBlockState();
+                if (state.is(Blocks.DEEPSLATE_TILES)) yield Blocks.CRACKED_DEEPSLATE_TILES.defaultBlockState();
+                yield state;
+            }
             default -> state;
         };
+        return LocalArchitectureSampler.isAllowedBlock(weathered.getBlock()) ? weathered : state;
     }
 }

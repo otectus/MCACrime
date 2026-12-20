@@ -53,7 +53,7 @@ public final class PrisonManagement {
         var server = level.getServer();
         var store = PermanentJails.store(server);
         var dim = level.dimension().location();
-        int village = McaHandles.villageAt(level, player.blockPosition()).orElse(-1);
+        int village = PrisonAuthority.localVillageId(player);
         boolean admin = player.hasPermissions(3);
         var powers = PrisonAuthority.powers(PrisonAuthority.role(player, dim, village));
         boolean manage = powers.contains(PrisonAuthority.Power.MANAGE);

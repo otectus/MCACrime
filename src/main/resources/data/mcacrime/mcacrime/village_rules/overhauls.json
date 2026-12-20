@@ -38,6 +38,7 @@
       "provider": "integrated_villages",
       "style": "sky",
       "elevation_mode": "sky",
+      "deny_construction": true,
       "search_radius": 72,
       "structure_ids": [
         "integrated_villages:airship_village"

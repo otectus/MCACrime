@@ -13,15 +13,26 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Deterministic, resumable, bounded site finder covering the full settlement search radius, both even and odd
- * coordinates, all four cardinal rotations, and standard-then-compact footprints without force-loading chunks (0.9.7).
+ * Deterministic, resumable, tick-budgeted site finder covering the full settlement search radius, both even and odd
+ * coordinates, all four cardinal rotations, and neighborhood-ranked standard-before-compact footprints without
+ * crossing elevation modes or force-loading chunks (0.9.7; neighborhood ranking & dense-eval budgeting in 1.0.1).
  */
 public final class JailSiteFinder {
 
     public static final int MIN_RING = 6;
     public static final int DEFAULT_BUDGET_PER_TICK = 96;
+    /** Number of loaded candidate plots evaluated for a STANDARD fit before settling for a remembered COMPACT site. */
+    private static final int STANDARD_NEIGHBORHOOD_WINDOW = 28;
+    /** Local cluster size evaluated once a first STANDARD plot is found to pick the flattest, best-aligned street site. */
+    private static final int STANDARD_REFINE_WINDOW = 6;
 
     private static final Map<Long, List<BlockPos>> OFFSET_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, BestCompact> REMEMBERED_COMPACT = new ConcurrentHashMap<>();
+    private static volatile long cachedTemplateGeneration = -1L;
+
+    private record BestCompact(long generation, int cursorFound, int score, JailTemplate template,
+                               BlockPos origin, Direction facing) {
+    }
 
     public enum StepKind { FOUND, CONTINUE, WAITING_FOR_CHUNKS, EXHAUSTED }
 
@@ -39,13 +50,15 @@ public final class JailSiteFinder {
 
     public static void clearRuntimeCaches() {
         OFFSET_CACHE.clear();
+        REMEMBERED_COMPACT.clear();
     }
 
-    /**
-     * Returns deterministic candidate XZ offsets from {@code minRing} through {@code maxRadius} covering 100% of
-     * coordinates: Pass A (even & cardinal grid slots for fast street matching) followed by Pass B (every
-     * remaining odd/mixed coordinate so asymmetric or odd-offset plots are never missed).
-     */
+    public static void forgetSettlement(String settlementId) {
+        if (settlementId != null) {
+            REMEMBERED_COMPACT.remove(settlementId);
+        }
+    }
+
     public static List<BlockPos> candidateOffsets(int minRing, int maxRadius) {
         int clampedMin = Math.max(2, minRing);
         int clampedMax = Math.max(clampedMin, Math.min(128, maxRadius));
@@ -69,8 +82,6 @@ public final class JailSiteFinder {
                 classifyOffset(ring, i, ring, pass1, pass2, pass3);
             }
         }
-        // Pass 1 reaches outer-ring street plots quickly on giant towns, Pass 2 sweeps remaining even coords,
-        // Pass 3 sweeps every remaining odd/mixed coordinate across 100% of minRing..maxRadius with zero duplicates.
         List<BlockPos> all = new ArrayList<>(pass1.size() + pass2.size() + pass3.size());
         all.addAll(pass1);
         all.addAll(pass2);
@@ -104,25 +115,52 @@ public final class JailSiteFinder {
             int budgetPerTick,
             boolean allowMultiChunkUnloadedPause) {
 
+        long gen = JailTemplateLoader.generation();
+        if (gen != cachedTemplateGeneration) {
+            REMEMBERED_COMPACT.clear();
+            cachedTemplateGeneration = gen;
+        }
+
         List<BlockPos> offsets = candidateOffsets(MIN_RING, effectiveRadius);
         int cursor = Math.max(0, settlement.searchCursor());
+        if (cursor == 0) {
+            REMEMBERED_COMPACT.remove(settlement.id());
+        }
         if (cursor >= offsets.size()) {
             cursor = 0;
+            REMEMBERED_COMPACT.remove(settlement.id());
         }
+
+        List<JailTemplate> standardTpls = allBySize(orderedTemplates, JailTemplate.Size.STANDARD,
+                settlement.elevationMode());
+        List<JailTemplate> compactTpls = allBySize(orderedTemplates, JailTemplate.Size.COMPACT,
+                settlement.elevationMode());
+
         int total = offsets.size();
-        int visited = 0;
+        int visitedOffsets = 0;
+        int denseEvaluations = 0;
+        int maxDenseBudget = budgetPerTick >= total ? Integer.MAX_VALUE : Math.max(24, budgetPerTick * 3);
         int unloadedHits = 0;
         Map<JailSiteValidator.RejectReason, Integer> counts = new EnumMap<>(JailSiteValidator.RejectReason.class);
 
-        JailTemplate standardTpl = firstBySize(orderedTemplates, JailTemplate.Size.STANDARD);
-        JailTemplate compactTpl = firstBySize(orderedTemplates, JailTemplate.Size.COMPACT);
-        if (standardTpl == null && !orderedTemplates.isEmpty()) standardTpl = orderedTemplates.get(0);
+        BestCompact bestCompact = REMEMBERED_COMPACT.get(settlement.id());
+        if (bestCompact != null && bestCompact.generation() != gen) {
+            REMEMBERED_COMPACT.remove(settlement.id());
+            bestCompact = null;
+        }
+
+        JailTemplate bestStandardTpl = null;
+        BlockPos bestStandardOrigin = null;
+        Direction bestStandardDir = null;
+        int bestStandardScore = Integer.MIN_VALUE;
+        int bestStandardCursor = cursor;
+        int standardRefineRemaining = STANDARD_REFINE_WINDOW;
 
         BlockPos center = settlement.center();
-        while (cursor < total && visited < budgetPerTick) {
+        while (cursor < total && visitedOffsets < budgetPerTick && denseEvaluations < maxDenseBudget) {
             BlockPos off = offsets.get(cursor);
             BlockPos candXZ = center.offset(off.getX(), 0, off.getZ());
-            visited++;
+            visitedOffsets++;
 
             if (!level.hasChunk(candXZ.getX() >> 4, candXZ.getZ() >> 4)) {
                 unloadedHits++;
@@ -134,12 +172,20 @@ public final class JailSiteFinder {
             List<Direction> facings = orderedFacingsToward(center, candXZ);
             boolean hitUnloadedHere = false;
 
-            if (standardTpl != null) {
+            for (JailTemplate standardTpl : standardTpls) {
                 for (Direction dir : facings) {
+                    denseEvaluations++;
                     JailSiteValidator.ValidationResult res = JailSiteValidator.validate(
                             level, store, settlement, standardTpl, candXZ, dir, mcaBuildings, singleGiantPieceBox);
-                    if (res.ok()) {
-                        return new SearchStep(StepKind.FOUND, cursor, standardTpl, res.resolvedOrigin(), dir, "ok");
+                    if (res.ok() && res.resolvedOrigin() != null) {
+                        if (res.score() > bestStandardScore) {
+                            bestStandardScore = res.score();
+                            bestStandardTpl = standardTpl;
+                            bestStandardOrigin = res.resolvedOrigin();
+                            bestStandardDir = dir;
+                            bestStandardCursor = cursor;
+                        }
+                        break; // Best orientation at this plot found
                     }
                     if (res.reason() == JailSiteValidator.RejectReason.UNLOADED_CHUNKS) {
                         hitUnloadedHere = true;
@@ -147,17 +193,40 @@ public final class JailSiteFinder {
                     counts.merge(res.reason(), 1, Integer::sum);
                 }
             }
-            if (compactTpl != null && compactTpl != standardTpl) {
-                for (Direction dir : facings) {
-                    JailSiteValidator.ValidationResult res = JailSiteValidator.validate(
-                            level, store, settlement, compactTpl, candXZ, dir, mcaBuildings, singleGiantPieceBox);
-                    if (res.ok()) {
-                        return new SearchStep(StepKind.FOUND, cursor, compactTpl, res.resolvedOrigin(), dir, "ok");
+
+            if (bestStandardTpl != null) {
+                if (--standardRefineRemaining <= 0) {
+                    REMEMBERED_COMPACT.remove(settlement.id());
+                    return new SearchStep(StepKind.FOUND, bestStandardCursor, bestStandardTpl,
+                            bestStandardOrigin, bestStandardDir, "ok");
+                }
+            } else if (!compactTpls.isEmpty()) {
+                for (JailTemplate compactTpl : compactTpls) {
+                    for (Direction dir : facings) {
+                        denseEvaluations++;
+                        JailSiteValidator.ValidationResult res = JailSiteValidator.validate(
+                                level, store, settlement, compactTpl, candXZ, dir, mcaBuildings, singleGiantPieceBox);
+                        if (res.ok() && res.resolvedOrigin() != null) {
+                            if (bestCompact == null || res.score() > bestCompact.score()) {
+                                bestCompact = new BestCompact(gen, cursor, res.score(), compactTpl,
+                                        res.resolvedOrigin(), dir);
+                                REMEMBERED_COMPACT.put(settlement.id(), bestCompact);
+                            }
+                            break;
+                        }
+                        if (res.reason() == JailSiteValidator.RejectReason.UNLOADED_CHUNKS) {
+                            hitUnloadedHere = true;
+                        }
+                        counts.merge(res.reason(), 1, Integer::sum);
                     }
-                    if (res.reason() == JailSiteValidator.RejectReason.UNLOADED_CHUNKS) {
-                        hitUnloadedHere = true;
-                    }
-                    counts.merge(res.reason(), 1, Integer::sum);
+                }
+                // Once we have explored a full neighborhood window past a valid compact option with no standard fit,
+                // commit the highest-scoring compact plot rather than starving dense towns.
+                if (bestCompact != null && (standardTpls.isEmpty()
+                        || cursor - bestCompact.cursorFound() >= STANDARD_NEIGHBORHOOD_WINDOW)) {
+                    REMEMBERED_COMPACT.remove(settlement.id());
+                    return new SearchStep(StepKind.FOUND, bestCompact.cursorFound(), bestCompact.template(),
+                            bestCompact.origin(), bestCompact.facing(), "ok_compact");
                 }
             }
 
@@ -167,12 +236,23 @@ public final class JailSiteFinder {
             cursor++;
         }
 
+        if (bestStandardTpl != null) {
+            REMEMBERED_COMPACT.remove(settlement.id());
+            return new SearchStep(StepKind.FOUND, bestStandardCursor, bestStandardTpl,
+                    bestStandardOrigin, bestStandardDir, "ok");
+        }
+
         if (cursor >= total) {
+            if (bestCompact != null) {
+                REMEMBERED_COMPACT.remove(settlement.id());
+                return new SearchStep(StepKind.FOUND, bestCompact.cursorFound(), bestCompact.template(),
+                        bestCompact.origin(), bestCompact.facing(), "ok_compact");
+            }
             if (allowMultiChunkUnloadedPause && unloadedHits > 0) {
                 return new SearchStep(StepKind.WAITING_FOR_CHUNKS, 0, null, null, null,
                         "waiting_for_chunks");
             }
-            if (unloadedHits > visited / 2) {
+            if (unloadedHits > visitedOffsets / 2) {
                 return new SearchStep(StepKind.WAITING_FOR_CHUNKS, 0, null, null, null,
                         "waiting_for_chunks");
             }
@@ -181,12 +261,17 @@ public final class JailSiteFinder {
         return new SearchStep(StepKind.CONTINUE, cursor, null, null, null, formatSummary(counts));
     }
 
-    @Nullable
-    private static JailTemplate firstBySize(List<JailTemplate> templates, JailTemplate.Size size) {
+    private static List<JailTemplate> allBySize(List<JailTemplate> templates, JailTemplate.Size size,
+                                                SettlementRecord.ElevationMode mode) {
+        List<JailTemplate> list = new ArrayList<>();
         for (JailTemplate t : templates) {
-            if (t.size() == size) return t;
+            if (t.size() == size && (t.elevationMode() == mode
+                    || mode == SettlementRecord.ElevationMode.SURFACE
+                        && t.elevationMode() == SettlementRecord.ElevationMode.SURFACE)) {
+                list.add(t);
+            }
         }
-        return null;
+        return list;
     }
 
     public static List<Direction> orderedFacingsToward(BlockPos center, BlockPos site) {

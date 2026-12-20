@@ -122,6 +122,7 @@ public final class RelationshipConsequences {
 
     private static boolean isKilling(net.minecraft.resources.ResourceLocation crime) {
         return CrimeIds.KILL_VILLAGER.equals(crime) || CrimeIds.KILL_GUARD.equals(crime)
+                || CrimeIds.KILL_BOUNTY_GUARD.equals(crime)
                 || CrimeIds.MUGGING_MURDER.equals(crime);
     }
 

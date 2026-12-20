@@ -2046,6 +2046,41 @@ public final class ConfigValidator {
         if (c.maxUnlawfulCaptivesPerCaptor.get() < 1) {
             problems.add("maxUnlawfulCaptivesPerCaptor must be at least 1.");
         }
+        String standing = c.guardRequiredStanding.get();
+        if (standing == null || (!"NEUTRAL".equalsIgnoreCase(standing.trim())
+                && !"LAWFUL".equalsIgnoreCase(standing.trim()))) {
+            problems.add("guard.requiredStanding ('" + standing + "') is unrecognized; expected NEUTRAL or LAWFUL.");
+        }
+        String msgFormat = c.dialogueMessageFormat.get();
+        if (msgFormat == null || !msgFormat.contains("%1$s") || !msgFormat.contains("%2$s")) {
+            problems.add("dialogue.dialogueMessageFormat ('" + msgFormat + "') does not contain both %1$s and %2$s; "
+                    + "falling back to '%1$s: %2$s'.");
+        }
+        String nameColor = c.dialogueNameColor.get();
+        if (nameColor != null && !nameColor.isBlank()
+                && dev.otectus.mcacrime.dialogue.DialogueLineFormat.parseRgb(nameColor) == null) {
+            problems.add("dialogue.dialogueNameColor ('" + nameColor + "') is not valid '#RRGGBB' hex; "
+                    + "custom name tint is ignored.");
+        }
+        if (c.weaponTriggerEnabled.get()) {
+            problems.add("actions.weaponTrigger.enabled is true: legacy right-click weapon menu hijack is active "
+                    + "instead of MCA's Crime button / keybind.");
+        }
+        if (c.autoCommissionVillageJails.get() && !c.buildHoldingCell.get()) {
+            problems.add("jail.autoCommissionVillageJails is true while jail.buildHoldingCell is false: "
+                    + "new permanent village jails will not auto-commission.");
+        }
+        problems.addAll(validateVillageLists(
+                c.villageWhitelist.get(),
+                c.villageBlacklist.get()));
+        problems.addAll(validateBountyPursuit(
+                c.bountyEnabled.get(),
+                c.enableBountyGuards.get(),
+                c.bountyGuardsPerParty.get(),
+                c.bountyMaxActiveParties.get(),
+                c.bountyCaptureHealthFraction.get(),
+                c.payForAliveCapture.get(),
+                c.bountyEscortDurationTicks.get()));
 
         problems.addAll(validateTownstead(
                 TownsteadBridge.installed(),
@@ -2413,5 +2448,91 @@ public final class ConfigValidator {
                 // Registries unavailable (e.g. very early load) — skip the existence check silently.
             }
         }
+    }
+
+    /**
+     * Pure syntax and overlap validation for {@code jail.villageWhitelist} and {@code jail.villageBlacklist}.
+     * Entries must be exact canonical {@code namespace:path} IDs or {@code namespace:*} wildcards.
+     */
+    public static List<String> validateVillageLists(List<? extends String> whitelist,
+                                                    List<? extends String> blacklist) {
+        List<String> problems = new ArrayList<>();
+        List<String> cleanWhite = checkVillagePatterns("jail.villageWhitelist", whitelist, problems);
+        List<String> cleanBlack = checkVillagePatterns("jail.villageBlacklist", blacklist, problems);
+        for (String entry : cleanWhite) {
+            if (cleanBlack.contains(entry)) {
+                problems.add("jail.villageWhitelist and jail.villageBlacklist both list '" + entry
+                        + "'. The blacklist takes precedence, so the whitelist entry is denied.");
+            }
+        }
+        return problems;
+    }
+
+    private static List<String> checkVillagePatterns(String listName, List<? extends String> rawList,
+                                                     List<String> problems) {
+        List<String> normalized = new ArrayList<>();
+        if (rawList == null) {
+            return normalized;
+        }
+        for (String raw : rawList) {
+            if (raw == null || raw.isBlank()) {
+                problems.add(listName + " contains a blank entry.");
+                continue;
+            }
+            String trimmed = raw.trim();
+            if (trimmed.startsWith("#")) {
+                problems.add(listName + " does not accept tag syntax ('" + trimmed
+                        + "'); use exact 'namespace:path' or 'namespace:*'.");
+                continue;
+            }
+            int colon = trimmed.indexOf(':');
+            if (colon <= 0 || trimmed.indexOf(':', colon + 1) >= 0) {
+                problems.add(listName + " has an invalid structure ID '" + trimmed
+                        + "'; expected 'namespace:path' or 'namespace:*'.");
+                continue;
+            }
+            String ns = trimmed.substring(0, colon);
+            String path = trimmed.substring(colon + 1);
+            if ("*".equals(path)) {
+                if (ResourceLocation.tryParse(ns + ":wildcard_probe") == null) {
+                    problems.add(listName + " has an invalid namespace wildcard '" + trimmed + "'.");
+                    continue;
+                }
+            } else if (path.indexOf('*') >= 0 || ResourceLocation.tryParse(trimmed) == null) {
+                problems.add(listName + " has an invalid structure ID '" + trimmed
+                        + "'; only exact 'namespace:path' or 'namespace:*' is supported.");
+                continue;
+            }
+            if (!normalized.contains(trimmed)) {
+                normalized.add(trimmed);
+            }
+        }
+        return normalized;
+    }
+
+    /**
+     * Pure validation for the 1.0.1 bounty pursuit and live-capture settings.
+     */
+    public static List<String> validateBountyPursuit(boolean bountyEnabled, boolean enableGuards,
+                                                     int guardsPerParty, int maxParties,
+                                                     double captureHealthFraction, boolean payForAliveCapture,
+                                                     int escortDurationTicks) {
+        List<String> problems = new ArrayList<>();
+        if (!bountyEnabled) {
+            return problems;
+        }
+        if (enableGuards && (guardsPerParty < 1 || maxParties < 1)) {
+            problems.add("bounty.enableBountyGuards is on but party size or max active parties is below 1.");
+        }
+        if (enableGuards && captureHealthFraction > 0.0D && !payForAliveCapture) {
+            problems.add("bounty.bountyCaptureHealthFraction (" + captureHealthFraction
+                    + ") is positive while bounty.payForAliveCapture is false: dispatched guards will subdue "
+                    + "outlaws alive even though player citizen-arrest bounties are disabled.");
+        }
+        if (escortDurationTicks < 6000) {
+            problems.add("bounty.bountyEscortDurationTicks (" + escortDurationTicks
+                    + ") must be at least 6000 ticks (five online minutes).");
+        }
+        return problems;
     }
 }

@@ -18,6 +18,12 @@ public final class CrimeIds {
      * {@link #KILL_VILLAGER} would leave every one of them reading "killed a villager".
      */
     public static final ResourceLocation KILL_GUARD = ResourceLocation.fromNamespaceAndPath(McaCrime.MOD_ID, "kill_guard");
+    /**
+     * 1.0.1: killing a dispatched elite bounty guard. Carries Heat + adverse Karma once per player-attributed
+     * death while staying non-capital by default (unless explicitly overridden by server law configuration).
+     */
+    public static final ResourceLocation KILL_BOUNTY_GUARD =
+            ResourceLocation.fromNamespaceAndPath(McaCrime.MOD_ID, "kill_bounty_guard");
     public static final ResourceLocation JAILBREAK = ResourceLocation.fromNamespaceAndPath(McaCrime.MOD_ID, "jailbreak");
     /** Phase 4: taking an entity into unlawful captivity (spec §8). */
     public static final ResourceLocation KIDNAP = ResourceLocation.fromNamespaceAndPath(McaCrime.MOD_ID, "kidnap");

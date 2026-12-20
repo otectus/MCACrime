@@ -110,7 +110,28 @@ public final class TownsteadBuildingRoles extends SimpleJsonResourceReloadListen
         if (buildingType == null || buildingType.isBlank()) {
             return Optional.empty();
         }
-        return Optional.ofNullable(roles.get(buildingType.trim().toLowerCase(Locale.ROOT)));
+        String key = buildingType.trim().toLowerCase(Locale.ROOT);
+        Recognition exact = roles.get(key);
+        if (exact != null) {
+            return Optional.of(exact);
+        }
+        int colon = key.indexOf(':');
+        if (colon < 0) {
+            Recognition mca = roles.get("mca:" + key);
+            if (mca != null) {
+                return Optional.of(mca);
+            }
+            Recognition townstead = roles.get("townstead:" + key);
+            if (townstead != null) {
+                return Optional.of(townstead);
+            }
+        } else {
+            Recognition bare = roles.get(key.substring(colon + 1));
+            if (bare != null) {
+                return Optional.of(bare);
+            }
+        }
+        return Optional.empty();
     }
 
     /** Everything the last reload loaded. */

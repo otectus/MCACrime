@@ -40,7 +40,7 @@ Identity comes from the `"id"` field inside the JSON (not the filename), so plac
 - **`witnessedMultiplier`:** Scales Karma and Heat upward when seen.
 - **`unwitnessedKarmaFactor` & `requireWitnessForHeat` (Config):** Scales Karma downward (`1.0` default) and optionally suppresses Heat (`true` default) when nobody observed the crime.
 - **`awareness` (optional):** Radii `0–64` blocks (`soundRadius` halved across solid walls, never identifies a suspect by itself), `severity` `0.0–1.0`, `violent` boolean, `memoryDays` `1–365`.
-- *Built-in IDs:* `theft`, `harm_villager`, `extortion`, `assault_guard`, `jailbreak`, `kidnap`, `kill_villager`, `mugging_murder`, `kill_guard`, `assault_player`, `murder_player`, `possess_contraband`, `lock_tampering`, `mugging`, `attempted_mugging`, `aiding_a_criminal`.
+- *Built-in IDs:* `theft`, `harm_villager`, `extortion`, `assault_guard`, `jailbreak`, `kidnap`, `kill_villager`, `mugging_murder`, `kill_guard`, `kill_bounty_guard`, `assault_player`, `murder_player`, `possess_contraband`, `lock_tampering`, `mugging`, `attempted_mugging`, `aiding_a_criminal`.
 
 ---
 

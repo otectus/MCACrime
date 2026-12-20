@@ -4,6 +4,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import dev.otectus.mcacrime.McaCrime;
 import dev.otectus.mcacrime.McaCrimeConfig;
 import dev.otectus.mcacrime.client.ClientActionData;
+import dev.otectus.mcacrime.client.ClientBountyEscortData;
 import dev.otectus.mcacrime.client.ClientCaptiveData;
 import dev.otectus.mcacrime.client.ClientGuardData;
 import dev.otectus.mcacrime.client.ClientSelfData;
@@ -52,6 +53,8 @@ public final class CrimeHudOverlays {
                 (graphics, deltaTracker) -> renderRestraints(graphics, graphics.guiWidth(), graphics.guiHeight()));
         event.registerAbove(VanillaGuiLayers.HOTBAR, McaCrime.id("guard_patrol_hud"),
                 (graphics, deltaTracker) -> renderGuardDuty(graphics, graphics.guiWidth(), graphics.guiHeight()));
+        event.registerAbove(VanillaGuiLayers.HOTBAR, McaCrime.id("bounty_escort_hud"),
+                (graphics, deltaTracker) -> renderBountyEscort(graphics, graphics.guiWidth(), graphics.guiHeight()));
         event.registerAbove(VanillaGuiLayers.HOTBAR, McaCrime.id("crime_notifications"),
                 (graphics, deltaTracker) -> renderNotifications(graphics, graphics.guiWidth(), graphics.guiHeight()));
     }
@@ -456,6 +459,65 @@ public final class CrimeHudOverlays {
                     CrimeCinematicPalette.withAlpha(CrimeCinematicPalette.DARK_AMBER, hudOpacity), false);
         }
         graphics.pose().popPose();
+    }
+
+    private static void renderBountyEscort(GuiGraphics graphics, int width, int height) {
+        if (suppressed() || !ClientBountyEscortData.active()
+                || Minecraft.getInstance().screen instanceof net.minecraft.client.gui.screens.ChatScreen) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        boolean cinematic = CrimeGuiTheme.isCinematic();
+        float hudOpacity = CrimeGuiTheme.hudOpacity();
+        String dest = ClientBountyEscortData.destinationName().isEmpty()
+                ? Component.translatable("mcacrime.bounty.hud.unknown_town").getString()
+                : ClientBountyEscortData.destinationName();
+        Component title = Component.translatable("mcacrime.bounty.hud.escort_line",
+                dest, TickFormat.clock(ClientBountyEscortData.remainingTicks()));
+        Component hint = Component.translatable(ClientBountyEscortData.guardsDistracted()
+                ? "mcacrime.bounty.hud.distracted_hint"
+                : "mcacrime.bounty.escort.hint_struggle");
+        Component rescueHint = Component.translatable("mcacrime.bounty.hud.rescue_hint");
+
+        int safeTopBannerMax = width >= 520 ? width - 332 : width - 24;
+        int maxW = Math.min(336, Math.max(180, safeTopBannerMax));
+        int contentW = Math.max(mc.font.width(title), Math.max(mc.font.width(hint), mc.font.width(rescueHint))) + 18;
+        int plateW = Math.min(maxW, Math.max(180, contentW));
+        int plateH = 44;
+        int px = (width - plateW) / 2;
+        int py = 10;
+
+        if (cinematic) {
+            CrimeNineSlice.draw(graphics, CrimeCinematicTextures.HUD_PLATE, 64, 32, 6,
+                    px, py, plateW, plateH, hudOpacity);
+            graphics.fill(px + 1, py + 2, px + plateW - 1, py + 3,
+                    CrimeCinematicPalette.withAlpha(CrimeCinematicPalette.GOLD_BRIGHT, hudOpacity));
+        } else {
+            CrimeSprites.hudPlate(graphics, px, py, plateW, plateH);
+            CrimeSprites.rule(graphics, px, py, plateW, 0xFFFFC845);
+        }
+        ScreenText.drawFittedCentered(graphics, mc.font, title, width / 2, py + 6, plateW - 10,
+                CrimeCinematicPalette.withAlpha(CrimeCinematicPalette.TEXT_PRIMARY, hudOpacity), false);
+
+        int barX = px + 8;
+        int barW = plateW - 16;
+        int barY = py + 17;
+        graphics.fill(barX, barY, barX + barW, barY + 5,
+                CrimeCinematicPalette.withAlpha(CrimeCinematicPalette.PROGRESS_TRACK_BG, hudOpacity));
+        int fillW = Math.round(barW * ClientBountyEscortData.struggleFraction());
+        if (fillW > 0) {
+            int barColor = ClientBountyEscortData.guardsDistracted()
+                    ? CrimeCinematicPalette.GOLD_BRIGHT
+                    : CrimeCinematicPalette.PROGRESS_FILL_CYAN;
+            graphics.fill(barX, barY, barX + fillW, barY + 5,
+                    CrimeCinematicPalette.withAlpha(barColor, hudOpacity));
+        }
+        ScreenText.drawFittedCentered(graphics, mc.font, hint, width / 2, py + 24, plateW - 10,
+                CrimeCinematicPalette.withAlpha(ClientBountyEscortData.guardsDistracted()
+                        ? CrimeCinematicPalette.GOLD_SPEAKER
+                        : CrimeCinematicPalette.DARK_AMBER, hudOpacity), false);
+        ScreenText.drawFittedCentered(graphics, mc.font, rescueHint, width / 2, py + 33, plateW - 10,
+                CrimeCinematicPalette.withAlpha(CrimeCinematicPalette.TEXT_SECONDARY, hudOpacity), false);
     }
 
     public static String relativeArrow(float playerYawDeg, double dx, double dz) {

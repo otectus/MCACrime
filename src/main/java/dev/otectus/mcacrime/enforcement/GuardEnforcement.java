@@ -127,7 +127,10 @@ public final class GuardEnforcement {
                 Alert alert = ALERTS.get(player.getUUID());
                 boolean legalTarget = OutlawResolver.resolve(player).lawfulCombatTarget();
                 ArrestPhase currentPhase = ArrestStates.phaseOf(player);
-                if (ArrestPhases.isRestrained(currentPhase)
+                if (dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.isActiveEscortCaptive(
+                        server, player.getUUID())) {
+                    AmbientMessages.clearGuardAggro(player);
+                } else if (ArrestPhases.isRestrained(currentPhase)
                         || (currentPhase == ArrestPhase.JAILED && !LegalTarget.isEscapedPrisoner(player))) {
                     // An arrest or recapture escort already owns this player, or they are actively
                     // serving in jail without having escaped. Keep escort ownership intact during
@@ -168,6 +171,7 @@ public final class GuardEnforcement {
         List<LivingEntity> guards = level.getEntitiesOfClass(LivingEntity.class, box,
                 EntitySelectors::isResponder);
         guards = guards.stream().filter(guard -> dev.otectus.mcacrime.ai.NpcAwareness.canRespondAsGuard(guard)
+                && !dev.otectus.mcacrime.bounty.pursuit.BountyGuardSpawner.isBountyGuard(guard)
                 && !dev.otectus.mcacrime.state.world.CrimeWorldData.get(level.getServer()).isCaptive(guard.getUUID())
                 && !ResponderAssignments.isEscorting(level.getServer(), guard.getUUID(), player.getUUID())
                 && !ResponderAssignments.isCommitted(guard.getUUID(),
@@ -391,6 +395,9 @@ public final class GuardEnforcement {
         AABB box = player.getBoundingBox().inflate(radius);
         for (LivingEntity guard : level.getEntitiesOfClass(LivingEntity.class, box,
                 EntitySelectors::isResponder)) {
+            if (dev.otectus.mcacrime.bounty.pursuit.BountyGuardSpawner.isBountyGuard(guard)) {
+                continue;
+            }
             McaCompat.clearGuardTarget(guard, player);
             if (!ResponderAssignments.isEscorting(level.getServer(), guard.getUUID(), player.getUUID())
                     && !NpcCriminalPursuit.isAssignedElsewhere(guard.getUUID(), player.getUUID())) {
@@ -651,6 +658,7 @@ public final class GuardEnforcement {
         NpcCriminalPursuit.clearAll();
         NpcCustodyService.clearAll();
         BountyService.clearAll();
+        dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.clearRuntimeCaches();
         dev.otectus.mcacrime.state.world.CrimeMaintenanceSweep.reset();
         dev.otectus.mcacrime.command.AdminConfirmationService.clearAll();
     }

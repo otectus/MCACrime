@@ -106,7 +106,7 @@ public final class PrisonVisits {
         }
         if (shown < 8 && actor.isAlive() && !actor.isSpectator() && !CrimeWorldData.get(server).isCaptive(actor.getUUID())) {
             for (var candidate : actor.serverLevel().getEntitiesOfClass(Villager.class,
-                    actor.getBoundingBox().inflate(16), v -> store.forPrisoner(v.getUUID(),
+                    actor.getBoundingBox().inflate(16, 20, 16), v -> store.forPrisoner(v.getUUID(),
                             server.overworld().getGameTime()).isPresent())) {
                 if (residentRequest(actor, candidate, store, server.overworld().getGameTime()) == null) continue;
                 actor.sendSystemMessage(text("resident", candidate.getDisplayName()).withStyle(style ->
@@ -175,8 +175,9 @@ public final class PrisonVisits {
         if (jail == null || !row.occupied() || row.sentenceId() == null || !hours(server, jail).visits()
                 || !guest.blockPosition().closerThan(jail.entrance(), 8)
                 || !guest.level().dimension().location().equals(jail.dimension())
-                || jail.contains(jail.dimension(), guest.blockPosition())
-                || !jail.contains(jail.dimension(), inmate.blockPosition()) || !welcomes(inmate, guest)) return null;
+                || PermanentJails.isInsideOperationalPrison(jail, guest.blockPosition())
+                || !PermanentJails.isInsideOperationalPrison(jail, inmate.blockPosition())
+                || !welcomes(inmate, guest)) return null;
         var visit = new PrisonVisit(UUID.randomUUID(), jail.id(), row.sentenceId(), inmate.getUUID(), guest.getUUID(),
                 guest.getUUID(), PrisonVisit.Kind.RESIDENT, PrisonVisit.Stage.REVIEW, now, now + PrisonVisit.REQUEST, null);
         return valid(server, store, visit) ? visit : null;
@@ -234,7 +235,7 @@ public final class PrisonVisits {
                 var candidate = candidates.get(i);
                 var relation = relationship(actor, candidate);
                 if (relation != null && !CrimeWorldData.get(server).isCaptive(candidate.getUUID())
-                        && !jail.contains(jail.dimension(), candidate.blockPosition())
+                        && !PermanentJails.isInsideOperationalPrison(jail, candidate.blockPosition())
                         && (kind == PrisonVisit.Kind.PLAYER || relation.ordinal() < kind.ordinal())) {
                     guest = candidate;
                     kind = relation;
@@ -244,7 +245,7 @@ public final class PrisonVisits {
         if (guest == null) return prisoner ? refuse(actor, "family_absent") : 0;
         if (guest.isSpectator() || !guest.isAlive() || guest.level() != actor.level()
                 || !guest.blockPosition().closerThan(jail.entrance(), 32)
-                || jail.contains(jail.dimension(), guest.blockPosition())) return prisoner ? refuse(actor, "unavailable") : 0;
+                || PermanentJails.isInsideOperationalPrison(jail, guest.blockPosition())) return prisoner ? refuse(actor, "unavailable") : 0;
         var visit = new PrisonVisit(UUID.randomUUID(), jail.id(), row.sentenceId(), inmate.getUUID(), guest.getUUID(),
                 actor.getUUID(), kind, kind == PrisonVisit.Kind.PLAYER ? PrisonVisit.Stage.CONSENT : PrisonVisit.Stage.REVIEW,
                 now, now + PrisonVisit.REQUEST, null);
@@ -325,12 +326,14 @@ public final class PrisonVisits {
 
     private static boolean ready(ServerLevel level, PermanentJail jail, PrisonVisit visit) {
         if (!level.dimension().location().equals(jail.dimension()) || !level.isLoaded(jail.entrance())
-                || jail.contains(jail.dimension(), jail.entrance())
+                || PermanentJails.isInsideOperationalPrison(jail, jail.entrance())
                 || !SafeCustodyDestination.isStructurallySafeStand(level, jail.entrance())
                 || !(level.getEntity(visit.inmate()) instanceof LivingEntity prisoner)
-                || !prisoner.isAlive() || prisoner.isSpectator() || !jail.contains(jail.dimension(), prisoner.blockPosition())
+                || !prisoner.isAlive() || prisoner.isSpectator()
+                || !PermanentJails.isInsideOperationalPrison(jail, prisoner.blockPosition())
                 || !(level.getEntity(visit.guest()) instanceof LivingEntity visitor)
-                || !visitor.isAlive() || visitor.isSpectator() || jail.contains(jail.dimension(), visitor.blockPosition())
+                || !visitor.isAlive() || visitor.isSpectator()
+                || PermanentJails.isInsideOperationalPrison(jail, visitor.blockPosition())
                 || !visitor.blockPosition().closerThan(jail.entrance(), 40)) return false;
         if (visit.kind() == PrisonVisit.Kind.RESIDENT)
             return prisoner instanceof Villager inmate && visitor instanceof ServerPlayer guest && welcomes(inmate, guest);
@@ -385,7 +388,9 @@ public final class PrisonVisits {
             if (visitor instanceof Villager relative) {
                 if (arrived) {
                     releaseRoute(relative);
-                    relative.getLookControl().setLookAt(prisoner);
+                    if (Math.abs(prisoner.getY() - relative.getY()) <= 2.5D) {
+                        relative.getLookControl().setLookAt(prisoner);
+                    }
                 } else if (visit.stage() == PrisonVisit.Stage.APPROVED && paths < 2 && relative.getNavigation().isDone()
                         && Math.floorMod(now / 20 + visit.id().hashCode(), 5) == 0) {
                     paths++;
@@ -394,7 +399,7 @@ public final class PrisonVisits {
                     boolean safe = true;
                     for (int i = 0; i < path.getNodeCount(); i++) {
                         var pos = path.getNodePos(i);
-                        if (!level.isLoaded(pos) || jail.contains(jail.dimension(), pos)) { safe = false; break; }
+                        if (!level.isLoaded(pos) || PermanentJails.isInsideOperationalPrison(jail, pos)) { safe = false; break; }
                     }
                     if (safe && CrimeNavigation.start(relative, path, jail.entrance(), 0.8, true))
                         routes.put(relative, path);
@@ -406,7 +411,9 @@ public final class PrisonVisits {
                 if (store.changeVisit(visit, next)) {
                     announce(server, next, jail);
                     if (prisoner instanceof Villager inmate && visitor instanceof ServerPlayer guest) {
-                        inmate.getLookControl().setLookAt(guest);
+                        if (Math.abs(inmate.getY() - guest.getY()) <= 2.5D) {
+                            inmate.getLookControl().setLookAt(guest);
+                        }
                         guest.sendSystemMessage(text("welcome_resident", inmate.getDisplayName()));
                     } else prisoner.sendSystemMessage(text("welcome_" + visit.kind().name().toLowerCase(java.util.Locale.ROOT),
                             visitor.getDisplayName()));

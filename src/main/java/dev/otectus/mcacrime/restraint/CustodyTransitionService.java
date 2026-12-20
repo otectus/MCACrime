@@ -317,6 +317,26 @@ public final class CustodyTransitionService {
                 return row;
             }
             case DEFEATED_LAWFUL_CONFINEMENT -> {
+                if (subject instanceof ServerPlayer bountyCaptive
+                        && dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.isActiveEscortCaptive(
+                                server, subjectId)) {
+                    if (actor != null && !actor.getUUID().equals(subjectId)) {
+                        dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.completePlayerRescue(
+                                actor, bountyCaptive, null);
+                    } else {
+                        var pStore = dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.store(server);
+                        var pEnc = dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.activeEncounterForTarget(
+                                server, subjectId);
+                        if (pStore != null && pEnc != null) {
+                            dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.releaseFromEscort(
+                                    server, pStore, pEnc, bountyCaptive, CustodyReleaseReason.ESCAPED,
+                                    dev.otectus.mcacrime.McaCrimeConfig.COMMON.bountyEscapeGraceTicks.get(),
+                                    "mcacrime.bounty.escort.escaped_struggle");
+                        }
+                    }
+                    PhysicalApiEvents.escaped(subject, true, false);
+                    return row;
+                }
                 boolean stillHeld = data.getCustody(subjectId) != null;
                 boolean filed = false;
                 if (subject instanceof ServerPlayer escapee) {
@@ -374,6 +394,11 @@ public final class CustodyTransitionService {
         CustodyRecord custody = CrimeWorldData.get(server).getCustody(subjectId);
         if (custody == null || !custody.isLawful()) {
             return false;
+        }
+        // 1.0.1 §4: during an active bounty escort, an on-duty Town Guard badge grants no free release
+        // stewardship; only operators (checked above) and the escort's own dispatched guards hold authority.
+        if (dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.isActiveEscortCaptive(server, subjectId)) {
+            return dev.otectus.mcacrime.bounty.pursuit.BountyGuardSpawner.isBountyGuard(actor);
         }
         if (dev.otectus.mcacrime.detect.EntitySelectors.isResponder(actor)) {
             return true;

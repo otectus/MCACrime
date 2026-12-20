@@ -40,6 +40,9 @@ public final class CrimeRuleEventAdapters {
         if (!CrimeTypeRegistry.listens("mcacrime:block_place") || event.isCanceled()
                 || !(event.getEntity() instanceof ServerPlayer player)
                 || !(event.getLevel() instanceof ServerLevel level)) return;
+        // Skip synthetic no-op permission probes (e.g. build-permission checks firing EntityPlaceEvent on an existing block).
+        if (event.getBlockSnapshot() != null && event.getBlockSnapshot().getState() != null
+                && event.getBlockSnapshot().getState().equals(event.getPlacedBlock())) return;
         queue(player, level, event.getPos(), event.getPlacedBlock(), false, event::isCanceled);
     }
 

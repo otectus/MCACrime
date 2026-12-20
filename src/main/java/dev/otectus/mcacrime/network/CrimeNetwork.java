@@ -49,8 +49,8 @@ public final class CrimeNetwork {
     // names a generation on removals, widens the server-rules snapshot, and adds the field guide payload.
     // 23 (0.8.1) adds guard commission and patrol waypoint sync; 24 (0.9.0) adds server-formatted currency
     // text to ledger & bail packets; 25 (0.9.7) adds Case Registry pagination, detail, news preferences,
-    // and live invalidation. Update clients and server together.
-    private static final String PROTOCOL_VERSION = "30";
+    // and live invalidation; 31 (1.0.1) adds pre-intake bounty escort HUD sync. Update clients and server together.
+    private static final String PROTOCOL_VERSION = "31";
 
     private CrimeNetwork() {
     }
@@ -185,6 +185,14 @@ public final class CrimeNetwork {
                 PrisonRequestC2SPacket::handle);
         registrar.playToClient(PrisonPageS2CPacket.TYPE, PrisonPageS2CPacket.STREAM_CODEC,
                 CrimeClientPayloadRouter::handlePrisonPage);
+        registrar.playToClient(BountyEscortStatusS2CPacket.TYPE, BountyEscortStatusS2CPacket.STREAM_CODEC,
+                CrimeClientPayloadRouter::handleBountyEscortStatus);
+    }
+
+    public static void sendBountyEscortStatus(ServerPlayer player, BountyEscortStatusS2CPacket packet) {
+        if (player != null && packet != null) {
+            PacketDistributor.sendToPlayer(player, packet);
+        }
     }
 
     public static void sendPrisonPage(ServerPlayer player, PrisonPageS2CPacket packet) {

@@ -99,6 +99,7 @@ public final class CrimeKeybinds {
             ClientSelfData.tick();
             ClientCaptiveData.tick();
             ClientGuardData.tick();
+            ClientBountyEscortData.tickClient();
         }
 
         boolean busy = minecraft.screen != null || minecraft.player == null;
@@ -126,7 +127,7 @@ public final class CrimeKeybinds {
             // Only the target is named here. Range and line of sight are the server's to check, and it
             // checks them for this request exactly as it does for the button on MCA's own screen.
             Entity looked = minecraft.crosshairPickEntity;
-            if (McaCompat.isMcaVillager(looked)) {
+            if (McaCompat.isMcaVillager(looked) || looked instanceof net.minecraft.world.entity.player.Player) {
                 CrimeNetwork.sendToServer(new RequestActionMenuC2SPacket(looked.getUUID()));
             }
         }

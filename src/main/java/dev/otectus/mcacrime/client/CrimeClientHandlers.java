@@ -348,4 +348,9 @@ public final class CrimeClientHandlers {
                     Util.getMillis(), CrimeGuiTheme.notificationDurationMs());
         }
     }
+
+    public static void onBountyEscortStatus(dev.otectus.mcacrime.network.BountyEscortStatusS2CPacket msg) {
+        ClientBountyEscortData.update(msg.active(), msg.destinationName(), msg.remainingTicks(),
+                msg.totalTicks(), msg.struggleProgress(), msg.struggleRequired(), msg.distracted());
+    }
 }
