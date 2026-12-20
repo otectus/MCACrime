@@ -24,6 +24,7 @@ public final class BuiltinCrimeTypes {
         // capital-sentence gate reads. The weights move Karma and Heat like any other killing; nothing
         // about a capital sentence is automatic and no number here can produce one.
         put(new CrimeType(CrimeIds.KILL_GUARD, -80L, 60L, 1.0, "guard"));
+        put(new CrimeType(CrimeIds.KILL_BOUNTY_GUARD, -60L, 45L, 1.0, "guard"));
         put(new CrimeType(CrimeIds.JAILBREAK, -20L, 30L, 1.0, ""));
         put(new CrimeType(CrimeIds.KIDNAP, -40L, 35L, 1.0, "villager"));
         put(new CrimeType(CrimeIds.THEFT, -8L, 12L, 1.0, "villager"));

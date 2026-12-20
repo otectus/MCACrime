@@ -527,4 +527,75 @@ class PearlfallsTest {
         assertTrue(PrisonRecords.Rules.DEFAULT.visiting(34999));
         assertFalse(PrisonRecords.Rules.DEFAULT.visiting(35000));
     }
+
+    @Test void redesignedCommissionedJailSeparatesProtectionOperationalAndPublicLandingAcrossSaveReload() {
+        JailTemplateLoader.loadBuiltinFallback();
+        var tpl = JailTemplateLoader.all().get(new ResourceLocation("mcacrime", "plains_watchhouse"));
+        assertNotNull(tpl);
+        BlockPos base = new BlockPos(200, 64, 300);
+        net.minecraft.core.Direction outward = net.minecraft.core.Direction.NORTH;
+        var placedSlots = new java.util.ArrayList<PermanentJail.Slot>();
+        for (int i = 0; i < tpl.cells().size(); i++) {
+            var cs = tpl.cells().get(i);
+            placedSlots.add(new PermanentJail.Slot(
+                    i,
+                    tpl.transform(cs.stand(), base, outward),
+                    tpl.transform(cs.doorLower(), base, outward),
+                    true,
+                    tpl.transform(cs.min(), base, outward),
+                    tpl.transform(cs.max(), base, outward),
+                    tpl.transform(cs.bunkFoot(), base, outward)));
+        }
+        assertEquals(2, placedSlots.size(), "standard template defines ground + upper cell slots");
+        assertTrue(placedSlots.get(1).stand().getY() >= placedSlots.get(0).stand().getY() + 4,
+                "Cell B sits on upper floor >= 4 blocks above Cell A");
+
+        BlockPos opMin = tpl.worldOperationalMin(base, outward);
+        BlockPos opMax = tpl.worldOperationalMax(base, outward);
+        BlockPos protMin = tpl.worldProtectionMin(base, outward);
+        BlockPos protMax = tpl.worldProtectionMax(base, outward);
+        BlockPos landing = tpl.transform(tpl.releasePoint(), base, outward);
+
+        var jail = new PermanentJail(UUID.randomUUID(), new ResourceLocation("minecraft", "overworld"), 5,
+                PermanentJail.Origin.COMMISSIONED, opMin, opMax, landing, placedSlots, 0,
+                PermanentJail.State.ACTIVE, "Plains Watchhouse", 100L, List.of(),
+                "mca:5", "plains", "mcacrime:plains_watchhouse", false, false,
+                protMin, protMax);
+
+        assertNotEquals(jail.min(), jail.protectionMin(),
+                "protection envelope extends beyond operational bounds");
+        assertFalse(jail.contains(jail.dimension(), landing),
+                "public visitor/release landing must sit outside operational prison bounds");
+        assertTrue(jail.containsProtection(jail.dimension(), landing),
+                "build/protection envelope covers the porch/approach landing");
+
+        // 1-cell conversion drops upper Cell B bunk and converts it to archive office while keeping ground Cell #0
+        var oneCellEntries = tpl.expand(1);
+        assertTrue(oneCellEntries.stream().noneMatch(e -> e.local().getY() == 4
+                        && e.role().name().startsWith("BUNK_")),
+                "1-cell conversion removes upper floor bunk");
+
+        // NBT save/load preserves operational bounds, protection bounds, and multi-floor occupancy
+        var store = new PermanentJailStore(() -> true, () -> {});
+        assertTrue(store.put(jail));
+        UUID inmateGround = UUID.randomUUID();
+        UUID inmateUpper = UUID.randomUUID();
+        assertTrue(store.claim(new CellOccupancy(jail.id(), 0, inmateGround, UUID.randomUUID(), true, 10, 500), 10));
+        assertTrue(store.claim(new CellOccupancy(jail.id(), 1, inmateUpper, UUID.randomUUID(), true, 12, 600), 12));
+
+        var saved = new CompoundTag();
+        store.save(saved);
+        var loaded = new PermanentJailStore(() -> true, () -> {});
+        loaded.load(saved, (k, r) -> fail(k));
+
+        var restored = loaded.jail(jail.id());
+        assertEquals(opMin, restored.min());
+        assertEquals(opMax, restored.max());
+        assertEquals(protMin, restored.protectionMin());
+        assertEquals(protMax, restored.protectionMax());
+        assertFalse(restored.contains(restored.dimension(), landing));
+        assertTrue(restored.containsProtection(restored.dimension(), landing));
+        assertNotNull(loaded.at(jail.id(), 0, 20));
+        assertNotNull(loaded.at(jail.id(), 1, 20));
+    }
 }

@@ -137,6 +137,8 @@ public final class JailRescan {
             var buildings = McaHandles.villageBuildings(village);
             rooms = PrisonWatch.currentRooms(store, jail, buildings);
             if (rooms.isEmpty()) return Optional.empty();
+        } else if (rooms.isEmpty()) {
+            rooms = List.of(new PrisonRooms.Room(0, jail.min(), jail.max()));
         }
         return measure(level, store, jail, rooms, report);
     }
@@ -160,8 +162,8 @@ public final class JailRescan {
     private static Optional<Preview> measure(ServerLevel level, PermanentJailStore store, PermanentJail jail,
                                              List<PrisonRooms.Room> rooms,
                                              java.util.function.Consumer<List<CellSurvey.Finding>> report) {
-        if (!jail.active() || !jail.equals(store.jail(jail.id())) || !level.dimension().location().equals(jail.dimension())
-                || jail.origin() == PermanentJail.Origin.COMMISSIONED) return Optional.empty();
+        if (!jail.active() || !jail.equals(store.jail(jail.id()))
+                || !level.dimension().location().equals(jail.dimension())) return Optional.empty();
         var surveyed = PermanentJails.survey(level, rooms, jail.name(), jail.origin(), jail.villageId(), jail);
         report.accept(surveyed.findings());
         var found = surveyed.jail();

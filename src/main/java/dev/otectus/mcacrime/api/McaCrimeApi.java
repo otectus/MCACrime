@@ -800,4 +800,92 @@ public final class McaCrimeApi {
             return Optional.empty();
         }
     }
+
+    /**
+     * Whether a padlock or safe lock at {@code pos} refuses access to {@code player}.
+     *
+     * <p>Respects lock ownership, operator/creative exemptions, and bound keys / key rings / master keys
+     * carried by {@code player}, unlike a raw lock-presence check. Returns {@code false} on invalid
+     * inputs or when unlocked. Additive to API v2.
+     */
+    public static boolean isLockedAgainst(@Nullable ServerPlayer player,
+                                          @Nullable ServerLevel level,
+                                          @Nullable net.minecraft.core.BlockPos pos) {
+        if (level == null || pos == null) {
+            return false;
+        }
+        try {
+            var lockOpt = dev.otectus.mcacrime.locks.LockProtection.lockAt(level, pos);
+            if (lockOpt.isEmpty() || !lockOpt.get().locked()) {
+                return false;
+            }
+            dev.otectus.mcacrime.locks.LockRecord record = lockOpt.get();
+            if (player == null) {
+                return true;
+            }
+            if (dev.otectus.mcacrime.locks.LockProtectionHandlers.exempt(player, record)) {
+                return false;
+            }
+            return !dev.otectus.mcacrime.locks.LockInteractions.mayPass(player, record);
+        } catch (Throwable t) {
+            McaCrime.LOGGER.debug("MCA: Crime — player lock query failed; failing open", t);
+            return false;
+        }
+    }
+
+    /**
+     * Whether an automated container transfer (e.g. workstation restock or pipe extraction) at {@code pos}
+     * is blocked by an active MCA: Crime lock under the configured {@code locks.automationPolicy}.
+     * Additive to API v2.
+     */
+    public static boolean blocksAutomatedTransfer(@Nullable ServerLevel level,
+                                                  @Nullable net.minecraft.core.BlockPos pos,
+                                                  boolean extract) {
+        if (level == null || pos == null) {
+            return false;
+        }
+        try {
+            var op = extract
+                    ? dev.otectus.mcacrime.locks.LockAutomationPolicy.Operation.EXTRACT
+                    : dev.otectus.mcacrime.locks.LockAutomationPolicy.Operation.INSERT;
+            return dev.otectus.mcacrime.locks.LockProtection.blocksAutomation(level, pos, op);
+        } catch (Throwable t) {
+            McaCrime.LOGGER.debug("MCA: Crime — automation lock query failed; failing open", t);
+            return false;
+        }
+    }
+
+    /**
+     * Whether MCA: Crime's explicit property law denies {@code player} access to {@code pos}.
+     *
+     * <p>Returns {@code false} whenever {@code townstead.propertyLaw} is disabled or no property policy
+     * covers {@code pos}. Pass {@code take = true} for taking/mutating operations and {@code false} for
+     * read/open operations. Additive to API v2.
+     */
+    public static boolean isPropertyAccessDenied(@Nullable ServerPlayer player,
+                                                 @Nullable ServerLevel level,
+                                                 @Nullable net.minecraft.core.BlockPos pos,
+                                                 boolean take) {
+        if (level == null || pos == null) {
+            return false;
+        }
+        try {
+            if (!dev.otectus.mcacrime.property.PropertyRegistry.enabled()) {
+                return false;
+            }
+            var policy = dev.otectus.mcacrime.property.PropertyRegistry.policyAt(level, pos);
+            if (policy.isEmpty()) {
+                return false;
+            }
+            var op = take
+                    ? dev.otectus.mcacrime.property.PropertyAccess.Operation.TAKE
+                    : dev.otectus.mcacrime.property.PropertyAccess.Operation.OPEN;
+            var decision = dev.otectus.mcacrime.property.PropertyAccess.decide(
+                    policy.get(), dev.otectus.mcacrime.property.PropertyRegistry.actorOf(player), op);
+            return decision.verdict() == dev.otectus.mcacrime.property.PropertyAccess.Verdict.DENIED;
+        } catch (Throwable t) {
+            McaCrime.LOGGER.debug("MCA: Crime — property access query failed; failing open", t);
+            return false;
+        }
+    }
 }

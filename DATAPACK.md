@@ -86,7 +86,7 @@ public crime to weigh more raises `witnessedMultiplier`. They are not the same k
 
 ### The shipped definitions
 
-Sixteen ship, one file each in `data/mcacrime/mcacrime/crimes/`:
+Seventeen ship, one file each in `data/mcacrime/mcacrime/crimes/`:
 
 | Crime id | `karmaDelta` | `heatDelta` | `victimTag` |
 |---|---:|---:|---|
@@ -99,6 +99,7 @@ Sixteen ship, one file each in `data/mcacrime/mcacrime/crimes/`:
 | `mcacrime:kill_villager` | −50 | 40 | `villager` |
 | `mcacrime:mugging_murder` | −70 | 55 | `villager` |
 | `mcacrime:kill_guard` | −80 | 60 | `guard` |
+| `mcacrime:kill_bounty_guard` (1.0.1) | −60 | 45 | `guard` |
 | `mcacrime:assault_player` | −10 | 15 | `player` |
 | `mcacrime:murder_player` | −50 | 40 | `player` |
 | `mcacrime:possess_contraband` | −8 | 12 | *(none)* |
@@ -582,3 +583,18 @@ Before shipping a pack:
       actually available.
 - [ ] If your pack writes `mca:iron_bars` or `mca:iron_doors` with `"replace": true`, scan a cell of
       Crime's bars and cell door with the Blueprint to confirm it is still offered as a prison.
+
+---
+
+## Permanent jail templates & village rules (1.0.1)
+
+Two additional datapack directories control permanent village jail commissioning and reload live on `/reload`:
+
+- `data/<namespace>/mcacrime/jail_templates/<name>.json` — layered architectural blueprints (`17×15` two-story standard and `13×13` two-story compact ship for all 16 regional variants; see `docs/examples/custom-village-jail-datapack/`).
+- `data/<namespace>/mcacrime/village_rules/<name>.json` — settlement structure matching rules (`structure`, `style`, `elevation_mode`, `template`, `compact_template`, `search_radius`, `abandoned`, `single_giant_piece_box`, and `"deny_construction": true` to prevent physical jail placement in fragile floating or custom structures such as `integrated_villages:airship_village` while keeping their settlement metadata).
+
+### Template schema highlights (`1.0.1`)
+
+- **Block namespace rule:** Explicit palette `"block"` IDs may reference **only** `minecraft:*` and `mcacrime:*` blocks. Any third-party namespace or unknown palette field is rejected cleanly at parse/reload time so broken or missing mods can never corrupt commissioned structures.
+- **Two-story geometry & `one_cell_layers`:** Built-in templates define ground (`y = 0..2`) and upper (`y = 4..6`) rooms separated by a continuous `y = 3` floor deck, a walkable 2-wide interior staircase (`STAIR_*` with full moving-hitbox headroom), a `guard_desk` + `guard_desk_facing` (`north`/`south`/`east`/`west`) placed as a real `mcacrime:wardens_desk` (with non-air `y = -1` floor below for `jail.jailerMeals` barrel placement), an exterior `release_point` outside operational walls, and optional sparse `one_cell_layers` converting upper Cell B into an unlocked archive office when `permanentCellsPerJail = 1`. Legacy single-floor custom datapack templates without `one_cell_layers` remain supported.
+- **Palette state properties:** Object palette entries accept `"role"` plus optional `"block"`, `"facing"` (`north`/`south`/`east`/`west`/`up`/`down`), `"half"` (`top`/`bottom`), `"slab"` (`top`/`bottom`/`double`), `"axis"` (`x`/`y`/`z`), `"hanging"` (`true`/`false`), and `"open"` (`true`/`false`), all rotated automatically across all four cardinal placements. `FOUNDATION` and `SUPPORT_PILLAR` downward terrain extensions apply strictly to ground/subfloor (`y <= 0`).

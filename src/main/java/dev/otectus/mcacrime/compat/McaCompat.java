@@ -140,6 +140,11 @@ public final class McaCompat {
         return Optional.empty();
     }
 
+    /** Marks a temporary MCA guard with a positive despawn delay so it claims no bed or village population slot. */
+    public static boolean setDespawnDelay(@Nullable Entity villager, int ticks) {
+        return villager != null && McaHandles.setDespawnDelay(villager, ticks);
+    }
+
     /** Turns an MCA villager into a guard through MCA's own setter. Best-effort; false on any failure. */
     public static boolean makeGuard(Entity villager) {
         VillagerProfession profession = guardProfession().orElse(null);

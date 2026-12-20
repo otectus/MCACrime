@@ -116,6 +116,7 @@ public final class McaCrime {
             ConfigValidator.validateCurrentConfig().forEach(problem ->
                     LOGGER.warn("MCA: Crime config reload: {}", problem));
             dev.otectus.mcacrime.detect.EntitySelectors.invalidate();
+            dev.otectus.mcacrime.facility.VillageSelectionFilter.reloadFromConfig(true);
             dev.otectus.mcacrime.item.weapon.WeaponDetector.invalidate();
             // The contraband list is compiled once and read per search pass, so a reload has to drop it.
             // Tag entries are re-checked at the next TagsUpdatedEvent, which is the only time they can be.
@@ -234,6 +235,7 @@ public final class McaCrime {
             dev.otectus.mcacrime.mask.MaskWashing.register(CrimeItems.masks());
             // Before anything can charge anybody: pick the currency named by integrations.currencyId.
             Currencies.reload();
+            dev.otectus.mcacrime.facility.VillageSelectionFilter.reloadFromConfig(false);
             // Load-time config validation: surface a broken config in the log (and /crime validate).
             try {
                 List<String> problems = ConfigValidator.validateCurrentConfig();

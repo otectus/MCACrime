@@ -201,6 +201,16 @@ public final class CrimeNetwork {
                 PrisonRequestC2SPacket::handle);
         toClient(PrisonPageS2CPacket.class, PrisonPageS2CPacket::encode, PrisonPageS2CPacket::decode,
                 PrisonPageS2CPacket::handle);
+        // 1.0.1: pre-intake bounty-guard escort countdown, destination, and struggle HUD sync.
+        toClient(BountyEscortStatusS2CPacket.class,
+                BountyEscortStatusS2CPacket::encode, BountyEscortStatusS2CPacket::decode,
+                BountyEscortStatusS2CPacket::handle);
+    }
+
+    public static void sendBountyEscortStatus(ServerPlayer player, BountyEscortStatusS2CPacket packet) {
+        if (player != null && packet != null) {
+            CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+        }
     }
 
     public static void sendPrisonPage(ServerPlayer player, PrisonPageS2CPacket packet) {

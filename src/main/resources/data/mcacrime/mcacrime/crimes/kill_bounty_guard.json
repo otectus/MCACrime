@@ -1,0 +1,7 @@
+{
+  "id": "mcacrime:kill_bounty_guard",
+  "karmaDelta": -60,
+  "heatDelta": 45,
+  "witnessedMultiplier": 1.0,
+  "victimTag": "guard"
+}

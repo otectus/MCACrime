@@ -81,6 +81,7 @@ public final class CrimeNameRenderHandlers {
         ClientBandData.clear();
         ClientSelfData.clear();
         ClientCaptiveData.clear();
+        ClientBountyEscortData.clear();
         ClientActionData.clear();
     }
 

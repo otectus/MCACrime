@@ -120,7 +120,7 @@ public final class VillageDiscoveryHandler {
         ResourceLocation dim = level.dimension().location();
         VillageJailRules.Resolution res = VillageJailRulesLoader.active()
                 .resolve(dim, structId, typeId, tags, localStyleHint, abandonedHint);
-        if (!res.matched() || res.excluded()) {
+        if (!res.matched()) {
             return;
         }
         BoundingBox bb = start.getBoundingBox();
@@ -129,10 +129,16 @@ public final class VillageDiscoveryHandler {
         BlockPos center = bb.getCenter();
         ChunkPos startChunk = start.getChunkPos();
 
-        // Guard against mislabelled non-village structures in #minecraft:village unless matched specifically
+        VillageSelectionFilter.Decision selection = VillageSelectionFilter.active().evaluate(structId, res);
+        boolean excluded = !selection.allowed();
+        String denyReason = excluded ? selection.reason() : null;
+
+        // Persist excluded/denied records as Status.EXCLUDED so MCA village formation or manual commands
+        // retain authoritative source provenance and never bypass the exclusion with a synthetic mca:/adhoc: record.
         SettlementRecord rec = SettlementIdentityResolver.registerOrUpdateStructure(
-                store, dim, structId, typeId, res.providerId(), res.styleId(),
-                res.elevationMode(), abandonedHint, false, startChunk, min, max, center, now);
+                store, dim, structId, typeId, res.providerId(),
+                "none".equals(res.styleId()) ? SettlementIdentityResolver.inferBiomeStyle(level, center) : res.styleId(),
+                res.elevationMode(), abandonedHint, excluded, denyReason, startChunk, min, max, center, now);
 
         // If a rule specifies custom radius or giant-piece metadata, search logic reads active rules on demand.
         if (rec.status() == SettlementRecord.Status.PENDING && rec.nextRetryTick() > now) {

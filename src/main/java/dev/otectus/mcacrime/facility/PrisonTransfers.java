@@ -258,7 +258,9 @@ public final class PrisonTransfers {
             return;
         }
         if (job.tether() == null) {
-            if (!origin.containsPosition(held.position()) || actor.distanceToSqr(held) > 36
+            if (!origin.containsPosition(held.position())
+                    || actor.distanceToSqr(held) > 36
+                    || Math.abs(actor.getBlockY() - held.getBlockY()) > 2
                     || !JailConstructionPolicy.allows(level, List.of(origin.door(), target.door()))) return;
             if (TetherService.active(CrimeWorldData.get(server), job.prisoner()).isPresent()) return;
             var lead = TetherService.escort(actor, held).orElse(null);
@@ -275,8 +277,10 @@ public final class PrisonTransfers {
             abort(server, store, job, true);
             return;
         }
-        boolean near = held.blockPosition().closerThan(target.door(), 6);
-        if (!held.blockPosition().closerThan(origin.door(), 3))
+        boolean near = held.blockPosition().closerThan(target.door(), 6)
+                && Math.abs(held.getBlockY() - target.door().getY()) <= 2;
+        if (!held.blockPosition().closerThan(origin.door(), 3)
+                || Math.abs(held.getBlockY() - origin.door().getY()) > 2)
             PermanentJails.setDoor(server, from, origin, false, true);
         if (near) PermanentJails.setDoor(server, to, target, true, false);
         if (!target.containsInterior(held.blockPosition())) {

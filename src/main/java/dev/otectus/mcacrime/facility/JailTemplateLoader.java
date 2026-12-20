@@ -42,7 +42,20 @@ public final class JailTemplateLoader extends SimpleJsonResourceReloadListener {
             "sky_watchplatform", "end_watchtower"
     );
 
+    public static List<ResourceLocation> builtinTemplateIds() {
+        List<ResourceLocation> ids = new ArrayList<>(BUILTIN_PATHS.size());
+        for (String path : BUILTIN_PATHS) {
+            ids.add(new ResourceLocation(McaCrime.MOD_ID, path));
+        }
+        return Collections.unmodifiableList(ids);
+    }
+
+    public static boolean isBuiltInTemplateId(@Nullable ResourceLocation id) {
+        return id != null && McaCrime.MOD_ID.equals(id.getNamespace()) && BUILTIN_PATHS.contains(id.getPath());
+    }
+
     private static volatile Map<ResourceLocation, JailTemplate> templates = Collections.emptyMap();
+    private static volatile long generation = 1L;
 
     public JailTemplateLoader() {
         super(GSON, FOLDER);
@@ -53,6 +66,10 @@ public final class JailTemplateLoader extends SimpleJsonResourceReloadListener {
         event.addListener(new JailTemplateLoader());
     }
 
+    public static long generation() {
+        return generation;
+    }
+
     public static Map<ResourceLocation, JailTemplate> all() {
         if (templates.isEmpty()) {
             loadBuiltinFallback();
@@ -60,15 +77,18 @@ public final class JailTemplateLoader extends SimpleJsonResourceReloadListener {
         return templates;
     }
 
-    /** Selects ordered candidate templates: explicit overrides first, elevation-matched modes when non-surface, then style & plains fallback. */
+    /**
+     * Selects ordered candidate templates compatible with {@code mode}: explicit overrides (when compatible with
+     * {@code mode}), style-matched templates in {@code mode}, then safe mode-compatible fallbacks. Never silently
+     * crosses incompatible special elevation modes (SKY, END, CAVE, WATERFRONT) into a generic surface template.
+     */
     public static List<JailTemplate> selectTemplates(String style, SettlementRecord.ElevationMode mode,
                                                      @Nullable String overrideStandard,
                                                      @Nullable String overrideCompact) {
         Map<ResourceLocation, JailTemplate> map = all();
         List<JailTemplate> out = new ArrayList<>();
-        addById(map, out, overrideStandard);
-        addById(map, out, overrideCompact);
-        // For non-surface settlements (WATERFRONT, SKY, CAVE, END), prioritize templates built for that elevation mode first.
+        addByIdIfCompatible(map, out, overrideStandard, mode);
+        addByIdIfCompatible(map, out, overrideCompact, mode);
         if (mode != SettlementRecord.ElevationMode.SURFACE) {
             for (JailTemplate.Size size : new JailTemplate.Size[] { JailTemplate.Size.STANDARD, JailTemplate.Size.COMPACT }) {
                 for (JailTemplate tpl : map.values()) {
@@ -85,25 +105,21 @@ public final class JailTemplateLoader extends SimpleJsonResourceReloadListener {
                     }
                 }
             }
+            return out;
         }
-        // Matching style (standard then compact)
+        // SURFACE settlements: matching style (standard then compact), then remaining surface plains fallback
         for (JailTemplate.Size size : new JailTemplate.Size[] { JailTemplate.Size.STANDARD, JailTemplate.Size.COMPACT }) {
             for (JailTemplate tpl : map.values()) {
-                if (tpl.style().equalsIgnoreCase(style) && tpl.size() == size && !out.contains(tpl)) {
+                if (tpl.elevationMode() == SettlementRecord.ElevationMode.SURFACE
+                        && tpl.style().equalsIgnoreCase(style) && tpl.size() == size && !out.contains(tpl)) {
                     out.add(tpl);
                 }
             }
         }
-        // Remaining matching elevation mode fallback
-        for (JailTemplate tpl : map.values()) {
-            if (tpl.elevationMode() == mode && !out.contains(tpl)) {
-                out.add(tpl);
-            }
-        }
-        // Plains standard & compact universal safe fallback
         for (JailTemplate.Size size : new JailTemplate.Size[] { JailTemplate.Size.STANDARD, JailTemplate.Size.COMPACT }) {
             for (JailTemplate tpl : map.values()) {
-                if ("plains".equals(tpl.style()) && tpl.size() == size && !out.contains(tpl)) {
+                if (tpl.elevationMode() == SettlementRecord.ElevationMode.SURFACE
+                        && "plains".equals(tpl.style()) && tpl.size() == size && !out.contains(tpl)) {
                     out.add(tpl);
                 }
             }
@@ -111,11 +127,15 @@ public final class JailTemplateLoader extends SimpleJsonResourceReloadListener {
         return out;
     }
 
-    private static void addById(Map<ResourceLocation, JailTemplate> map, List<JailTemplate> out, @Nullable String rawId) {
+    private static void addByIdIfCompatible(Map<ResourceLocation, JailTemplate> map, List<JailTemplate> out,
+                                            @Nullable String rawId, SettlementRecord.ElevationMode mode) {
         if (rawId == null || rawId.isEmpty()) return;
         ResourceLocation rl = ResourceLocation.tryParse(rawId);
-        if (rl != null && map.containsKey(rl) && !out.contains(map.get(rl))) {
-            out.add(map.get(rl));
+        if (rl != null && map.containsKey(rl)) {
+            JailTemplate tpl = map.get(rl);
+            if (tpl.elevationMode() == mode && !out.contains(tpl)) {
+                out.add(tpl);
+            }
         }
     }
 
@@ -145,6 +165,8 @@ public final class JailTemplateLoader extends SimpleJsonResourceReloadListener {
             loadBuiltinFallback();
         } else {
             templates = Collections.unmodifiableMap(loaded);
+            generation++;
+            JailSiteFinder.clearRuntimeCaches();
         }
         McaCrime.LOGGER.info("MCA: Crime loaded {} jail template(s) with {} invalid.", templates.size(), invalid);
     }
@@ -158,8 +180,11 @@ public final class JailTemplateLoader extends SimpleJsonResourceReloadListener {
                 String json = new String(in.readAllBytes(), StandardCharsets.UTF_8);
                 ResourceLocation id = new ResourceLocation(McaCrime.MOD_ID, name);
                 JailTemplate tpl = JailTemplate.parseJson(id, JsonParser.parseString(json).getAsJsonObject());
-                if (JailTemplateValidator.validate(tpl).isEmpty()) {
+                List<String> errs = JailTemplateValidator.validate(tpl);
+                if (errs.isEmpty()) {
                     loaded.put(id, tpl);
+                } else {
+                    McaCrime.LOGGER.warn("Builtin template {} failed validation: {}", id, String.join("; ", errs));
                 }
             } catch (Exception ex) {
                 McaCrime.LOGGER.warn("Failed reading builtin template {}: {}", cp, ex.getMessage());
@@ -167,6 +192,8 @@ public final class JailTemplateLoader extends SimpleJsonResourceReloadListener {
         }
         if (!loaded.isEmpty()) {
             templates = Collections.unmodifiableMap(loaded);
+            generation++;
+            JailSiteFinder.clearRuntimeCaches();
         }
     }
 }

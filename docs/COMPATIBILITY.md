@@ -100,9 +100,9 @@ MCA: Crime supports **legacy Townstead** (`<= 0.7.x`) and **Townstead `0.8.0+` /
 
 ---
 
-## Village Generator & Worldgen Compatibility (`0.9.7`)
+## Village Generator & Worldgen Compatibility (`0.9.7` / `1.0.1`)
 
-MCA: Crime `0.9.7` discovers villages from both verified `StructureStart` callbacks and MCA village geometry, reconciles structure identity with MCA village IDs as towns form or merge, and places biome-, terrain-, and style-matched permanent jails using data-driven rules (`data/<ns>/mcacrime/village_rules/*.json` and `jail_templates/*.json`) without touching worldgen worker threads.
+MCA: Crime discovers villages from both verified `StructureStart` callbacks and MCA village geometry, reconciles structure identity with MCA village IDs as towns form or merge, and places biome-, terrain-, and style-matched two-story permanent jails using data-driven rules (`data/<ns>/mcacrime/village_rules/*.json` and `jail_templates/*.json`), `[jail].villageWhitelist` / `villageBlacklist`, and 2-block-thick natural substrate validation without touching worldgen worker threads.
 
 ### Verified Village Overhaul & Structure Packs
 
@@ -113,7 +113,7 @@ MCA: Crime `0.9.7` discovers villages from both verified `StructureStart` callba
 | **Better Villages** (`bettervillage`) | `3.3.1-all` + `libraryferret 4.0.0` (`3/3`) | `3.3.1` + `libraryferret 4.0.0` (`2/2`) | Reuses vanilla IDs; local architecture matching |
 | **ChoiceTheorem's Overhauled Village (CTOV)** | `[forge]ctov-3.4.14` + `lithostitched 1.4.12` (`2/2`, plains + large desert) | `[neoforge]ctov-1.21.1-3.6.4` + `lithostitched 1.8.1` (`1/1`, plains; underground target not found on seed `101`) | Multi-pass stride plot discovery reaches large outer perimeters |
 | **Towns and Towers** (`t_and_t`) | `Towns-and-Towers-1.12` + `cristellib 1.1.6` (`3/3`, incl. `village_snowy_taiga` & `village_ocean`; piglin excluded) | `t_and_t-1.13.11` + `cristellib 3.1.7` (`2/2`, `village_snowy_taiga` & `village_ocean`; piglin excluded) | `WATERFRONT` pier/boardwalk placement on ocean villages |
-| **Integrated Villages** (`integrated_villages`) | `1.4.0+1.20.1-forge` + `integrated_api` + `supplementaries` + `create` (`3/3`: cabin, airship sky, mangrove waterfront) | **Unverified at NeoForge runtime** (1.21.1 `supplementaries`/`create` QA jars absent) | Sky, waterfront, and taiga styles matched directly |
+| **Integrated Villages** (`integrated_villages`) | `1.4.0+1.20.1-forge` + `integrated_api` + `supplementaries` + `create` (cabin & mangrove commissioned; `airship_village` denied construction by default in `1.0.1`) | **Unverified at NeoForge runtime** (1.21.1 `supplementaries`/`create` QA jars absent; `airship_village` rule & terrain checks verified in unit tests) | `integrated_villages:airship_village` defaults to `"deny_construction": true` while retaining `sky` / `SKY` inspection metadata |
 | **Repurposed Structures** | `7.1.25+1.20.1` (`1/1` badlands; Nether crimson excluded) | `7.5.22+1.21.1` (`1/1` badlands; Nether crimson excluded) | Overworld variants commissioned; Nether crimson excluded |
 | **Luki's Grand Capitals** | `lukis-grand-capitals-1.1.3.jar` (`2/2`) | `lukis-grand-capitals-1.1.3.jar` (`2/2`) | Exempts road/street pools via `single_giant_piece_box` / road rules |
 | **Terralith** | `Terralith_1.20.x_v2.5.4.jar` (`2/2`, fortified plains/desert) | `Terralith_1.21.1_v2.6.2_Neoforge.jar` + `lithostitched 1.8.1` (`1/1`) | Fortified settlement bounds detected safely |
@@ -136,7 +136,7 @@ MCA: Crime `0.9.7` discovers villages from both verified `StructureStart` callba
 
 ## Optional Client & Gameplay Adapters (`optionalAdaptersEnabled`)
 
-When `[compatibility].optionalAdaptersEnabled = true`, startup detects and logs (`reportAdapterVersions = true`) optional integrations such as foreign accessory/container adapters (`ExternalInventoryAdapters` for Curios, Cosmetic Armor Reworked, Sophisticated Storage), magic mana drain under **Silence** (`ManaDrainAdapters` for Iron's Spells 'n Spellbooks, `manaDrainPerTick = 0.005`), downed/revive mod compatibility states (`PlayerReviveAdapter`), and **MCA: Mob Compatibility** (`MobCompatibilityBridge`). Nether, End, and underground roofed villages are also supported across cell building, jail commissioning, patrol waypoints, guard tasks, and village ransoms. All protocol sync between server and client runs over **Network Protocol `"29"`** (`ServerRulesS2CPacket`, `ActionMenuS2CPacket`, Dossier/Bail/Custody/Case/Guide packets), ensuring servers remain authoritative at all times.
+When `[compatibility].optionalAdaptersEnabled = true`, startup detects and logs (`reportAdapterVersions = true`) optional integrations such as foreign accessory/container adapters (`ExternalInventoryAdapters` for Curios, Cosmetic Armor Reworked, Sophisticated Storage), magic mana drain under **Silence** (`ManaDrainAdapters` for Iron's Spells 'n Spellbooks, `manaDrainPerTick = 0.005`), downed/revive mod compatibility states (`PlayerReviveAdapter`), and **MCA: Mob Compatibility** (`MobCompatibilityBridge`). Nether, End, and underground roofed villages are also supported across cell building, jail commissioning, patrol waypoints, guard tasks, and village ransoms. All protocol sync between server and client runs over **Network Protocol `"31"`** (`ServerRulesS2CPacket`, `ActionMenuS2CPacket`, `BountyEscortStatusS2CPacket`, Dossier/Bail/Custody/Case/Guide packets), ensuring servers remain authoritative at all times.
 
 ## Prison recognition
 

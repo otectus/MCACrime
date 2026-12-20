@@ -573,6 +573,7 @@ public final class McaHandles {
     private static final MethodHandle H_NODE_PROFESSION_ID = R.handle(McaBinding.NODE_GET_PROFESSION_ID);
     private static final MethodHandle H_NODE_SET_PROFESSION = R.handle(McaBinding.NODE_SET_PROFESSION);
     private static final MethodHandle H_DESPAWN_DELAY = R.handle(McaBinding.VILLAGER_GET_DESPAWN_DELAY);
+    private static final MethodHandle H_SET_DESPAWN_DELAY = R.handle(McaBinding.VILLAGER_SET_DESPAWN_DELAY);
 
     /**
      * The members of the thief-occupation bundle that are missing, or an empty list when it is whole.
@@ -663,6 +664,23 @@ public final class McaHandles {
             return (int) H_DESPAWN_DELAY.invoke(villager);
         } catch (Throwable t) {
             return 0;
+        }
+    }
+
+    /**
+     * Marks a spawned MCA villager as a temporary non-resident (preventing bed claiming and village
+     * population drift while {@code ticks > 0}). Refreshed periodically while a dispatched bounty guard
+     * remains active, and discarded explicitly on withdrawal before reaching {@code 1}.
+     */
+    public static boolean setDespawnDelay(Object villager, int ticks) {
+        if (!isVillager(villager) || !R.has(McaBinding.VILLAGER_SET_DESPAWN_DELAY)) {
+            return false;
+        }
+        try {
+            H_SET_DESPAWN_DELAY.invoke(villager, ticks);
+            return true;
+        } catch (Throwable t) {
+            return false;
         }
     }
 

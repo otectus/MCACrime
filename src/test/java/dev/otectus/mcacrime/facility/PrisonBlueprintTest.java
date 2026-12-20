@@ -143,6 +143,51 @@ class PrisonBlueprintTest {
         assertFalse(JailSiteValidator.compatible(townstead("library", 3, 9), min, max));
     }
 
+    @Test
+    void verticallyStackedTwoStoryPrisonRoomsMergeIntoOneFacility() {
+        var groundRoom = new BuildingView(11, "prison", at(0, 64, 0), at(10, 66, 8), -1);
+        var upperRoom = new BuildingView(12, "prison", at(0, 68, 0), at(10, 70, 8), -1);
+        var detachedShop = new BuildingView(13, "bakery", at(0, 68, 12), at(8, 70, 18), -1);
+        assertTrue(JailBounds.adjacent(groundRoom.min(), groundRoom.max(), upperRoom.min(), upperRoom.max()),
+                "one floor slab between ground Y=64..66 and upper Y=68..70 is adjacent");
+        var facilities = PrisonRooms.facilities(List.of(upperRoom, groundRoom, detachedShop));
+        assertEquals(1, facilities.size(), "stacked prison floors form a single multi-story prison facility");
+        assertEquals(List.of(11, 12), facilities.get(0).stream().map(PrisonRooms.Room::id).toList());
+    }
+
+    @Test
+    void stackedCellsResolveStrictlyIn3DAndKeepStableIndicesAcrossRescan() {
+        var groundSlot = new PermanentJail.Slot(0, at(3, 64, 9), at(4, 64, 8), true,
+                at(2, 64, 9), at(5, 66, 12), at(2, 64, 11));
+        var upperSlot = new PermanentJail.Slot(1, at(3, 68, 9), at(4, 68, 8), true,
+                at(2, 68, 9), at(5, 70, 12), at(2, 68, 11));
+
+        // Standing on bunk (+0.5625..+1.0), jumping (+1.25), and pressing cell bars (+0.45 horiz) stay inside groundSlot
+        assertTrue(groundSlot.containsPosition(new net.minecraft.world.phys.Vec3(2.5, 64.5625, 11.5)),
+                "standing/lying on bunk stays inside ground cell");
+        assertTrue(groundSlot.containsPosition(new net.minecraft.world.phys.Vec3(3.5, 65.25, 9.5)),
+                "jumping inside ground cell stays inside ground cell");
+        assertTrue(groundSlot.containsPosition(new net.minecraft.world.phys.Vec3(6.44, 64.0, 10.5)),
+                "0.45 horizontal bar-press allowance preserved");
+        assertFalse(groundSlot.containsPosition(new net.minecraft.world.phys.Vec3(6.51, 64.0, 10.5)),
+                "crossing doorway/bar midline (+0.51) leaves cell containment");
+
+        // Same X/Z on upper floor NEVER satisfies ground cell containment and vice versa
+        assertFalse(groundSlot.containsPosition(new net.minecraft.world.phys.Vec3(3.5, 68.0, 9.5)),
+                "upper floor X/Z must not satisfy ground cell");
+        assertTrue(upperSlot.containsPosition(new net.minecraft.world.phys.Vec3(3.5, 68.0, 9.5)),
+                "upper floor X/Z satisfies upper cell");
+        assertFalse(upperSlot.containsPosition(new net.minecraft.world.phys.Vec3(3.5, 64.0, 9.5)),
+                "ground floor X/Z must not satisfy upper cell");
+
+        // Additive rescan preserves ground=#0 and upper=#1 even if scanned order is reversed
+        var reconciled = JailRescan.reconcile(List.of(groundSlot, upperSlot), List.of(upperSlot, groundSlot)).orElseThrow();
+        assertEquals(0, reconciled.get(0).index());
+        assertEquals(groundSlot.stand(), reconciled.get(0).stand());
+        assertEquals(1, reconciled.get(1).index());
+        assertEquals(upperSlot.stand(), reconciled.get(1).stand());
+    }
+
     private static dev.otectus.mcacrime.compat.TownsteadBuildingView townstead(String type, int x0, int x1) {
         return new dev.otectus.mcacrime.compat.TownsteadBuildingView(1, 3, type, 4, x0, 65, 2, x0, 64, 0, x1, 67, 5, "", -1);
     }

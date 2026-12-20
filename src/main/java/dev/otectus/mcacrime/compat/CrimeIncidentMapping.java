@@ -68,15 +68,16 @@ public final class CrimeIncidentMapping {
             CrimeIds.KILL_VILLAGER, VILLAGER_KILLED,
             CrimeIds.MUGGING_MURDER, MUGGING_MURDER);
 
-    private static final Map<ResourceLocation, ResourceLocation> INCIDENTS = Map.of(
-            CrimeIds.HARM_VILLAGER, VILLAGER_ASSAULTED,
-            CrimeIds.KILL_VILLAGER, VILLAGER_KILLED,
-            CrimeIds.ASSAULT_GUARD, GUARD_ASSAULTED,
-            CrimeIds.KILL_GUARD, GUARD_KILLED,
-            CrimeIds.JAILBREAK, JAILBREAK,
-            CrimeIds.KIDNAP, KIDNAPPING,
-            CrimeIds.THEFT, THEFT,
-            CrimeIds.MUGGING_MURDER, MUGGING_MURDER);
+    private static final Map<ResourceLocation, ResourceLocation> INCIDENTS = Map.ofEntries(
+            Map.entry(CrimeIds.HARM_VILLAGER, VILLAGER_ASSAULTED),
+            Map.entry(CrimeIds.KILL_VILLAGER, VILLAGER_KILLED),
+            Map.entry(CrimeIds.ASSAULT_GUARD, GUARD_ASSAULTED),
+            Map.entry(CrimeIds.KILL_GUARD, GUARD_KILLED),
+            Map.entry(CrimeIds.KILL_BOUNTY_GUARD, GUARD_KILLED),
+            Map.entry(CrimeIds.JAILBREAK, JAILBREAK),
+            Map.entry(CrimeIds.KIDNAP, KIDNAPPING),
+            Map.entry(CrimeIds.THEFT, THEFT),
+            Map.entry(CrimeIds.MUGGING_MURDER, MUGGING_MURDER));
 
     private CrimeIncidentMapping() {
     }

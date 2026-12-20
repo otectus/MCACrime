@@ -500,7 +500,7 @@ public final class McaCrimeConfig {
         public final ForgeConfigSpec.IntValue fenceOfferMaxUses;
         public final ForgeConfigSpec.IntValue fenceRestockIntervalDays;
 
-        // bounty (0.5.1) -- read by the bounty package
+        // bounty (0.5.1; pursuit & live capture added in 1.0.1) -- read by the bounty package
         public final ForgeConfigSpec.BooleanValue bountyEnabled;
         public final ForgeConfigSpec.IntValue baseBounty;
         public final ForgeConfigSpec.IntValue minBounty;
@@ -516,6 +516,17 @@ public final class McaCrimeConfig {
         public final ForgeConfigSpec.BooleanValue redBandBountyEligible;
         public final ForgeConfigSpec.IntValue claimRetentionDays;
         public final ForgeConfigSpec.DoubleValue bountyDeliveryRadius;
+        public final ForgeConfigSpec.BooleanValue enableBountyGuards;
+        public final ForgeConfigSpec.IntValue bountyGuardsPerParty;
+        public final ForgeConfigSpec.IntValue bountyMaxActiveParties;
+        public final ForgeConfigSpec.IntValue bountyDispatchIntervalTicks;
+        public final ForgeConfigSpec.IntValue bountySearchDurationTicks;
+        public final ForgeConfigSpec.IntValue bountyPursuitCooldownTicks;
+        public final ForgeConfigSpec.DoubleValue bountyGuardHealth;
+        public final ForgeConfigSpec.DoubleValue bountyCaptureHealthFraction;
+        public final ForgeConfigSpec.IntValue bountyEscortDurationTicks;
+        public final ForgeConfigSpec.IntValue bountyStruggleRequiredInputs;
+        public final ForgeConfigSpec.IntValue bountyEscapeGraceTicks;
 
         // jail (§6, §7)
         public final ForgeConfigSpec.BooleanValue enableFines;
@@ -527,6 +538,8 @@ public final class McaCrimeConfig {
         public final ForgeConfigSpec.BooleanValue buildHoldingCell;
         public final ForgeConfigSpec.IntValue holdingCellSearchRadius;
         public final ForgeConfigSpec.IntValue holdingCellLifetimeTicks;
+        public final ForgeConfigSpec.ConfigValue<List<? extends String>> villageWhitelist;
+        public final ForgeConfigSpec.ConfigValue<List<? extends String>> villageBlacklist;
         public final ForgeConfigSpec.IntValue sentenceBaseTicks;
         public final ForgeConfigSpec.IntValue sentenceTicksPerHeat;
         public final ForgeConfigSpec.IntValue sentenceTicksPerCharge;
@@ -2117,6 +2130,49 @@ public final class McaCrimeConfig {
                     "How close a hunter holding an outlaw must bring them to a guard for the arrest to",
                     "count as a delivery.")
                     .defineInRange("deliveryRadius", 4.0D, 1.0D, 16.0D);
+            enableBountyGuards = b.comment(
+                    "Whether settlements with an open bounty against an online outlaw dispatch elite temporary",
+                    "town guards in netherite gear to pursue and capture them alive.")
+                    .define("enableBountyGuards", true);
+            bountyGuardsPerParty = b.comment(
+                    "How many elite guards are dispatched per pursuit party. At most one party pursues a",
+                    "warrant at any time.")
+                    .defineInRange("bountyGuardsPerParty", 2, 1, 4);
+            bountyMaxActiveParties = b.comment(
+                    "Server-wide ceiling on active dispatched bounty guard parties across all dimensions.")
+                    .defineInRange("bountyMaxActiveParties", 4, 1, 32);
+            bountyDispatchIntervalTicks = b.comment(
+                    "How often (ticks; 400 = 20 seconds) the server checks eligible bounties for guard dispatch.")
+                    .defineInRange("bountyDispatchIntervalTicks", 400, 100, 24000);
+            bountySearchDurationTicks = b.comment(
+                    "How long (ticks; 600 = 30 seconds) dispatched bounty guards search the outlaw's last known",
+                    "position after losing line of sight before withdrawing.")
+                    .defineInRange("bountySearchDurationTicks", 600, 100, 6000);
+            bountyPursuitCooldownTicks = b.comment(
+                    "Cooldown (ticks; 6000 = 5 minutes) after an outlaw evades pursuit or is released from an",
+                    "undeliverable escort before another party may be dispatched.")
+                    .defineInRange("bountyPursuitCooldownTicks", 6000, 600, 172800);
+            bountyGuardHealth = b.comment("Maximum health of each dispatched elite bounty guard.")
+                    .defineInRange("bountyGuardHealth", 40.0D, 20.0D, 200.0D);
+            bountyCaptureHealthFraction = b.comment(
+                    "Fraction of actual maximum health at or below which a dispatched bounty guard's blow",
+                    "subdues the outlaw alive into an escapable pre-intake escort instead of killing them.",
+                    "Set to 0.0 to disable live subdual by dispatched bounty guards.")
+                    .defineInRange("bountyCaptureHealthFraction", 0.25D, 0.0D, 0.90D);
+            bountyEscortDurationTicks = b.comment(
+                    "Online server ticks (6000 = 5 minutes minimum at 20 TPS) a captured outlaw walks under",
+                    "bounty guard escort with a chance to struggle free or be rescued before intake commits",
+                    "at the issuing settlement.")
+                    .defineInRange("bountyEscortDurationTicks", 6000, 6000, 72000);
+            bountyStruggleRequiredInputs = b.comment(
+                    "Sustained valid alternating Attack/Use inputs required for a solo prisoner to break free",
+                    "from a bounty escort (~30-45 seconds normal; progresses twice as fast when escorts are",
+                    "distracted in combat).")
+                    .defineInRange("bountyStruggleRequiredInputs", 76, 16, 400);
+            bountyEscapeGraceTicks = b.comment(
+                    "Recapture grace period (ticks; 2400 = 2 minutes) after breaking free or being rescued from",
+                    "a bounty escort, preventing an immediate fresh five-minute capture loop.")
+                    .defineInRange("bountyEscapeGraceTicks", 2400, 400, 72000);
             b.pop();
 
             b.comment("Player guard service (0.8.0 review G). An explicit, revocable commission to keep the",
@@ -2297,6 +2353,18 @@ public final class McaCrimeConfig {
                     "'/crime facility backfill start'. buildHoldingCell = false preserves its global",
                     "no-automatic-building meaning on upgrade.")
                     .define("autoCommissionVillageJails", true);
+            villageWhitelist = b.comment(
+                    "Optional allowlist of canonical village structure registry IDs ('namespace:path' or",
+                    "'namespace:*') eligible for permanent jail construction. Empty allows all safe supported",
+                    "villages not excluded by datapack rules or villageBlacklist. When nonempty, unknown or",
+                    "structureless settlements are also skipped.")
+                    .defineListAllowEmpty("villageWhitelist", List.<String>of(), o -> o instanceof String);
+            villageBlacklist = b.comment(
+                    "Deny-list of canonical village structure registry IDs ('namespace:path' or 'namespace:*')",
+                    "excluded from permanent jail construction. Takes precedence over villageWhitelist.",
+                    "Integrated Villages Airship Villages are already denied construction by default via",
+                    "village_rules/overhauls.json independently of this list.")
+                    .defineListAllowEmpty("villageBlacklist", List.<String>of(), o -> o instanceof String);
             commissionSearchRadius = b.comment(
                     "Base radius (blocks) from a settlement's centre the commissioning pass searches for a valid",
                     "plot (widened automatically for large modded town bounds).")

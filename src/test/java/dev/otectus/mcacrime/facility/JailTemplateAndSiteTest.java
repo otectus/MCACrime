@@ -27,16 +27,65 @@ class JailTemplateAndSiteTest {
     private static final ResourceLocation THE_END = new ResourceLocation("minecraft", "the_end");
 
     @Test
-    void allSixteenBuiltinTemplatesLoadAndPassFourRotationValidation() {
+    void allSixteenBuiltinTemplatesLoadAndPass128BaselineCombinationsAndLiveReload() {
+        Set<ResourceLocation> expectedIds = new HashSet<>(List.of(
+                new ResourceLocation("mcacrime", "plains_watchhouse"),
+                new ResourceLocation("mcacrime", "plains_compact"),
+                new ResourceLocation("mcacrime", "desert_gatehouse"),
+                new ResourceLocation("mcacrime", "desert_compact"),
+                new ResourceLocation("mcacrime", "savanna_veranda"),
+                new ResourceLocation("mcacrime", "savanna_compact"),
+                new ResourceLocation("mcacrime", "taiga_gable"),
+                new ResourceLocation("mcacrime", "taiga_compact"),
+                new ResourceLocation("mcacrime", "snowy_lodge"),
+                new ResourceLocation("mcacrime", "snowy_compact"),
+                new ResourceLocation("mcacrime", "jungle_stilts"),
+                new ResourceLocation("mcacrime", "swamp_boardwalk"),
+                new ResourceLocation("mcacrime", "cherry_watchhouse"),
+                new ResourceLocation("mcacrime", "cave_bastion"),
+                new ResourceLocation("mcacrime", "sky_watchplatform"),
+                new ResourceLocation("mcacrime", "end_watchtower")
+        ));
+        assertEquals(expectedIds, new HashSet<>(JailTemplateLoader.builtinTemplateIds()));
+
+        JailTemplateLoader.loadBuiltinFallback();
         Map<ResourceLocation, JailTemplate> all = JailTemplateLoader.all();
-        assertEquals(16, all.size(), "Expected 16 builtin jail templates, got " + all.keySet());
-        for (JailTemplate tpl : all.values()) {
+        assertEquals(expectedIds, all.keySet(), "Expected exact 16 builtin jail template IDs");
+
+        // Also exercise the live SimpleJsonResourceReloadListener.apply(...) path
+        Map<ResourceLocation, com.google.gson.JsonElement> reloadPayloads = new java.util.LinkedHashMap<>();
+        for (ResourceLocation id : expectedIds) {
+            String cp = "/data/mcacrime/mcacrime/jail_templates/" + id.getPath() + ".json";
+            try (java.io.InputStream in = JailTemplateLoader.class.getResourceAsStream(cp)) {
+                assertNotNull(in, "Missing packaged resource " + cp);
+                reloadPayloads.put(id, com.google.gson.JsonParser.parseString(
+                        new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)));
+            } catch (java.io.IOException ex) {
+                throw new AssertionError(ex);
+            }
+        }
+        long genBefore = JailTemplateLoader.generation();
+        new JailTemplateLoader().apply(reloadPayloads, null, null);
+        assertTrue(JailTemplateLoader.generation() > genBefore);
+        assertEquals(expectedIds, JailTemplateLoader.all().keySet());
+
+        int verifiedCombinations = 0;
+        for (JailTemplate tpl : JailTemplateLoader.all().values()) {
             List<String> errs = JailTemplateValidator.validate(tpl);
             assertTrue(errs.isEmpty(), tpl.id() + " failed validation: " + errs);
-            for (int cells : new int[] { 1, tpl.cells().size() }) {
+            assertEquals(2, tpl.cells().size(), tpl.id() + " must provide 2 stacked cells (ground + upper)");
+            assertNotNull(tpl.guardDesk(), tpl.id() + " must declare guard_desk");
+            assertEquals(JailTemplate.Role.WARDENS_DESK,
+                    tpl.roleAt(2, tpl.guardDesk().getX(), tpl.guardDesk().getY(), tpl.guardDesk().getZ()),
+                    tpl.id() + " guard_desk must use real WARDENS_DESK role");
+            assertFalse(tpl.oneCellLayers().isEmpty(), tpl.id() + " must provide one_cell_layers archive conversion");
+
+            for (int cells : new int[] { 1, 2 }) {
                 for (Direction outward : Direction.Plane.HORIZONTAL) {
                     List<JailTemplate.PlacedBlock> expanded = tpl.expand(cells);
                     assertFalse(expanded.isEmpty());
+                    assertTrue(expanded.size() < 3300,
+                            tpl.id() + " exceeds 3300 flat target at cells=" + cells + ": " + expanded.size());
                     assertTrue(expanded.size() <= PermanentJail.MAX_JOURNAL,
                             tpl.id() + " exceeds MAX_JOURNAL at cells=" + cells + ": " + expanded.size());
                     Set<BlockPos> seen = new HashSet<>();
@@ -45,9 +94,168 @@ class JailTemplateAndSiteTest {
                         assertTrue(seen.add(w), "Duplicate transformed block at " + w + " for " + tpl.id()
                                 + " rot=" + outward);
                     }
+                    BlockPos opMin = tpl.worldOperationalMin(BlockPos.ZERO, outward);
+                    BlockPos opMax = tpl.worldOperationalMax(BlockPos.ZERO, outward);
+                    BlockPos rel = tpl.transform(tpl.releasePoint(), BlockPos.ZERO, outward);
+                    boolean overlapsOp = rel.getX() >= opMin.getX() && rel.getX() <= opMax.getX()
+                            && rel.getY() >= opMin.getY() && rel.getY() <= opMax.getY()
+                            && rel.getZ() >= opMin.getZ() && rel.getZ() <= opMax.getZ();
+                    assertFalse(overlapsOp, tpl.id() + " release landing overlaps operational bounds at rot=" + outward);
+                    verifiedCombinations++;
                 }
             }
         }
+        assertEquals(128, verifiedCombinations, "Expected 16 templates * 4 rotations * 2 cell configs = 128 combinations");
+    }
+
+    @Test
+    void controlsWhitelistBlacklistAirshipAndTerrainProbesEnforceAllContracts() {
+        // 1. Airship rule preserves SKY classification while denying permanent jail construction by default
+        VillageJailRules rules = VillageJailRulesLoader.active();
+        VillageJailRules.Resolution airship = rules.resolve(
+                OVERWORLD, new ResourceLocation("integrated_villages", "airship_village"),
+                new ResourceLocation("minecraft", "jigsaw"), Set.of(), null, false);
+        assertTrue(airship.matched());
+        assertEquals("sky", airship.styleId());
+        assertEquals(SettlementRecord.ElevationMode.SKY, airship.elevationMode());
+        assertTrue(airship.denyConstruction(), "integrated_villages:airship_village must default to deny_construction");
+
+        // 2. VillageSelectionFilter: empty, exact, namespace:*, blacklist precedence, fail-closed invalid whitelist
+        VillageSelectionFilter.Compiled emptyFilter = VillageSelectionFilter.compile(List.of(), List.of(), null, false);
+        assertTrue(emptyFilter.diagnostics().isEmpty());
+        assertTrue(emptyFilter.evaluate(new ResourceLocation("minecraft", "village_plains"), null).allowed());
+        assertFalse(emptyFilter.evaluate(new ResourceLocation("integrated_villages", "airship_village"),
+                airship).allowed());
+        assertEquals(VillageSelectionFilter.Layer.DATAPACK_RULE,
+                emptyFilter.evaluate(new ResourceLocation("integrated_villages", "airship_village"), airship)
+                        .denyingLayer());
+
+        VillageSelectionFilter.Compiled overlap = VillageSelectionFilter.compile(
+                List.of("ctov:*", "minecraft:village_plains"),
+                List.of("ctov:medium/village_underground"),
+                null, false);
+        assertTrue(overlap.evaluate(new ResourceLocation("ctov", "large/village_plains"), null).allowed());
+        VillageSelectionFilter.Decision blockedByBlacklist = overlap.evaluate(
+                new ResourceLocation("ctov", "medium/village_underground"), null);
+        assertFalse(blockedByBlacklist.allowed());
+        assertEquals(VillageSelectionFilter.Layer.BLACKLIST, blockedByBlacklist.denyingLayer());
+        assertFalse(overlap.evaluate(new ResourceLocation("minecraft", "village_desert"), null).allowed());
+
+        // Structureless MCA village is blocked when whitelist is non-empty unless mca:structureless listed
+        assertFalse(overlap.evaluate(null, null).allowed());
+        VillageSelectionFilter.Compiled allowMca = VillageSelectionFilter.compile(
+                List.of("mca:structureless"), List.of(), null, false);
+        assertTrue(allowMca.evaluate(null, null).allowed());
+
+        // Non-empty whitelist with invalid entries fails closed on initial load and preserves previous on reload
+        VillageSelectionFilter.Compiled invalidNonEmpty = VillageSelectionFilter.compile(
+                List.of("not a valid id", ":::bad"), List.of(), null, false);
+        assertFalse(invalidNonEmpty.diagnostics().isEmpty());
+        assertTrue(invalidNonEmpty.whitelistBlockedByInvalidEntry());
+        assertFalse(invalidNonEmpty.evaluate(new ResourceLocation("minecraft", "village_plains"), null).allowed());
+
+        VillageSelectionFilter.Compiled reloadRetainsPrev = VillageSelectionFilter.compile(
+                List.of("not a valid id"), List.of(), overlap, true);
+        assertTrue(reloadRetainsPrev.evaluate(new ResourceLocation("ctov", "large/village_plains"), null).allowed());
+        assertFalse(reloadRetainsPrev.evaluate(new ResourceLocation("minecraft", "village_desert"), null).allowed());
+
+        // 3. Auto-commission control matrix (§2.1): global build, common config, world setting, legacy policy
+        assertTrue(JailCommissioning.evaluateAutoCommission(true, true, true, true,
+                JailProvisioning.PREFER_PERMANENT).active());
+        assertFalse(JailCommissioning.evaluateAutoCommission(false, true, true, true,
+                JailProvisioning.PREFER_PERMANENT).active());
+        assertEquals("global_build_disabled", JailCommissioning.evaluateAutoCommission(true, false, true, true,
+                JailProvisioning.PREFER_PERMANENT).blockingReasonKey());
+        assertEquals("common_config_disabled", JailCommissioning.evaluateAutoCommission(true, true, false, true,
+                JailProvisioning.PREFER_PERMANENT).blockingReasonKey());
+        assertEquals("world_disabled", JailCommissioning.evaluateAutoCommission(true, true, true, false,
+                JailProvisioning.PREFER_PERMANENT).blockingReasonKey());
+        assertEquals("legacy_policy", JailCommissioning.evaluateAutoCommission(true, true, true, true,
+                JailProvisioning.LEGACY_TEMPORARY).blockingReasonKey());
+
+        // 4. Physical terrain probes + Negative Fixture 8 (claimed approach support):
+        // Even if airship rule exclusion were bypassed, SKY wooden airship deck at Y=160 over ground at Y=63 rejects!
+        JailTemplate skyTpl = JailTemplateLoader.all().get(new ResourceLocation("mcacrime", "sky_watchplatform"));
+        SettlementRecord skySettlement = new SettlementRecord(
+                "struct:minecraft:overworld|integrated_villages:airship_village|0,0",
+                OVERWORLD, new ResourceLocation("integrated_villages", "airship_village"),
+                new ResourceLocation("minecraft", "jigsaw"), "integrated_villages", "sky",
+                SettlementRecord.ElevationMode.SKY, false, false, new ChunkPos(0, 0),
+                new BlockPos(-32, 150, -32), new BlockPos(32, 190, 32), new BlockPos(0, 160, 0),
+                0, "Airship", SettlementRecord.Status.PENDING, "test", 0L, 0, 0, null, 1L, 1L);
+        BlockPos skyOrigin = new BlockPos(0, 161, 0);
+        JailSiteValidator.ValidationResult airshipDeckRes = JailSiteValidator.validateProbe(
+                skySettlement, skyTpl, skyOrigin, Direction.NORTH,
+                pos -> pos.getY() == 160
+                        ? JailSiteValidator.SiteProbe.BlockKind.ARTIFICIAL_NON_BEARING
+                        : (pos.getY() <= 63
+                                ? JailSiteValidator.SiteProbe.BlockKind.NATURAL_BEARING
+                                : JailSiteValidator.SiteProbe.BlockKind.AIR));
+        assertEquals(JailSiteValidator.RejectReason.SLOPE_OR_TERRAIN, airshipDeckRes.reason(),
+                "Airship wooden deck must be physically rejected even in SKY mode");
+
+        // Genuine 3-block-thick stone/dirt sky island at Y=158..160 succeeds cleanly
+        JailSiteValidator.ValidationResult realIslandRes = JailSiteValidator.validateProbe(
+                skySettlement, skyTpl, skyOrigin, Direction.NORTH,
+                pos -> (pos.getY() >= 158 && pos.getY() <= 160)
+                        ? JailSiteValidator.SiteProbe.BlockKind.NATURAL_BEARING
+                        : JailSiteValidator.SiteProbe.BlockKind.AIR);
+        assertTrue(realIslandRes.ok(), "Expected supported sky island to pass, got " + realIslandRes);
+
+        // Negative Fixture 8 (§6.1): Approach downward support column drops 2 blocks into a protected claim!
+        JailTemplate plainsTpl = JailTemplateLoader.all().get(new ResourceLocation("mcacrime", "plains_watchhouse"));
+        SettlementRecord plainsSettlement = new SettlementRecord(
+                "struct:minecraft:overworld|minecraft:village_plains|0,0",
+                OVERWORLD, new ResourceLocation("minecraft", "village_plains"),
+                new ResourceLocation("minecraft", "jigsaw"), "vanilla", "plains",
+                SettlementRecord.ElevationMode.SURFACE, false, false, new ChunkPos(0, 0),
+                new BlockPos(-32, 64, -32), new BlockPos(32, 90, 32), new BlockPos(0, 64, 0),
+                0, "Plains", SettlementRecord.Status.PENDING, "test", 0L, 0, 0, null, 1L, 1L);
+        BlockPos surfaceOrigin = new BlockPos(0, 65, 0);
+        BlockPos approachStep = plainsTpl.transform(new BlockPos(8, -1, -1), surfaceOrigin, Direction.NORTH);
+        BlockPos claimedSupportBelow = approachStep.below(1);
+        JailSiteValidator.ValidationResult claimedSupportRes = JailSiteValidator.validateProbe(
+                plainsSettlement, plainsTpl, surfaceOrigin, Direction.NORTH,
+                new JailSiteValidator.SiteProbe() {
+                    @Override
+                    public BlockKind kindAt(BlockPos pos) {
+                        // 2-block dip right under the z=-1 approach strip while street at z<=-2 stays at y=64
+                        int groundTop = pos.getZ() == -1 ? 62 : 64;
+                        return pos.getY() <= groundTop ? BlockKind.NATURAL_BEARING : BlockKind.AIR;
+                    }
+
+                    @Override
+                    public boolean claimAllows(BlockPos pos) {
+                        return !pos.equals(claimedSupportBelow);
+                    }
+                });
+        assertEquals(JailSiteValidator.RejectReason.CLAIMED_OR_PROTECTED, claimedSupportRes.reason(),
+                "Approach support extending into a protected claim must fail with CLAIMED_OR_PROTECTED");
+
+        // Deep ocean (> MAX_WATERFRONT_PILING = 16) rejected; shallow waterfront (depth 6) accepted
+        JailTemplate swampTpl = JailTemplateLoader.all().get(new ResourceLocation("mcacrime", "swamp_boardwalk"));
+        SettlementRecord waterfrontSettlement = new SettlementRecord(
+                "struct:minecraft:overworld|towns_and_towers:village_ocean|0,0",
+                OVERWORLD, new ResourceLocation("towns_and_towers", "village_ocean"),
+                new ResourceLocation("minecraft", "jigsaw"), "towns_and_towers", "swamp",
+                SettlementRecord.ElevationMode.WATERFRONT, false, false, new ChunkPos(0, 0),
+                new BlockPos(-32, 60, -32), new BlockPos(32, 80, 32), new BlockPos(0, 63, 0),
+                0, "Ocean", SettlementRecord.Status.PENDING, "test", 0L, 0, 0, null, 1L, 1L);
+        BlockPos waterOrigin = new BlockPos(0, 64, 0);
+        JailSiteValidator.ValidationResult deepOceanRes = JailSiteValidator.validateProbe(
+                waterfrontSettlement, swampTpl, waterOrigin, Direction.NORTH,
+                pos -> pos.getY() <= 40 ? JailSiteValidator.SiteProbe.BlockKind.NATURAL_BEARING
+                        : (pos.getY() <= 62 ? JailSiteValidator.SiteProbe.BlockKind.WATER
+                                : JailSiteValidator.SiteProbe.BlockKind.AIR));
+        assertEquals(JailSiteValidator.RejectReason.SLOPE_OR_TERRAIN, deepOceanRes.reason(),
+                "Deep ocean exceeding MAX_WATERFRONT_PILING must reject without buoyant floating shortcut");
+
+        JailSiteValidator.ValidationResult shallowWaterRes = JailSiteValidator.validateProbe(
+                waterfrontSettlement, swampTpl, waterOrigin, Direction.NORTH,
+                pos -> pos.getY() <= 57 ? JailSiteValidator.SiteProbe.BlockKind.NATURAL_BEARING
+                        : (pos.getY() <= 62 ? JailSiteValidator.SiteProbe.BlockKind.WATER
+                                : JailSiteValidator.SiteProbe.BlockKind.AIR));
+        assertTrue(shallowWaterRes.ok(), "Shallow waterfront within MAX_WATERFRONT_PILING must pass");
     }
 
     @Test
@@ -294,5 +502,26 @@ class JailTemplateAndSiteTest {
                 JailSiteValidator.floatingYRange(-64, 320, 237, 220, 265, true));
         assertArrayEquals(new int[]{44, 79},
                 JailSiteValidator.floatingYRange(0, 256, 55, 48, 72, false));
+    }
+
+    @Test
+    void builtInTemplatesRestrictFoundationAndPillarRolesToSubfloorAndGround() {
+        for (JailTemplate tpl : JailTemplateLoader.all().values()) {
+            for (int cellCount : new int[]{ 2, 1 }) {
+                for (int ly = 1; ly <= tpl.maxY(); ly++) {
+                    for (int lz = 0; lz < tpl.depth(); lz++) {
+                        for (int lx = 0; lx < tpl.width(); lx++) {
+                            JailTemplate.PaletteEntry e = tpl.entryAt(cellCount, lx, ly, lz);
+                            if (e != null) {
+                                assertNotEquals(JailTemplate.Role.FOUNDATION, e.role(),
+                                        tpl.id() + " uses FOUNDATION above y=0 at (" + lx + "," + ly + "," + lz + ")");
+                                assertNotEquals(JailTemplate.Role.SUPPORT_PILLAR, e.role(),
+                                        tpl.id() + " uses SUPPORT_PILLAR above y=0 at (" + lx + "," + ly + "," + lz + ")");
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

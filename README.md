@@ -7,7 +7,7 @@ that gives a village law. Hurt someone where a guard can see it and you are purs
 jailed. Do it where nobody is looking and the world still records what happened — the law simply
 never hears about it.
 
-- **Minecraft** 1.20.1 · **Forge** 47.4.10+ · **Java** 17 (`0.9.4`)
+- **Minecraft** 1.20.1 · **Forge** 47.4.10+ · **Java** 17 (`1.0.1`)
 - **Requires** MCA Reborn `[7.6,8)` — one jar covers every build in that range, including the
   7.7.1 package rename
 - **Requires** GeckoLib (compatible version declared in `gradle.properties`) for the shaped mask models
@@ -55,9 +55,9 @@ what the **law** does about you, on two separate axes that never read each other
 - **Heat** is short-term law-enforcement pressure. At 50 you are **Wanted** and guards come for
   you. It bleeds off per online minute, so lying low genuinely works — and lying logged out does
   not, because every clock in this mod counts online time only.
-- **Crimes are data.** Sixteen ship as JSON — theft, harming a villager, assaulting a guard,
-  jailbreak, kidnapping, killing a villager, murder during a robbery and lock tampering — each with
-  its own karma and Heat cost, among others. A datapack can retune any of them or add its own.
+- **Crimes are data.** Seventeen ship as JSON — theft, harming a villager, assaulting a guard,
+  killing a bounty guard, jailbreak, kidnapping, killing a villager, murder during a robbery and lock
+  tampering — each with its own karma and Heat cost, among others. A datapack can retune any of them or add its own.
 - **Witnesses** see or hear crimes within offense-specific ranges. Walls block sight; sound alone
   identifies no suspect. Civilians carry their information to guards, and only sufficiently confident
   reports create public consequences. Local family conversations can spread uncertain accounts.
@@ -74,6 +74,24 @@ what the **law** does about you, on two separate axes that never read each other
   resolved. These statuses do not reveal private crimes to a guard.
   Escaped prisoners and active captors also provide a basis for intervention. Victims react from
   personal memory; neither system runs a per-tick world scan.
+- **Elite bounty guards and live capture escorts (1.0.1).** Open warrants on wanted outlaws can
+  dispatch temporary Netherite-equipped MCA bounty guards from the issuing jurisdiction
+  (`bounty.enableBountyGuards`, default `true`), without causing civilian panic, village bed drift
+  or farmable gear drops. Bringing a target down to `bountyCaptureHealthFraction` (`25%` health)
+  subdues them alive into a visible five-minute pre-intake escort (`bountyEscortDurationTicks =
+  6000` online ticks) with a synced countdown and struggle HUD. Captives can struggle free (twice
+  as fast when hostile monsters distract their escorts), and friends or on-duty Town Guards can
+  attempt a close-range rescue — concealing identity behind a mask to defer Heat, or risking
+  `mcacrime:aiding_a_criminal` and guard duty suspension if recognized.
+- **Two-story regional permanent jails (1.0.1).** All sixteen built-in village jail templates
+  generate as two-story regional civic watchhouses (`17×15` standard and `13×13` compact) using
+  only vanilla and MCA: Crime blocks, complete with ground booking halls, working Warden's Desks,
+  walkable two-wide interior staircases, upper watch rooms and stacked reinforced cells (or a
+  second-story archive office when `permanentCellsPerJail = 1`). `[jail].villageWhitelist`,
+  `[jail].villageBlacklist`, default construction denial on `integrated_villages:airship_village`
+  and natural load-bearing substrate verification keep floating airships, roofs and thin decks untouched.
+- **Localization.** Ships with complete English (`en_us`), Brazilian Portuguese (`pt_br`), Spanish
+  (`es_es`) and Simplified Chinese (`zh_cn`) translations.
 - **Masks.** A Clay Mask or Leather Mask — crafted from clay balls or leather, worn in the helmet
   slot, zero armour, non-enchantable — defers a crime's Heat instead of applying it while worn;
   Karma still lands immediately, so a mask hides law-enforcement pressure, not standing. The banked
@@ -173,7 +191,7 @@ Each add-on works alone, and any combination works.
 
 | Installed | What you get |
 |---|---|
-| **Crime** alone | Karma and Heat, the sixteen built-in crimes, witnesses, guards, jail, kidnapping, ransom, mugging, fines, the ledger, and a built-in per-village standing store |
+| **Crime** alone | Karma and Heat, the seventeen built-in crimes, witnesses, guards, jail, kidnapping, ransom, mugging, fines, the ledger, and a built-in per-village standing store |
 | **+ MCA: Reputation** | Crime becomes the single producer for villager assault and killing; every case becomes a public incident the village can gossip about, and paying a fine or serving a sentence reads publicly as making good |
 | **+ Townstead** | Crime reads the settlement: a collapsed or immobile villager stops being treated as a witness or a suspect, villagers on shift are passed over when guards are drafted, temporary cells are never dug inside a registered building, a display tool is no longer dropped as duplicate loot, and Townstead plays its own reactions when a crime, an arrest or a release becomes public |
 | **+ MCA Capitals** | The player who rules a capital can issue a **royal decree**: a player below Noble status is wanted in that village alone, and its guards stop them there to pay a fine or surrender. A decree is not a crime and touches no Heat, Karma, bounty or case |

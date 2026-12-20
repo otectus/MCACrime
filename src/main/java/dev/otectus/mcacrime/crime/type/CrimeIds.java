@@ -18,6 +18,13 @@ public final class CrimeIds {
      * {@link #KILL_VILLAGER} would leave every one of them reading "killed a villager".
      */
     public static final ResourceLocation KILL_GUARD = new ResourceLocation(McaCrime.MOD_ID, "kill_guard");
+    /**
+     * 1.0.1 §3: killing a dispatched bounty guard. Separate from {@link #KILL_GUARD} so the default
+     * outcome applies Heat and adverse Karma without triggering accidental capital punishment, while
+     * remaining targetable via {@code sentencing.capitalPunishment.crimeWhitelist} and {@code lawOverrides}.
+     */
+    public static final ResourceLocation KILL_BOUNTY_GUARD =
+            new ResourceLocation(McaCrime.MOD_ID, "kill_bounty_guard");
     public static final ResourceLocation JAILBREAK = new ResourceLocation(McaCrime.MOD_ID, "jailbreak");
     /** Phase 4: taking an entity into unlawful captivity (spec §8). */
     public static final ResourceLocation KIDNAP = new ResourceLocation(McaCrime.MOD_ID, "kidnap");

@@ -98,6 +98,10 @@ public final class PermanentJailStore {
     private boolean initialised;
     /** Explicit opt-in flag for backfilling pre-existing established worlds. Never auto-enabled. */
     private boolean backfillActive;
+    /** Whether {@link #backfillTargets} was explicitly pinned by {@link #startBackfillBatch}. */
+    private boolean backfillBatchScoped;
+    /** Snapshot of settlement IDs authorized for the active backfill batch; prevents silent expansion. */
+    private final Set<String> backfillTargets = new LinkedHashSet<>();
 
     public PermanentJailStore(BooleanSupplier writable, Runnable dirty) {
         this.writable = writable;
@@ -143,7 +147,7 @@ public final class PermanentJailStore {
     }
 
     public boolean backfillActive() {
-        return backfillActive;
+        return backfillActive && (!backfillBatchScoped || !backfillTargets.isEmpty());
     }
 
     public boolean setBackfillActive(boolean on) {
@@ -151,7 +155,60 @@ public final class PermanentJailStore {
             return false;
         }
         backfillActive = on;
+        if (!on) {
+            backfillTargets.clear();
+            backfillBatchScoped = false;
+        } else if (backfillTargets.isEmpty()) {
+            for (SettlementRecord rec : settlements.values()) {
+                if (rec.status() == SettlementRecord.Status.PENDING
+                        || rec.status() == SettlementRecord.Status.FAILED_NO_SITE) {
+                    backfillTargets.add(rec.id());
+                }
+            }
+            backfillBatchScoped = !backfillTargets.isEmpty();
+        }
         return true;
+    }
+
+    /** Starts an explicit operator backfill batch scoped strictly to {@code targetIds}. */
+    public boolean startBackfillBatch(java.util.Collection<String> targetIds) {
+        if (!write()) {
+            return false;
+        }
+        backfillTargets.clear();
+        if (targetIds != null) {
+            for (String id : targetIds) {
+                if (id != null && !id.isEmpty() && settlements.containsKey(id)
+                        && backfillTargets.size() < MAX_SETTLEMENTS) {
+                    backfillTargets.add(id);
+                }
+            }
+        }
+        backfillBatchScoped = true;
+        backfillActive = !backfillTargets.isEmpty();
+        return true;
+    }
+
+    public boolean isBackfillTarget(@Nullable String settlementId) {
+        if (!backfillActive || settlementId == null) {
+            return false;
+        }
+        return !backfillBatchScoped || backfillTargets.contains(settlementId);
+    }
+
+    public void completeBackfillTarget(@Nullable String settlementId) {
+        if (settlementId == null || !backfillTargets.contains(settlementId) || !write()) {
+            return;
+        }
+        backfillTargets.remove(settlementId);
+        if (backfillBatchScoped && backfillTargets.isEmpty()) {
+            backfillActive = false;
+            backfillBatchScoped = false;
+        }
+    }
+
+    public int backfillTargetCount() {
+        return backfillActive ? backfillTargets.size() : 0;
     }
 
     /**
@@ -1133,7 +1190,13 @@ public final class PermanentJailStore {
         root.putString(TAG_POLICY, policy.name());
         root.putBoolean(TAG_AUTO, autoCommission);
         root.putBoolean(TAG_INITIALISED, initialised);
-        root.putBoolean(TAG_BACKFILL_ACTIVE, backfillActive);
+        root.putBoolean(TAG_BACKFILL_ACTIVE, backfillActive());
+        root.putBoolean("backfillBatchScoped", backfillBatchScoped);
+        if (!backfillTargets.isEmpty()) {
+            ListTag targetList = new ListTag();
+            backfillTargets.forEach(id -> targetList.add(StringTag.valueOf(id)));
+            root.put("backfillTargets", targetList);
+        }
         ListTag provisionedList = new ListTag();
         provisioned.forEach(key -> provisionedList.add(StringTag.valueOf(key)));
         root.put(TAG_PROVISIONED, provisionedList);
@@ -1176,6 +1239,8 @@ public final class PermanentJailStore {
         provisioned.clear();
         settlements.clear();
         pendingDoorOpens.clear();
+        backfillTargets.clear();
+        backfillBatchScoped = false;
 
         ListTag jailList = root.getList(TAG_JAILS, Tag.TAG_COMPOUND);
         for (int i = 0; i < jailList.size(); i++) {
@@ -1278,6 +1343,29 @@ public final class PermanentJailStore {
             PendingDoorOpen entry = PendingDoorOpen.load(doorList.getCompound(i));
             if (entry != null) {
                 pendingDoorOpens.put(entry.key(), entry);
+            }
+        }
+        if (backfillActive) {
+            backfillBatchScoped = root.getBoolean("backfillBatchScoped") || root.contains("backfillTargets", Tag.TAG_LIST);
+            if (root.contains("backfillTargets", Tag.TAG_LIST)) {
+                ListTag targetList = root.getList("backfillTargets", Tag.TAG_STRING);
+                for (int i = 0; i < targetList.size() && backfillTargets.size() < MAX_SETTLEMENTS; i++) {
+                    String id = targetList.getString(i);
+                    if (settlements.containsKey(id)) {
+                        backfillTargets.add(id);
+                    }
+                }
+            } else {
+                for (SettlementRecord rec : settlements.values()) {
+                    if (rec.status() == SettlementRecord.Status.PENDING
+                            || rec.status() == SettlementRecord.Status.FAILED_NO_SITE) {
+                        backfillTargets.add(rec.id());
+                    }
+                }
+            }
+            if (backfillBatchScoped && backfillTargets.isEmpty()) {
+                backfillActive = false;
+                backfillBatchScoped = false;
             }
         }
         rebuildJailIndexes();

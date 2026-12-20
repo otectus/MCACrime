@@ -64,6 +64,12 @@ public record RestraintStruggleC2SPacket(long sessionId, RestraintSlot slot, int
             if (input.isEmpty()) {
                 return; // an input kind this build does not have; refused, not guessed at
             }
+            if (dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.isActiveEscortCaptive(
+                    sender.getServer(), sender.getUUID())) {
+                dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.handleStruggleInput(
+                        sender, input.get(), msg.inputSeq);
+                return;
+            }
             EscapeService.Attempt attempt = EscapeService.struggleFromClient(
                     sender, msg.sessionId, msg.slot, input.get(), msg.inputSeq);
             CustodyService.reportEscapeAttempt(sender, attempt, true);

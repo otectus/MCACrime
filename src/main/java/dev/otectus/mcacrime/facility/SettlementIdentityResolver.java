@@ -2,12 +2,18 @@ package dev.otectus.mcacrime.facility;
 
 import dev.otectus.mcacrime.compat.mca.McaHandles;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
 
 import javax.annotation.Nullable;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 
@@ -43,8 +49,30 @@ public final class SettlementIdentityResolver {
             BlockPos max,
             BlockPos center,
             long now) {
+        return registerOrUpdateStructure(store, dim, structureId, structureTypeId, providerId, styleId,
+                elevationMode, abandoned, excluded, null, startChunk, min, max, center, now);
+    }
+
+    public static SettlementRecord registerOrUpdateStructure(
+            PermanentJailStore store,
+            ResourceLocation dim,
+            ResourceLocation structureId,
+            @Nullable ResourceLocation structureTypeId,
+            String providerId,
+            String styleId,
+            SettlementRecord.ElevationMode elevationMode,
+            boolean abandoned,
+            boolean excluded,
+            @Nullable String exclusionReason,
+            ChunkPos startChunk,
+            BlockPos min,
+            BlockPos max,
+            BlockPos center,
+            long now) {
         String key = SettlementRecord.structureKey(dim, structureId, startChunk);
         SettlementRecord existing = store.settlement(key);
+        String resolvedExcludeReason = exclusionReason != null && !exclusionReason.isEmpty()
+                ? exclusionReason : "excluded_by_rule";
         if (existing != null) {
             BlockPos unionMin = new BlockPos(
                     Math.min(existing.boundsMin().getX(), min.getX()),
@@ -54,8 +82,29 @@ public final class SettlementIdentityResolver {
                     Math.max(existing.boundsMax().getX(), max.getX()),
                     Math.max(existing.boundsMax().getY(), max.getY()),
                     Math.max(existing.boundsMax().getZ(), max.getZ()));
+            boolean dirty = false;
             if (!unionMin.equals(existing.boundsMin()) || !unionMax.equals(existing.boundsMax())) {
                 existing = existing.withBoundsAndCenter(unionMin, unionMax, existing.center(), now);
+                dirty = true;
+            }
+            // Update exclusion state for non-built settlements when rules or lists change, preserving existing jails.
+            if (excluded && existing.jailId() == null
+                    && existing.status() != SettlementRecord.Status.COMMISSIONED
+                    && existing.status() != SettlementRecord.Status.ADOPTED
+                    && existing.status() != SettlementRecord.Status.DEMOLISHED
+                    && (existing.status() != SettlementRecord.Status.EXCLUDED
+                        || !resolvedExcludeReason.equals(existing.pendingReason()))) {
+                existing = existing.withStatus(SettlementRecord.Status.EXCLUDED, resolvedExcludeReason, 0L, now);
+                dirty = true;
+            } else if (!excluded && existing.status() == SettlementRecord.Status.EXCLUDED && existing.jailId() == null) {
+                SettlementRecord.Status reopened = existing.intakeDeferred()
+                        ? SettlementRecord.Status.DEFERRED_ABANDONED
+                        : SettlementRecord.Status.PENDING;
+                existing = existing.withStatus(reopened, reopened == SettlementRecord.Status.DEFERRED_ABANDONED
+                        ? "abandoned_deferred" : "reopened", now, now);
+                dirty = true;
+            }
+            if (dirty) {
                 store.putSettlement(existing);
             }
             return existing;
@@ -64,7 +113,7 @@ public final class SettlementIdentityResolver {
                 ? SettlementRecord.Status.EXCLUDED
                 : (abandoned ? SettlementRecord.Status.DEFERRED_ABANDONED : SettlementRecord.Status.PENDING);
         String reason = excluded
-                ? "excluded_by_rule"
+                ? resolvedExcludeReason
                 : (abandoned ? "abandoned_deferred" : "discovered");
         SettlementRecord record = new SettlementRecord(
                 key, dim, structureId, structureTypeId, providerId, styleId, elevationMode,
@@ -146,6 +195,22 @@ public final class SettlementIdentityResolver {
                 continue;
             }
 
+            // Before treating this MCA village as structureless, probe loaded chunks around its center for
+            // worldgen structure starts that may already be loaded (e.g. upgraded worlds or reloaded rules).
+            if (probeLoadedStructureStartsNear(level, store, mcaCenter, now)) {
+                existingInDim = store.settlementsIn(dim);
+                SettlementRecord lateMatch = findBestMatch(existingInDim, mcaId, mcaCenter);
+                if (lateMatch != null) {
+                    SettlementRecord updated = lateMatch.withMcaLink(mcaId, mcaName, pop >= 1, now);
+                    store.putSettlement(updated);
+                    continue;
+                }
+            }
+            // If surrounding chunks are not yet loaded, defer minting a structureless record until provenance is clear.
+            if (!areNeighborhoodChunksLoaded(level, mcaCenter, 2)) {
+                continue;
+            }
+
             // Player-founded or legacy MCA settlement without a discovered worldgen structure start.
             String mcaKey = SettlementRecord.mcaKey(dim, mcaId);
             SettlementRecord created = store.settlement(mcaKey);
@@ -157,15 +222,18 @@ public final class SettlementIdentityResolver {
                         ? SettlementRecord.ElevationMode.END
                         : SettlementRecord.ElevationMode.SURFACE;
                 PermanentJail legacyJail = findMatchingLegacyJailByVillageId(store, dim, mcaId);
+                VillageSelectionFilter.Decision selection = VillageSelectionFilter.active().evaluate(null, null);
                 SettlementRecord.Status status = legacyJail != null
                         ? (legacyJail.origin() == PermanentJail.Origin.MCA_PRISON
                             ? SettlementRecord.Status.ADOPTED
                             : SettlementRecord.Status.COMMISSIONED)
-                        : SettlementRecord.Status.PENDING;
+                        : (!selection.allowed() ? SettlementRecord.Status.EXCLUDED : SettlementRecord.Status.PENDING);
+                String initialReason = legacyJail != null ? "none"
+                        : (!selection.allowed() ? selection.reason() : "discovered");
                 created = new SettlementRecord(
                         mcaKey, dim, null, null, "mca_native", style, elev,
                         false, false, null, min, max, mcaCenter, mcaId, mcaName,
-                        status, legacyJail != null ? "none" : "discovered", 0L, 0, 0,
+                        status, initialReason, 0L, 0, 0,
                         legacyJail != null ? legacyJail.id() : null, now, now);
                 store.putSettlement(created);
                 existingInDim.add(created);
@@ -173,12 +241,69 @@ public final class SettlementIdentityResolver {
         }
     }
 
+    private static boolean areNeighborhoodChunksLoaded(ServerLevel level, BlockPos center, int chunkRadius) {
+        int cx = center.getX() >> 4;
+        int cz = center.getZ() >> 4;
+        for (int dx = -chunkRadius; dx <= chunkRadius; dx++) {
+            for (int dz = -chunkRadius; dz <= chunkRadius; dz++) {
+                if (!level.hasChunk(cx + dx, cz + dz)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Inspects already-loaded chunks near {@code center} for structure starts without force-loading chunks. */
+    public static boolean probeLoadedStructureStartsNear(ServerLevel level, PermanentJailStore store,
+                                                         BlockPos center, long now) {
+        if (!store.hasSettlementCapacity()) {
+            return false;
+        }
+        Registry<Structure> structReg = level.registryAccess().registryOrThrow(Registries.STRUCTURE);
+        int cx = center.getX() >> 4;
+        int cz = center.getZ() >> 4;
+        int before = store.settlementsIn(level.dimension().location()).size();
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dz = -3; dz <= 3; dz++) {
+                if (!level.hasChunk(cx + dx, cz + dz)) {
+                    continue;
+                }
+                ChunkAccess chunk = level.getChunk(cx + dx, cz + dz);
+                for (Map.Entry<Structure, StructureStart> entry : chunk.getAllStarts().entrySet()) {
+                    StructureStart start = entry.getValue();
+                    if (start != null && start.isValid() && !start.getPieces().isEmpty()) {
+                        VillageDiscoveryHandler.inspectStart(level, store, structReg, entry.getKey(), start, now);
+                    }
+                }
+                for (Map.Entry<Structure, it.unimi.dsi.fastutil.longs.LongSet> refEntry : chunk.getAllReferences().entrySet()) {
+                    for (long packed : refEntry.getValue()) {
+                        ChunkPos startPos = new ChunkPos(packed);
+                        if (!level.hasChunk(startPos.x, startPos.z)) {
+                            continue;
+                        }
+                        StructureStart start = level.getChunk(startPos.x, startPos.z).getStartForStructure(refEntry.getKey());
+                        if (start != null && start.isValid() && !start.getPieces().isEmpty()) {
+                            VillageDiscoveryHandler.inspectStart(level, store, structReg, refEntry.getKey(), start, now);
+                        }
+                    }
+                }
+            }
+        }
+        return store.settlementsIn(level.dimension().location()).size() > before;
+    }
+
     public static Optional<SettlementRecord> resolveForPosition(ServerLevel level, PermanentJailStore store, BlockPos pos) {
+        return resolveForPosition(level, store, pos, false);
+    }
+
+    public static Optional<SettlementRecord> resolveForPosition(ServerLevel level, PermanentJailStore store,
+                                                                BlockPos pos, boolean includeExcluded) {
         ResourceLocation dim = level.dimension().location();
         SettlementRecord best = null;
         double bestDist = Double.MAX_VALUE;
         for (SettlementRecord rec : store.settlementsIn(dim)) {
-            if (rec.status() == SettlementRecord.Status.EXCLUDED) {
+            if (!includeExcluded && rec.status() == SettlementRecord.Status.EXCLUDED && rec.jailId() == null) {
                 continue;
             }
             if (rec.containsXZ(pos, 16)) {
@@ -199,7 +324,8 @@ public final class SettlementIdentityResolver {
         if (mca.isPresent()) {
             int id = mca.getAsInt();
             for (SettlementRecord rec : store.settlementsIn(dim)) {
-                if (rec.linkedMcaVillageId() == id && rec.status() != SettlementRecord.Status.EXCLUDED) {
+                if (rec.linkedMcaVillageId() == id
+                        && (includeExcluded || rec.status() != SettlementRecord.Status.EXCLUDED || rec.jailId() != null)) {
                     return Optional.of(rec);
                 }
             }

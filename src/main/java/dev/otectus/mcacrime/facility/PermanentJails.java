@@ -176,8 +176,10 @@ public final class PermanentJails {
             boolean activeOk = jail != null && jail.active() && !jail.intakeDeferred() && slot != null && slot.valid();
             boolean loadedOk = activeOk && dimOk && level.isLoaded(slot.stand())
                     && (slot.door() == null || level.isLoaded(slot.door()));
-            boolean blockOk = !loadedOk || ((held.get().occupied() || bedReady(level, slot)) && isSlotDoorHealthy(level, slot)
-                    && isSlotStandHealthy(level, slot));
+            boolean blockOk = !loadedOk || ((held.get().occupied() || bedReady(level, slot))
+                    && isSlotDoorHealthy(level, slot)
+                    && isSlotStandHealthy(level, slot)
+                    && (held.get().occupied() || isSlotRouteHealthy(level, jail, slot)));
             if (activeOk && dimOk && (allowUnloaded || loadedOk) && blockOk) {
                 return Optional.of(new Reserved(jail, slot, anchorOf(jail, slot)));
             }
@@ -276,7 +278,8 @@ public final class PermanentJails {
                     continue;
                 }
                 if (loaded) {
-                    if (!bedReady(level, slot) || !isSlotDoorHealthy(level, slot) || !isSlotStandHealthy(level, slot)) {
+                    if (!bedReady(level, slot) || !isSlotDoorHealthy(level, slot)
+                            || !isSlotStandHealthy(level, slot) || !isSlotRouteHealthy(level, jail, slot)) {
                         continue;
                     }
                 }
@@ -345,6 +348,61 @@ public final class PermanentJails {
                     level, slot.min(), slot.max(), slot.stand());
         }
         return SafeCustodyDestination.validateStructural(level, slot.stand(), 1).isPresent();
+    }
+
+    /**
+     * Conservative operational-building membership check (§2.7). Excludes the public release landing on both new
+     * commissioned jails (where {@code entrance} is already outside {@code min..max}) and legacy pre-1.0.1
+     * commissioned saves whose {@code min..max} included the front exterior approach tile outside all cell shells.
+     */
+    public static boolean isInsideOperationalPrison(PermanentJail jail, BlockPos pos) {
+        if (jail == null || pos == null || !jail.contains(jail.dimension(), pos)) {
+            return false;
+        }
+        if (jail.origin() == PermanentJail.Origin.COMMISSIONED && jail.contains(jail.dimension(), jail.entrance())) {
+            for (PermanentJail.Slot slot : jail.slots()) {
+                if (slot.containsShell(pos)) {
+                    return true;
+                }
+            }
+            BlockPos ent = jail.entrance();
+            BlockPos min = jail.min();
+            BlockPos max = jail.max();
+            boolean entOnWest = ent.getX() == min.getX();
+            boolean entOnEast = ent.getX() == max.getX();
+            boolean entOnNorth = ent.getZ() == min.getZ();
+            boolean entOnSouth = ent.getZ() == max.getZ();
+            if ((entOnWest && pos.getX() == min.getX() && Math.abs(pos.getZ() - ent.getZ()) <= 1)
+                    || (entOnEast && pos.getX() == max.getX() && Math.abs(pos.getZ() - ent.getZ()) <= 1)
+                    || (entOnNorth && pos.getZ() == min.getZ() && Math.abs(pos.getX() - ent.getX()) <= 1)
+                    || (entOnSouth && pos.getZ() == max.getZ() && Math.abs(pos.getX() - ent.getX()) <= 1)) {
+                return Math.abs(pos.getY() - ent.getY()) <= 2;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Verifies that a cell's door remains reachable via a walkable 3D corridor/staircase route from the prison's
+     * public entrance when the building's chunks are loaded. Breaking an interior stair marks cut-off upper cells
+     * damaged while keeping reachable lower cells operational (§2.8).
+     */
+    public static boolean isSlotRouteHealthy(ServerLevel level, PermanentJail jail, PermanentJail.Slot slot) {
+        if (level == null || jail == null || slot == null || slot.door() == null) {
+            return true;
+        }
+        if (!level.hasChunksAt(jail.min(), jail.max()) || !level.isLoaded(jail.entrance())) {
+            return true; // Unloaded wing: unknown, never marked broken
+        }
+        CellSurvey.Egress egress = CellSurvey.egress(level, jail.min(), jail.max(),
+                List.of(slot), jail.entrance(), true);
+        if (egress.reachable().contains(slot.index()) && egress.exit() != null) {
+            return true;
+        }
+        // Fallback when jail.entrance() was obstructed by a bystander entity: check structural reachability to any exit
+        CellSurvey.Egress anyExit = CellSurvey.egress(level, jail.min(), jail.max(),
+                List.of(slot), null, true);
+        return anyExit.reachable().contains(slot.index()) && anyExit.exit() != null;
     }
 
     /** Resolves a safe arrival/confinement spot strictly inside this permanent cell slot. */
@@ -1005,7 +1063,7 @@ public final class PermanentJails {
         for (var slot : jail.slots()) {
             if (!slot.valid() || !bedReady(level, slot) || !stands.add(slot.stand()) || !level.isLoaded(slot.stand())
                     || slot.door() == null || !level.isLoaded(slot.door()) || !isSlotDoorHealthy(level, slot)
-                    || !isSlotStandHealthy(level, slot)) return "restore.invalid";
+                    || !isSlotStandHealthy(level, slot) || !isSlotRouteHealthy(level, jail, slot)) return "restore.invalid";
             if (scanned != null && scanned.stream().noneMatch(cell -> cell.stand().equals(slot.stand())
                     && slot.door().equals(cell.door()) && (slot.bed() == null || slot.bed().equals(cell.bed())) && (!slot.hasBounds()
                     || slot.min().equals(cell.min()) && slot.max().equals(cell.max())))) return "restore.invalid";
@@ -1041,15 +1099,15 @@ public final class PermanentJails {
      */
     static Optional<PermanentJail.Slot> inferLegacySlotBounds(ServerLevel level, PermanentJail jail,
                                                               PermanentJail.Slot slot) {
-        if (level == null || jail == null || slot == null || slot.hasBounds()) {
+        if (level == null || jail == null || slot == null || (slot.hasBounds() && slot.bed() != null)) {
             return Optional.empty();
         }
         BlockPos stand = slot.stand();
         int floorY = stand.getY();
-        int minX = Math.max(jail.min().getX(), stand.getX() - 4);
-        int maxX = Math.min(jail.max().getX(), stand.getX() + 4);
-        int minZ = Math.max(jail.min().getZ(), stand.getZ() - 4);
-        int maxZ = Math.min(jail.max().getZ(), stand.getZ() + 4);
+        int minX = slot.hasBounds() ? slot.min().getX() : Math.max(jail.min().getX(), stand.getX() - 4);
+        int maxX = slot.hasBounds() ? slot.max().getX() : Math.min(jail.max().getX(), stand.getX() + 4);
+        int minZ = slot.hasBounds() ? slot.min().getZ() : Math.max(jail.min().getZ(), stand.getZ() - 4);
+        int maxZ = slot.hasBounds() ? slot.max().getZ() : Math.min(jail.max().getZ(), stand.getZ() + 4);
         int maxY = jail.max().getY();
         if (floorY < jail.min().getY() || floorY > maxY || !level.isLoaded(stand)) {
             return Optional.empty();
@@ -1057,6 +1115,7 @@ public final class PermanentJails {
         Set<BlockPos> interior = new LinkedHashSet<>();
         Set<BlockPos> passableTiles = new LinkedHashSet<>();
         Queue<BlockPos> queue = new ArrayDeque<>();
+        BlockPos discoveredBedFoot = slot.bed();
         interior.add(stand);
         if (SafeCustodyDestination.isStructurallySafeStand(level, stand)) {
             passableTiles.add(stand);
@@ -1080,7 +1139,10 @@ public final class PermanentJails {
                 double myDist = next.distSqr(stand);
                 boolean closerToOther = false;
                 for (PermanentJail.Slot other : jail.slots()) {
-                    if (other.index() != slot.index() && other.stand().distSqr(next) < myDist) {
+                    // Only compare against sibling slots on the same vertical floor level
+                    if (other.index() != slot.index()
+                            && Math.abs(other.stand().getY() - floorY) <= 2
+                            && other.stand().distSqr(next) < myDist) {
                         closerToOther = true;
                         break;
                     }
@@ -1088,7 +1150,12 @@ public final class PermanentJails {
                 if (closerToOther) {
                     continue;
                 }
-                boolean isBed = state.getBlock() instanceof BunkBlock || state.getBlock() instanceof BedBlock;
+                boolean isBed = sleepingBlock(state);
+                if (isBed && discoveredBedFoot == null
+                        && state.hasProperty(BunkBlock.PART)
+                        && state.getValue(BunkBlock.PART) == BedPart.FOOT) {
+                    discoveredBedFoot = next.immutable();
+                }
                 boolean passable = SafeCustodyDestination.isStructurallySafeStand(level, next);
                 if (!passable && !isBed) {
                     continue;
@@ -1102,6 +1169,11 @@ public final class PermanentJails {
         }
         if (passableTiles.isEmpty()) {
             return Optional.empty();
+        }
+        if (slot.hasBounds()) {
+            return discoveredBedFoot != null && slot.bed() == null
+                    ? Optional.of(slot.withBoundsAndBed(slot.min(), slot.max(), discoveredBedFoot))
+                    : Optional.empty();
         }
         int cMinX = Integer.MAX_VALUE;
         int cMinZ = Integer.MAX_VALUE;
@@ -1122,7 +1194,8 @@ public final class PermanentJails {
         if (cMaxY < floorY + 1) {
             return Optional.empty();
         }
-        return Optional.of(slot.withBounds(new BlockPos(cMinX, floorY, cMinZ), new BlockPos(cMaxX, cMaxY, cMaxZ)));
+        return Optional.of(slot.withBoundsAndBed(
+                new BlockPos(cMinX, floorY, cMinZ), new BlockPos(cMaxX, cMaxY, cMaxZ), discoveredBedFoot));
     }
 
     /** A two-high space beside the bed, on the door's side, where a prisoner can stand. */
@@ -1232,14 +1305,10 @@ public final class PermanentJails {
         }
         List<Component> warnings = new ArrayList<>();
         if (hasBunk && !hasVanillaBed) {
-            warnings.add(Component.literal("MCA Blueprint advisory: this facility uses mcacrime:bunk without a "
-                    + "vanilla bed (#minecraft:beds). MCA: Crime cells accept bunks, while MCA Reborn's native "
-                    + "Blueprint prison validation requires at least one vanilla bed."));
+            warnings.add(Component.translatable("mcacrime.facility.blueprint_advisory.bunk_only"));
         }
         if (hasPerimeterBars && !hasInteriorBars) {
-            warnings.add(Component.literal("MCA Blueprint advisory: all iron bars sit on the selection perimeter. "
-                    + "On MCA 7.7.36+, Blueprint prison scanning checks interior floor-footprint columns — include "
-                    + "outer walls in the Blueprint or place bars inside the floor footprint if MCA flags missing bars."));
+            warnings.add(Component.translatable("mcacrime.facility.blueprint_advisory.perimeter_bars"));
         }
         return warnings;
     }
@@ -1312,7 +1381,7 @@ public final class PermanentJails {
                 next.add(slot);
                 continue;
             }
-            if (!slot.hasBounds()) {
+            if (!slot.hasBounds() || slot.bed() == null) {
                 Optional<PermanentJail.Slot> upgraded = inferLegacySlotBounds(level, jail, slot);
                 if (upgraded.isPresent()) {
                     slot = upgraded.get();
@@ -1321,7 +1390,8 @@ public final class PermanentJails {
             }
             boolean doorOk = isSlotDoorHealthy(level, slot);
             boolean standOk = isSlotStandHealthy(level, slot);
-            boolean valid = doorOk && standOk;
+            boolean routeOk = isSlotRouteHealthy(level, jail, slot);
+            boolean valid = doorOk && standOk && routeOk;
             if (valid != slot.valid()) {
                 changed = true;
                 next.add(valid ? slot.repaired() : slot.invalid());
@@ -1351,7 +1421,7 @@ public final class PermanentJails {
         }
         if (heads.isEmpty()) return;
         for (var head : heads) {
-            for (Villager villager : level.getEntitiesOfClass(Villager.class, new AABB(head).inflate(16, 4, 16))) {
+            for (Villager villager : level.getEntitiesOfClass(Villager.class, new AABB(head).inflate(16, 12, 16))) {
                 if (data.getCustody(villager.getUUID()) != null) continue;
                 var home = villager.getBrain().getMemory(MemoryModuleType.HOME).orElse(null);
                 if (home != null && home.dimension().equals(level.dimension()) && head.equals(home.pos())) {
@@ -1437,7 +1507,7 @@ public final class PermanentJails {
                     || slot.bed() != null && !level.isLoaded(slot.bed())) {
                 unknown++;
             } else if (!slot.valid() || !bedReady(level, slot) || !isSlotDoorHealthy(level, slot)
-                    || !isSlotStandHealthy(level, slot)) {
+                    || !isSlotStandHealthy(level, slot) || !isSlotRouteHealthy(level, jail, slot)) {
                 damaged++;
             } else if (hold == null && !incoming) free++;
         }

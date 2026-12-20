@@ -330,6 +330,9 @@ public final class CrimeWorldData extends SavedData {
     /** Case metadata, audits, offline reconciliations and sentence shares (0.9.7). */
     private final dev.otectus.mcacrime.ledger.CaseManagementStore caseManagementStore =
             new dev.otectus.mcacrime.ledger.CaseManagementStore(() -> !frozen(), this::setDirty);
+    /** Elite bounty-guard pursuit, pre-intake rescue escorts and cooldowns (1.0.1). */
+    private final dev.otectus.mcacrime.bounty.pursuit.BountyPursuitStore bountyPursuitStore =
+            new dev.otectus.mcacrime.bounty.pursuit.BountyPursuitStore(() -> !frozen(), this::setDirty);
 
     /** How old a world may be when MCA: Crime first sees it and still count as new: one in-game day. */
     public static final long NEW_WORLD_TICKS = 24_000L;
@@ -467,7 +470,8 @@ public final class CrimeWorldData extends SavedData {
     }
 
     private List<Object> reviewStores() {
-        return List.of(permanentJailStore, prisonRecords, guardStore, npcCrimeStore, evidenceStore, caseManagementStore);
+        return List.of(permanentJailStore, prisonRecords, guardStore, npcCrimeStore, evidenceStore,
+                caseManagementStore, bountyPursuitStore);
     }
 
     private void reconcileStolenGoodsCustody(MinecraftServer server) {
@@ -3281,6 +3285,7 @@ public final class CrimeWorldData extends SavedData {
         npcCrimeStore.save(tag);
         evidenceStore.save(tag);
         caseManagementStore.save(tag);
+        bountyPursuitStore.save(tag);
 
         // 0.7.5 (schema 15) physical state. Each list is skipped when a newer jar's unrecognised shape
         // for it was stashed into `reserved` on load -- that copy is re-emitted verbatim below instead,
@@ -3828,6 +3833,7 @@ public final class CrimeWorldData extends SavedData {
         data.npcCrimeStore.load(tag, data::quarantine);
         data.evidenceStore.load(tag, data::quarantine);
         data.caseManagementStore.load(tag, data::quarantine);
+        data.bountyPursuitStore.load(tag, data::quarantine);
         if (!data.ledger.isEmpty()) {
             data.backfillMissingCaseMetadataOnLoad();
         }

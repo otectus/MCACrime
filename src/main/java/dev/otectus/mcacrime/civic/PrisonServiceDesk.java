@@ -39,14 +39,16 @@ public final class PrisonServiceDesk {
             CivicWorkService.fail(server, contract, now);
             return true;
         }
-        int village = McaHandles.villageAt(level, desk).orElse(-1);
+        int village = dev.otectus.mcacrime.facility.PrisonAuthority.localVillageId(player);
         var dim = level.dimension().location();
         var store = data.store(PermanentJailStore.class);
         if (store == null || !level.isLoaded(desk)
                 || !level.getBlockState(desk).is(dev.otectus.mcacrime.block.CrimeBlocks.WARDENS_DESK.get())
                 || !player.blockPosition().closerThan(desk, 8)) return true;
         var nearby = store.jailsIn(dim).stream().filter(j -> j.villageId() >= 0 && j.active()
-                && !j.intakeDeferred() && j.entrance().closerThan(desk, 16)
+                && !j.intakeDeferred()
+                && (j.contains(dim, desk) || j.entrance().closerThan(desk, 16)
+                    || j.slots().stream().anyMatch(s -> s.door() != null && s.door().closerThan(desk, 16)))
                 && (village < 0 || village == j.villageId())).toList();
         if (nearby.size() != 1) {
             tell(player, "site");

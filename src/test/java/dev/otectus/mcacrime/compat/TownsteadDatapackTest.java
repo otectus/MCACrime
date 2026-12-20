@@ -162,6 +162,18 @@ class TownsteadDatapackTest {
         assertSame(FacilityRole.GUARDHOUSE, result.roles().get("townstead:guardhouse").role());
     }
 
+    @Test
+    void shippedRolesIncludeMcaGuardBarracksAndBountyOfficeAndApiGuardsAreNullSafe() {
+        TownsteadBuildingRoles.ParseResult result = TownsteadBuildingRoles.read(shipped("building_roles"));
+        assertTrue(result.problems().isEmpty());
+        assertSame(FacilityRole.GUARD_POST, result.roles().get("mca:guard_barracks").role());
+        assertSame(FacilityRole.PUBLIC_NOTICE, result.roles().get("mca:bounty_office").role());
+
+        assertFalse(dev.otectus.mcacrime.api.McaCrimeApi.isLockedAgainst(null, null, null));
+        assertFalse(dev.otectus.mcacrime.api.McaCrimeApi.blocksAutomatedTransfer(null, null, true));
+        assertFalse(dev.otectus.mcacrime.api.McaCrimeApi.isPropertyAccessDenied(null, null, null, true));
+    }
+
     // --- personality profiles --------------------------------------------------------------------
 
     /** The shipped profiles load and every one of them is inside the cap. */

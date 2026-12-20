@@ -87,11 +87,13 @@ public final class RescueActionHandler implements CrimeActionHandler {
         if (record == null) {
             return ActionAvailability.hidden("mcacrime.rescue.not_held");
         }
-        if (record.isLawful()) {
+        boolean bountyEscort = target instanceof ServerPlayer
+                && dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.isActiveEscortCaptive(
+                        server, target.getUUID());
+        if (record.isLawful() && !bountyEscort) {
             return ActionAvailability.blocked("mcacrime.rescue.lawful");
         }
         if (record.getOwner().ownerUuid().filter(actor.id()::equals).isPresent()) {
-            // You are the captor. Releasing your own captive is its own action, and it is not a rescue.
             return ActionAvailability.hidden("mcacrime.rescue.own_captive");
         }
         if (CrimeWorldData.get(server).isCaptive(actor.id())) {
@@ -100,9 +102,8 @@ public final class RescueActionHandler implements CrimeActionHandler {
         if (!actor.canReach(target, REACH_SQR)) {
             return ActionAvailability.blocked("mcacrime.rescue.range");
         }
-        // What is actually on them decides what it takes to get it off: a definition that names a key
-        // needs one, and a rescuer without it is told so rather than made to channel for nothing.
-        if (needsKey(server, target.getUUID()) && !CrimeItems.hasKey(player)) {
+        // Unlawful kidnapping cuffs require a key; pre-intake bounty escorts permit close-range prying or tools (§4).
+        if (!bountyEscort && needsKey(server, target.getUUID()) && !CrimeItems.hasKey(player)) {
             return ActionAvailability.blocked("mcacrime.rescue.needs_key");
         }
         return ActionAvailability.available();
@@ -127,8 +128,12 @@ public final class RescueActionHandler implements CrimeActionHandler {
             PINNED.remove(session.sessionId());
             return ActionResult.rejected("mcacrime.action.conflict");
         }
-        // No point of no return is marked. A rescue that breaks off leaves the captive exactly as they
-        // were, which is right: nothing irreversible happened, and half a rescue is not a crime.
+        if (player != null && target instanceof ServerPlayer
+                && dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.isActiveEscortCaptive(
+                        level.getServer(), target.getUUID())) {
+            dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.beginRescueObservation(
+                    session.sessionId(), level, player, target);
+        }
         actor.sendMessage(Component.translatable("mcacrime.rescue.started"));
         return ActionResult.accepted("mcacrime.rescue.started");
     }
@@ -158,18 +163,40 @@ public final class RescueActionHandler implements CrimeActionHandler {
         }
         CustodyRecord record = CrimeWorldData.get(server).getCustody(target.getUUID());
         PinnedCustody pinned = PINNED.get(session.sessionId());
-        if (record == null || record.isLawful()
+        boolean bountyEscort = target instanceof ServerPlayer
+                && dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.isActiveEscortCaptive(
+                        server, target.getUUID());
+        if (record == null || (record.isLawful() && !bountyEscort)
                 || (pinned != null && (!Objects.equals(pinned.custodyId(), record.getCustodyId())
                 || pinned.generation() != record.getGeneration()))) {
-            // Somebody else got there first, custody became lawful, or the captivity episode changed.
+            dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.forgetRescueObservation(session.sessionId());
             ActionSessionManager.cancel(session, CancelReason.TARGET_GONE);
             return;
+        }
+        ServerPlayer rescuer = actor.asPlayer();
+        if (bountyEscort && rescuer != null && (level.getGameTime() % 5L == 0L)) {
+            dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.sampleRescueObservation(
+                    session.sessionId(), level, rescuer, target);
         }
         if (!session.advance()) {
             return;
         }
 
-        ServerPlayer rescuer = actor.asPlayer();
+        if (bountyEscort) {
+            PINNED.remove(session.sessionId());
+            if (rescuer == null || !(target instanceof ServerPlayer captivePlayer)
+                    || !dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.completePlayerRescue(
+                            rescuer, captivePlayer, session.sessionId())) {
+                dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.forgetRescueObservation(session.sessionId());
+                ActionSessionManager.cancel(session, CancelReason.TARGET_GONE);
+                return;
+            }
+            CrimeSounds.rescued(target);
+            ActionSessionManager.finish(session, ActionResult.accepted("mcacrime.rescue.done",
+                    target.getDisplayName()));
+            return;
+        }
+
         if (rescuer != null && needsKey(server, target.getUUID()) && !CrimeItems.hasKey(rescuer)) {
             rescuer.sendSystemMessage(Component.translatable("mcacrime.rescue.needs_key"));
             ActionSessionManager.cancel(session, CancelReason.REFUSED);
@@ -214,6 +241,7 @@ public final class RescueActionHandler implements CrimeActionHandler {
     @Override
     public void cancel(ActionSession session, CancelReason reason) {
         PINNED.remove(session.sessionId());
+        dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.forgetRescueObservation(session.sessionId());
     }
 
     /**
@@ -273,8 +301,17 @@ public final class RescueActionHandler implements CrimeActionHandler {
      */
     private static int channelTicks(ServerPlayer rescuer, CustodyRecord record) {
         int base = McaCrimeConfig.COMMON.rescueChannelTicks.get();
-        MinecraftServer server = rescuer.getServer();
-        boolean keyed = server != null && needsKey(server, record.getCaptive());
+        MinecraftServer server = rescuer == null ? null : rescuer.getServer();
+        if (server != null && record != null
+                && dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.isActiveEscortCaptive(
+                        server, record.getCaptive())) {
+            boolean fastTool = CrimeItems.hasKey(rescuer)
+                    || rescuer.getMainHandItem().is(CrimeItems.LOCKPICK.get())
+                    || rescuer.getOffhandItem().is(CrimeItems.LOCKPICK.get());
+            double mult = fastTool ? WITH_KEY : (CrimeItems.hasCuttingTool(rescuer) ? 1.0D : 1.75D);
+            return Math.max(10, (int) Math.round(base * mult));
+        }
+        boolean keyed = server != null && record != null && needsKey(server, record.getCaptive());
         double multiplier = keyed
                 ? (CrimeItems.hasKey(rescuer) ? WITH_KEY : CUFFS_WITHOUT_KEY)
                 : (CrimeItems.hasCuttingTool(rescuer) ? 0.5D : 1.0D);

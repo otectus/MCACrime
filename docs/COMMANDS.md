@@ -182,7 +182,7 @@ Administrative lifecycle inspection, non-destructive dismissal (`Resolution.DISM
 | `/crime facility policy [policy]` | `2` / `3` | Reads (`2`) or sets (`3`) the world's `JailProvisioning` policy (`legacy_temporary`, `prefer_permanent`, `permanent_only`). |
 | `/crime facility autocommission [on \| off]` | `2` / `3` | Reads (`2`) or toggles (`3`) automatic permanent jail commissioning for settlements (`off` halts queued/new automatic builds cleanly). |
 | `/crime facility settlements [all \| pending \| failed \| deferred \| ready]` | `2` | Lists discovered settlements, resolved provider IDs, styles, assigned jails, pending reasons, and next retry times. |
-| `/crime facility retry [here \| <target>]` | `3` | Clears backoff and re-queues permanent jail commissioning for the current or named settlement. |
+| `/crime facility retry [here \| reevaluate \| <target>]` | `3` | Clears backoff and re-queues permanent jail commissioning for the current or named settlement, or (`reevaluate`) refreshes cached `PENDING`/`FAILED`/`EXCLUDED` settlements against updated `[jail].villageWhitelist`, `villageBlacklist`, and `village_rules` without altering already commissioned/adopted/demolished sites. |
 | `/crime facility backfill <preview \| status \| start \| stop>` | `2` / `3` | Previews (`2`), monitors (`2`), starts (`3`), or stops (`3`) opt-in background permanent jail construction across existing pre-0.9.7 villages. |
 | `/crime facility commission [name]` | `3` | Auto-builds (or adopts an MCA Blueprint prison as) the permanent jail for your current settlement. |
 | `/crime facility register <from> <to> [name]` | `3` | Registers a custom player-built prison bounding box as an official permanent jail. |

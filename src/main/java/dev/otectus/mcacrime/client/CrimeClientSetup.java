@@ -140,6 +140,7 @@ public final class CrimeClientSetup {
         ClientSelfData.clear();
         ClientBandData.clear();
         ClientCaptiveData.clear();
+        ClientBountyEscortData.clear();
         ClientGuardData.clear();
         ClientActionData.clear();
         ClientChallengeData.clear();

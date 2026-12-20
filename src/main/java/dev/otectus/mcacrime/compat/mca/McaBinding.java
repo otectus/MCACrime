@@ -309,6 +309,8 @@ public final class McaBinding {
             optionalVirtual(C_FAMILY_NODE, "setProfession", void.class, 1);
     public static final Member VILLAGER_GET_DESPAWN_DELAY =
             optionalVirtual(C_VILLAGER, "getDespawnDelay", int.class, 0);
+    public static final Member VILLAGER_SET_DESPAWN_DELAY =
+            optionalVirtual(C_VILLAGER, "setDespawnDelay", void.class, 1);
 
     // Village geometry (0.8.0 review E3/F3) — where a village is, and which of its buildings is what -------
     //
@@ -353,7 +355,7 @@ public final class McaBinding {
             TASKS_RANK, VILLAGE_GET_NAME, VILLAGE_MANAGER_GET, VILLAGE_MANAGER_GET_OR_EMPTY, VILLAGE_MANAGER_AT_POSITION,
             VILLAGE_GET_RESIDENTS, VILLAGE_GET_POPULATION, VILLAGE_IS_VILLAGE,
             VILLAGER_IS_GUARD, VILLAGER_IS_PROFESSION_IMPORTANT, VILLAGER_SET_PROFESSION,
-            VILLAGER_GET_CLOTHES, VILLAGER_SET_CLOTHES, VILLAGER_GET_DESPAWN_DELAY,
+            VILLAGER_GET_CLOTHES, VILLAGER_SET_CLOTHES, VILLAGER_GET_DESPAWN_DELAY, VILLAGER_SET_DESPAWN_DELAY,
             NODE_GET_PROFESSION_ID, NODE_SET_PROFESSION,
             RELATIONSHIP_OF, GET_PARTNER_UUID, GET_FAMILY_ENTRY,
             NODE_STREAM_PARENTS, NODE_CHILDREN, NODE_SIBLINGS, NODE_ALL_RELATIVES,
@@ -391,7 +393,7 @@ public final class McaBinding {
      */
     public static final List<Member> THIEF_OCCUPATION_CAPABILITY = List.of(
             GET_PROFESSION_ID, VILLAGER_SET_PROFESSION,
-            VILLAGER_GET_CLOTHES, VILLAGER_SET_CLOTHES, VILLAGER_GET_DESPAWN_DELAY,
+            VILLAGER_GET_CLOTHES, VILLAGER_SET_CLOTHES, VILLAGER_GET_DESPAWN_DELAY, VILLAGER_SET_DESPAWN_DELAY,
             NODE_GET_PROFESSION_ID, NODE_SET_PROFESSION,
             RELATIONSHIP_OF, GET_FAMILY_ENTRY);
 

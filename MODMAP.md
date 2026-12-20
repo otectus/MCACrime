@@ -38,9 +38,10 @@ dev.otectus.mcacrime.block                           12 files
 dev.otectus.mcacrime.block.entity                    10 files
 dev.otectus.mcacrime.block.prison                    11 files
 dev.otectus.mcacrime.bounty                          9 files
+dev.otectus.mcacrime.bounty.pursuit                  6 files
 dev.otectus.mcacrime.captivity                       10 files
 dev.otectus.mcacrime.civic                           11 files
-dev.otectus.mcacrime.client                          26 files
+dev.otectus.mcacrime.client                          27 files
 dev.otectus.mcacrime.client.compat                   2 files
 dev.otectus.mcacrime.client.gui.cinematic            10 files
 dev.otectus.mcacrime.client.hud                      6 files
@@ -81,7 +82,7 @@ dev.otectus.mcacrime.engine                          3 files
 dev.otectus.mcacrime.entity                          5 files
 dev.otectus.mcacrime.event                           3 files
 dev.otectus.mcacrime.evidence                        5 files
-dev.otectus.mcacrime.facility                        52 files
+dev.otectus.mcacrime.facility                        53 files
 dev.otectus.mcacrime.frisk                           18 files
 dev.otectus.mcacrime.gametest                        1 file
 dev.otectus.mcacrime.guard                           9 files
@@ -113,7 +114,7 @@ dev.otectus.mcacrime.mixin.townstead                 5 files
 dev.otectus.mcacrime.mixin.townstead.client          1 file
 dev.otectus.mcacrime.mug                             1 file
 dev.otectus.mcacrime.mug.npc                         13 files
-dev.otectus.mcacrime.network                         61 files
+dev.otectus.mcacrime.network                         62 files
 dev.otectus.mcacrime.news                            2 files
 dev.otectus.mcacrime.npccrime                        5 files
 dev.otectus.mcacrime.property                        15 files
@@ -304,13 +305,14 @@ _No datagen providers detected — assets and data JSON are hand-written._
 | block tags | 5 |
 | item tags | 15 |
 | biome modifiers | 0 |
-| lang files | en_us.json, es_es.json, zh_cn.json |
+| lang files | en_us.json, es_es.json, pt_br.json, zh_cn.json |
 
 Also: `sounds.json` present.
 
 Run `check_mod.py` for a full consistency check (missing models, lang keys, textures).
 
 <!-- MODMAP:AUTO:END — everything below is hand-maintained and preserved -->
+
 
 
 
@@ -567,3 +569,29 @@ _Bugs you know about but have not fixed, with the symptom and any lead._
   name and verified against 1.7.7. There is no Evidence-mod adapter (no build could be verified).
 - `McaBinding.VILLAGE_GEOMETRY_CAPABILITY` (village centre and buildings) is required on every probe jar;
   permanent jails and the NPC crime director need it.
+
+## 1.0.1 notes (hand-maintained)
+
+- Spec: `MCA-Crime-1.0.1-Implementation-Revised.md` and `MCA-Crime-1.0.1-Jail-Plates.pdf`.
+- World schema remains `20` (`CrimeDataMigrations.SCHEMA_PRISON_100`) with additive persisted `BountyPursuitStore`
+  hosted via `CrimeWorldData.store(BountyPursuitStore.class)` (`bountyPursuits`) and backward-compatible
+  `PermanentJail.protectionMin`/`protectionMax` + `PermanentJail.Slot.cellMin`/`cellMax` NBT fields; network
+  protocol is `"31"` (`BountyEscortStatusS2CPacket`).
+- All 16 built-in `jail_templates/*.json` are two-story regional civic buildings (`17x15` standard, `13x13`
+  compact, pure `minecraft:`/`mcacrime:` blocks, `mcacrime:wardens_desk` with clear `Y=-1` pantry barrel floor,
+  2-wide interior stairs, stacked Cells A & B + `one_cell_layers` archive conversion). `FOUNDATION` and
+  `SUPPORT_PILLAR` downward terrain extrapolation are restricted strictly to `y <= 0` so upper-story parapets or
+  chimneys never extrapolate into ground/second-story rooms.
+- `[jail].villageWhitelist` and `villageBlacklist` (`VillageListFilter`), unified auto-commission gating,
+  snapshot-scoped `/crime facility backfill`, `/crime facility retry reevaluate`, default
+  `"deny_construction": true` for `integrated_villages:airship_village`, and 2-block-thick natural load-bearing
+  substrate verification across `JailSiteValidator` and `CellBuilder`.
+- `bounty/pursuit/` (`BountyPursuitService`, `BountyGuardSpawner`, `BountyPursuitEvents`, `BountyPursuitStore`,
+  `BountyCaptureRules`, `BountyEncounter`): temporary Netherite MCA bounty guards (`"mcacrime_bounty_guard"`)
+  zero `DespawnDelay` only across `refreshBrain` so MCA installs `getGuardCorePackage()`, seed the villager's
+  `InventoryCarrier` alongside equipment slots so `EquipmentTask` maintains the enchanted Netherite gear in
+  dominant hands, clear inventory and slots on withdrawal and `LivingDeathEvent` (`LOWEST`) + `LivingDropsEvent`
+  (`HIGHEST`), file `mcacrime:kill_bounty_guard`, subdue nonlethally at `<= 25%` max HP into a `>= 6,000`-tick
+  online `ESCORT` rescue window, and evaluate stage-sampled masked/unmasked friend and Town Guard rescues.
+- Localization: `pt_br.json` joins `en_us.json`, `es_es.json`, and `zh_cn.json` at 100% parity (`2,706` keys,
+  enforced by `LangParityTest`).

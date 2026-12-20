@@ -74,8 +74,11 @@ public final class PrisonKeys {
         var store = PermanentJails.store(server);
         if (store != null && actor.blockPosition().closerThan(pos, 8)
                 && actor.level().getBlockState(pos).getBlock() instanceof dev.otectus.mcacrime.block.WardensDeskBlock) {
-            var sites = store.jailsIn(actor.level().dimension().location()).stream()
-                    .filter(j -> j.active() && j.entrance().closerThan(pos, 16)).limit(2).toList();
+            var dim = actor.level().dimension().location();
+            var sites = store.jailsIn(dim).stream()
+                    .filter(j -> j.active()
+                            && (j.contains(dim, pos) || JailerDuty.deskDistance(j, pos) <= 256.0D))
+                    .limit(2).toList();
             if (sites.size() == 1) {
                 var jail = sites.get(0);
                 var role = PrisonAuthority.role(actor, jail.dimension(), jail.villageId());

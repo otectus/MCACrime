@@ -252,16 +252,23 @@ public final class CellBuilder {
      * {@code UPDATE_KNOWN_SHAPE} so the settle does not cascade into another round of the same.
      */
     private static void settle(ServerLevel level, Collection<BlockPos> positions) {
-        for (BlockPos pos : positions) {
-            BlockState state = level.getBlockState(pos);
-            BlockState settled = state;
-            for (Direction direction : Direction.values()) {
-                BlockPos neighbourPos = pos.relative(direction);
-                settled = settled.updateShape(direction, level.getBlockState(neighbourPos), level, pos,
-                        neighbourPos);
+        for (int pass = 0; pass < 4; pass++) {
+            boolean changed = false;
+            for (BlockPos pos : positions) {
+                BlockState state = level.getBlockState(pos);
+                BlockState settled = state;
+                for (Direction direction : Direction.values()) {
+                    BlockPos neighbourPos = pos.relative(direction);
+                    settled = settled.updateShape(direction, level.getBlockState(neighbourPos), level, pos,
+                            neighbourPos);
+                }
+                if (settled != state && !settled.isAir()) {
+                    level.setBlock(pos, settled, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+                    changed = true;
+                }
             }
-            if (settled != state && !settled.isAir()) {
-                level.setBlock(pos, settled, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+            if (!changed) {
+                break;
             }
         }
     }
@@ -605,8 +612,10 @@ public final class CellBuilder {
             if (level.isOutsideBuildHeight(ground) || level.isOutsideBuildHeight(ground.above())) {
                 continue;
             }
+            BlockState groundState = level.getBlockState(ground);
             BlockState above = level.getBlockState(ground.above());
-            if (level.getBlockState(ground).isSolidRender(level, ground)
+            if (groundState.isSolidRender(level, ground)
+                    && isPlainTerrain(groundState)
                     && (above.isAir() || (above.canBeReplaced() && above.getFluidState().isEmpty()))) {
                 return ground.above();
             }
@@ -633,7 +642,8 @@ public final class CellBuilder {
         for (var pj : jailStore.jailsIn(dim)) {
             if (pj.state() != dev.otectus.mcacrime.facility.PermanentJail.State.RETIRED
                     && dev.otectus.mcacrime.facility.PermanentJails.overlaps(
-                            pj.min().offset(-1, -1, -1), pj.max().offset(1, 1, 1), candMin, candMax)) {
+                            pj.protectionMin().offset(-1, -1, -1), pj.protectionMax().offset(1, 1, 1),
+                            candMin, candMax)) {
                 return true;
             }
         }
@@ -701,6 +711,7 @@ public final class CellBuilder {
      * door ends up in, so the default blueprint is the right one to test with.
      */
     private static boolean siteIsClear(ServerLevel level, BlockPos anchor) {
+        int directTerrainFloorColumns = 0;
         for (CellBlueprint.Placement placement : CellBlueprint.placements()) {
             BlockPos pos = anchor.offset(placement.dx(), placement.dy(), placement.dz());
             if (!level.isLoaded(pos) || level.isOutsideBuildHeight(pos)
@@ -718,14 +729,29 @@ public final class CellBuilder {
             if (state.hasBlockEntity() || level.getBlockEntity(pos) != null) {
                 return false;
             }
+            if (placement.role() == CellBlueprint.Role.FLOOR) {
+                // Every column of the 5x5 floor must rest on verified natural terrain (at dy=-1, or at most a
+                // 1-block step down to dy=-2), never open air, an airship hull, planks, wool, leaves or a roof!
+                if (isPlainTerrain(state)) {
+                    directTerrainFloorColumns++;
+                    continue;
+                }
+                if (state.isAir() || state.canBeReplaced()) {
+                    BlockPos under = pos.below();
+                    if (level.isOutsideBuildHeight(under) || !level.isLoaded(under)
+                            || !isPlainTerrain(level.getBlockState(under))) {
+                        return false;
+                    }
+                    continue;
+                }
+                return false;
+            }
             if (state.isAir() || state.canBeReplaced()) {
                 continue;
             }
-            // A solid block is acceptable only underfoot, where the floor course goes, and only when it
-            // is ordinary terrain rather than something that had to be placed by hand.
-            if (placement.role() == CellBlueprint.Role.FLOOR && isPlainTerrain(state)) {
-                continue;
-            }
+            return false;
+        }
+        if (directTerrainFloorColumns < 17) {
             return false;
         }
         // Placement runs synchronously on the server thread, so no entity can walk into a site
@@ -756,6 +782,7 @@ public final class CellBuilder {
                 || state.is(Blocks.GRAVEL)
                 || state.is(Blocks.SNOW_BLOCK)
                 || state.is(Blocks.DIRT_PATH)
+                || state.is(Blocks.BEDROCK)
                 || state.is(net.minecraftforge.common.Tags.Blocks.STONE)
                 || state.is(net.minecraftforge.common.Tags.Blocks.COBBLESTONE)
                 || state.is(net.minecraftforge.common.Tags.Blocks.END_STONES)

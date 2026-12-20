@@ -220,7 +220,8 @@ public final class JailerDuty {
             tasks.remove(resident.getUUID(), task);
             return;
         }
-        boolean there = resident.blockPosition().closerThan(slot.door(), 4);
+        boolean there = resident.blockPosition().closerThan(slot.door(), 4)
+                && Math.abs(resident.getBlockY() - slot.door().getY()) <= 1;
         if (!there && !task.met()) {
             walk(resident, slot.door());
             return;
@@ -282,7 +283,8 @@ public final class JailerDuty {
         BlockPos door = slot.door();
         if (door == null || !level.isLoaded(door) || !level.isLoaded(slot.stand())
                 || !door.closerThan(resident.blockPosition(), REACH)) return;
-        if (!door.closerThan(resident.blockPosition(), 3)) {
+        if (!door.closerThan(resident.blockPosition(), 3)
+                || Math.abs(resident.getBlockY() - door.getY()) > 1) {
             resident.getBrain().setMemoryWithExpiry(MemoryModuleType.WALK_TARGET,
                     new WalkTarget(door, 0.5F, 2), 80L);
             return;
