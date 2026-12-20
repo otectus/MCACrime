@@ -73,8 +73,7 @@ import java.util.UUID;
  *
  * <h2>Inert when off</h2>
  *
- * <p>{@link #enabled()} is one boolean read and every entry point asks it first, so a server with
- * {@code townstead.communityService} off does no work here at all.
+ * <p>The Warden's Desk may offer prison repairs independently of ordinary Townstead work.
  */
 public final class CivicWorkService {
 
@@ -156,6 +155,17 @@ public final class CivicWorkService {
         }
     }
 
+    /** Keep existing packs working. A standalone desk never enables unrelated community tasks. */
+    public static boolean enabled(@Nullable CivicTask task) {
+        if (enabled()) return true;
+        if (task != CivicTask.PRISON_REPAIR) return false;
+        try {
+            return McaCrimeConfig.COMMON.prisonRepairService.get();
+        } catch (IllegalStateException unavailable) {
+            return false;
+        }
+    }
+
     /**
      * Whether anything on this server could credit work of this kind.
      *
@@ -209,7 +219,7 @@ public final class CivicWorkService {
      */
     public static Eligibility eligibility(@Nullable MinecraftServer server, @Nullable UUID offender,
                                           @Nullable CivicTask task, @Nullable UUID caseId) {
-        if (!enabled()) {
+        if (!enabled(task)) {
             return Eligibility.refused(Refusal.DISABLED);
         }
         if (server == null || offender == null) {
@@ -316,8 +326,9 @@ public final class CivicWorkService {
     /** The contract this offender has been offered or has taken, or null. */
     @Nullable
     public static ServiceContract openFor(@Nullable MinecraftServer server, @Nullable UUID offender) {
-        return server == null || !enabled() ? null
-                : CrimeWorldData.get(server).openServiceContractFor(offender);
+        if (server == null || !enabled(CivicTask.PRISON_REPAIR)) return null;
+        var contract = CrimeWorldData.get(server).openServiceContractFor(offender);
+        return contract != null && enabled(contract.task()) ? contract : null;
     }
 
     /**
@@ -329,14 +340,14 @@ public final class CivicWorkService {
     public static Optional<ServiceContract> accept(@Nullable MinecraftServer server,
                                                    @Nullable UUID offender,
                                                    @Nullable UUID contractId) {
-        if (!enabled() || server == null || offender == null) {
+        if (!enabled(CivicTask.PRISON_REPAIR) || server == null || offender == null) {
             return Optional.empty();
         }
         CrimeWorldData data = CrimeWorldData.get(server);
         ServiceContract contract = contractId == null
                 ? data.openServiceContractFor(offender)
                 : data.serviceContract(contractId);
-        if (contract == null || !offender.equals(contract.offender()) || !contract.open()) {
+        if (contract == null || !enabled(contract.task()) || !offender.equals(contract.offender()) || !contract.open()) {
             return Optional.empty();
         }
         long now = server.overworld().getGameTime();
@@ -384,7 +395,7 @@ public final class CivicWorkService {
     public static Optional<ServiceContract> credit(@Nullable MinecraftServer server,
                                                    @Nullable UUID offender, @Nullable CivicTask task,
                                                    @Nullable String dedupeKey, int units) {
-        if (!enabled() || server == null || offender == null || task == null || units <= 0) {
+        if (!enabled(task) || server == null || offender == null || task == null || units <= 0) {
             return Optional.empty();
         }
         CrimeWorldData data = CrimeWorldData.get(server);
@@ -552,7 +563,7 @@ public final class CivicWorkService {
      * @return how many contracts lapsed
      */
     public static int sweep(@Nullable MinecraftServer server) {
-        if (!enabled() || server == null) {
+        if (!enabled(CivicTask.PRISON_REPAIR) || server == null) {
             return 0;
         }
         CrimeWorldData data = CrimeWorldData.get(server);
@@ -562,7 +573,7 @@ public final class CivicWorkService {
         long now = server.overworld().getGameTime();
         int lapsed = 0;
         for (ServiceContract contract : data.serviceContracts()) {
-            if (!contract.open()) {
+            if (!contract.open() || !enabled(contract.task())) {
                 continue;
             }
             if (contract.expired(now)) {

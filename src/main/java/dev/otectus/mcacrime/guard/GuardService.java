@@ -916,19 +916,7 @@ public final class GuardService {
 
     /** Whether the officer's current task authorises access to the lock at {@code pos}: their village's jail in that dimension only. */
     public static boolean taskAuthorisesAccess(ServerPlayer officer, ResourceLocation dimension, BlockPos pos) {
-        GuardCommission commission = onDuty(officer);
-        if (commission == null || currentTask(officer).isEmpty()
-                || !commission.dimension().equals(dimension)) {
-            return false;
-        }
-        var jails = CrimeWorldData.get(officer.getServer()).store(dev.otectus.mcacrime.facility.PermanentJailStore.class);
-        for (var jail : jails.jails()) {
-            if (jail.villageId() == commission.villageId() && jail.dimension().equals(dimension)
-                    && jail.contains(dimension, pos)) {
-                return true;
-            }
-        }
-        return false;
+        return dev.otectus.mcacrime.facility.PrisonKeys.escortDoor(officer, dimension, pos);
     }
 
     /**
@@ -1020,6 +1008,7 @@ public final class GuardService {
                     (int) HANDOVER_RADIUS);
         }
         boolean bounty = custody.getOwner().type() == CustodyOwnerType.BOUNTY_HUNTER;
+        boolean fugitive = subject instanceof ServerPlayer target && JailService.sentencePaused(target);
         boolean delivered;
         if (subject instanceof ServerPlayer suspect) {
             var outcome = ArrestService.arrest(suspect, receiving, ArrestService.Cause.DELIVERED);
@@ -1119,7 +1108,8 @@ public final class GuardService {
             }
         }
         store.noteHandover(officer.getUUID(), subject.getUUID(), now);
-        return complete(officer, task, amount, note);
+        return complete(officer, task, amount, note, null,
+                task.kind() == GuardTask.Kind.ARREST && note.isEmpty() ? (fugitive ? "prison_recover" : "prison_escort") : null);
     }
 
     /** The officer interviewed {@code witness}: their statement reaches the village's guards and the case's evidence. */
@@ -1287,6 +1277,11 @@ public final class GuardService {
 
     static Result complete(ServerPlayer officer, GuardTask task, long amount, String note,
                            @Nullable BlockPos lastReachedPos) {
+        return complete(officer, task, amount, note, lastReachedPos, null);
+    }
+
+    private static Result complete(ServerPlayer officer, GuardTask task, long amount, String note,
+                                   @Nullable BlockPos lastReachedPos, @Nullable String signal) {
         MinecraftServer server = officer.getServer();
         GuardStore store = store(server);
         if (store == null) {
@@ -1301,6 +1296,7 @@ public final class GuardService {
         long now = server.overworld().getGameTime();
         if (store.record(new GuardReward(task.id(), officer.getUUID(), amount, 0L, task.kind().id(), note, now,
                 Currencies.active().id().toString()))) {
+            if (signal != null) dev.otectus.mcacrime.compat.McaQuestsBridge.get().prisonWork(officer, signal);
             deliver(officer, store);
         }
         if (!note.isEmpty()) {
@@ -1552,7 +1548,9 @@ public final class GuardService {
         lines.add(Component.translatable("mcacrime.guard.board.header", commission.villageName())
                 .withStyle(ChatFormatting.GOLD));
         List<GuardTask> tasks = board(officer);
-        if (tasks.isEmpty()) {
+        var maintenance = dev.otectus.mcacrime.facility.PrisonBoard.requests(officer);
+        lines.addAll(maintenance);
+        if (tasks.isEmpty() && maintenance.isEmpty()) {
             lines.add(Component.translatable("mcacrime.guard.board.empty").withStyle(ChatFormatting.GRAY));
         }
         for (GuardTask task : tasks) {

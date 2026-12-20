@@ -191,9 +191,29 @@ public final class LockpickService {
                 pick.get(), state.revision());
     }
 
+    /** Registered iron doors have a Crime lock but no LockHolder block entity. */
+    public static boolean beginCell(ServerPlayer player, BlockPos pos) {
+        if (!enabled() || !player.level().isLoaded(pos)
+                || !dev.otectus.mcacrime.facility.PermanentJails.isPrisonDoor(player.level().getBlockState(pos)))
+            return false;
+        var lock = dev.otectus.mcacrime.locks.LockProtection.lockAt(player.level(), pos).orElse(null);
+        if (lock == null || !lock.locked()) return false;
+        var cell = dev.otectus.mcacrime.facility.PrisonKeys.registeredDoor(player, lock);
+        if (cell == null) return false;
+        var target = LockpickTarget.block(lock.lockId(), lock.bindingRevision(), lock.target().pos());
+        var profile = new LockpickProfile.Pick(McaCrimeConfig.COMMON.prisonPickProgress.get(),
+                LockpickProfile.CELL_DOOR.speedIncrease());
+        return open(player, target, profile, lock.revision(), cell);
+    }
+
     /** The common half: build the session, register it, tell the client to open its dial. */
     private static boolean open(ServerPlayer player, LockpickTarget target, LockpickProfile.Pick pick,
                                 long targetRevision) {
+        return open(player, target, pick, targetRevision, null);
+    }
+
+    private static boolean open(ServerPlayer player, LockpickTarget target, LockpickProfile.Pick pick,
+                                long targetRevision, @Nullable dev.otectus.mcacrime.facility.PrisonKeys.Cell cell) {
         InteractionHand hand = heldPickHand(player, null);
         if (hand == null) {
             return false;
@@ -210,6 +230,7 @@ public final class LockpickService {
                 targetRevision, player.level().dimension().location(),
                 ForgeRegistries.ITEMS.getKey(held.getItem()), now + sessionTimeoutTicks(), pick,
                 nextTarget(), now);
+        session.prisonCell = cell;
         Optional<Session> opened = registry.open(session);
         if (opened.isEmpty()) {
             player.displayClientMessage(Component.translatable("mcacrime.lockpick.busy"), true);
@@ -382,7 +403,9 @@ public final class LockpickService {
             case BLOCK, PADLOCK -> {
                 LockRecord lock = data == null ? null : data.lock(target.lockId());
                 if (lock == null || !lock.locked()
-                        || lock.bindingRevision() != target.bindingRevision()) {
+                        || lock.bindingRevision() != target.bindingRevision()
+                        || session.prisonCell != null && (!enabled() || lock.revision() != session.targetRevision()
+                        || !session.prisonCell.current(player, lock))) {
                     yield Validity.TARGET;
                 }
                 BlockPos pos = target.position().orElse(null);
@@ -502,7 +525,7 @@ public final class LockpickService {
         boolean opened = switch (target.kind()) {
             case RESTRAINT -> openRestraint(player, target);
             case PADLOCK -> openPadlock(player, data, target);
-            case BLOCK -> openBlock(player, data, target);
+            case BLOCK -> openBlock(player, data, target, session.prisonCell != null);
         };
         if (opened) {
             CrimeStats.award(player, CrimeStats.SUCCESSFUL_LOCKPICKS);
@@ -551,7 +574,7 @@ public final class LockpickService {
      * not run.
      */
     private static boolean openBlock(ServerPlayer player, @Nullable CrimeWorldData data,
-                                     LockpickTarget target) {
+                                     LockpickTarget target, boolean prisonDoor) {
         BlockPos pos = target.position().orElse(null);
         if (pos == null || data == null) {
             return false;
@@ -561,6 +584,11 @@ public final class LockpickService {
             if (unlocked) {
                 CrimeSounds.lockPicked(player.level(), pos);
                 notifyHolder(player.level(), pos);
+                if (prisonDoor) {
+                    var state = player.level().getBlockState(pos);
+                    if (state.getBlock() instanceof net.minecraft.world.level.block.DoorBlock door)
+                        door.setOpen(player, player.level(), state, pos, true);
+                }
             }
             return unlocked;
         }

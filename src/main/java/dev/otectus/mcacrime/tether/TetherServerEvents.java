@@ -20,7 +20,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityMountEvent;
-import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -110,12 +109,7 @@ public final class TetherServerEvents {
      * pays nobody a chain, because their inventory is already being resolved by the death path and a
      * second item would be an unaccounted drop.
      */
-    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.LOWEST)
-    public static void onDeath(LivingDeathEvent event) {
-        LivingEntity dead = event.getEntity();
-        if (dead == null || dead.level().isClientSide() || dev.otectus.mcacrime.compat.ReviveCompat.downed(dead)) {
-            return;
-        }
+    public static void confirmedDeath(LivingEntity dead) {
         MinecraftServer server = dead.getServer();
         if (server == null) {
             return;

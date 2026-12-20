@@ -58,6 +58,7 @@ public final class JailRegistry {
         BlockPos pos = player.blockPosition();
         return all(server).stream()
                 .filter(a -> a.dim().equals(dim))
+                .filter(a -> !dev.otectus.mcacrime.facility.PermanentJails.blocksFallback(server, dim, a.pos()))
                 .filter(a -> withinCeiling(a.pos().distSqr(pos), maxDistance))
                 .min(Comparator.comparingDouble(a -> a.pos().distSqr(pos)));
     }

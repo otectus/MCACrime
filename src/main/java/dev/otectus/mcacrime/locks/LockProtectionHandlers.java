@@ -70,6 +70,13 @@ public final class LockProtectionHandlers {
             return;
         }
         BlockPos pos = event.getPos();
+        if (dev.otectus.mcacrime.facility.PrisonKeys.useDoor(player, event.getItemStack(), pos)
+                || LockInteractions.isLockpick(event.getItemStack())
+                && dev.otectus.mcacrime.lockpick.LockpickService.beginCell(player, pos)) {
+            event.setCanceled(true);
+            event.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
+            return;
+        }
         LockHolder holder = LockInteractions.holderAt(level, pos);
         if (dev.otectus.mcacrime.compat.LocksReforgedBridge.refusalForNewLockPolicyActive()
                 && isForeignLockItem(event.getItemStack())) {

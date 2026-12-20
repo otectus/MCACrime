@@ -60,6 +60,12 @@ public final class CriminalProfessions {
                 net.minecraft.core.registries.BuiltInRegistries.VILLAGER_PROFESSION.getKey(profession));
     }
 
+    public static final ResourceLocation JAILER_ID = McaCrime.id("jailer");
+    public static final RegistryObject<VillagerProfession> JAILER = PROFESSIONS.register("jailer",
+            () -> new VillagerProfession("jailer", poi -> poi.is(CrimePoiTypes.WARDENS_DESK_KEY),
+                    poi -> poi.is(CrimePoiTypes.WARDENS_DESK_KEY), ImmutableSet.of(), ImmutableSet.of(),
+                    SoundEvents.VILLAGER_WORK_CARTOGRAPHER));
+
     private CriminalProfessions() {
     }
 

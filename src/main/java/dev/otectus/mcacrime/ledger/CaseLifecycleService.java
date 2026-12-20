@@ -71,6 +71,12 @@ public final class CaseLifecycleService {
                 "dismiss", actorKey, actorName, reason, dryRun);
     }
 
+    /** Keep reviewed relief distinct from clearing a docket without deciding the merits. */
+    static Outcome grantAppeal(MinecraftServer server, UUID caseId, UUID reviewer, String name, String reason) {
+        return dismissMany(server, List.of(caseId), scopeOfCase(server, caseId),
+                "appeal_granted", reviewer.toString(), name, reason, false);
+    }
+
     public static Outcome dismissMany(@Nullable MinecraftServer server,
                                       List<UUID> requestedCaseIds,
                                       String scope,
@@ -126,7 +132,8 @@ public final class CaseLifecycleService {
             Map<String, String> ctx = Map.of("reason", safeReason.length() > 80
                     ? safeReason.substring(0, 80) : safeReason);
             CrimeCaseService.Result res = CrimeCaseService.resolve(
-                    data, now, caseId, Resolution.DISMISSED, McaCrime.id("case_dismiss"),
+                    data, now, caseId, Resolution.DISMISSED,
+                    McaCrime.id("appeal_granted".equals(operation) ? "appeal_granted" : "case_dismiss"),
                     "dismiss:" + caseId + ":rev" + before.resolutionRevision(),
                     actorUuid, ctx, true, CrimeCaseService.ResolutionGate.ALLOW_ALL,
                     CrimeCaseService.ResolutionSink.forServer(server));

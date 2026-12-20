@@ -45,6 +45,7 @@ minecraft {
         }
 
         gameTestServer {
+            workingDirectory project.file('run-gametest')
             property 'forge.enabledGameTestNamespaces', mod_id
         }
 
@@ -487,6 +488,7 @@ mixin {
 }
 
 tasks.named('jar', Jar).configure {
+    exclude 'dev/otectus/mcacrime/gametest/**'
     manifest {
         attributes([
                 'Specification-Title'     : mod_id,
@@ -786,4 +788,12 @@ tasks.register('checkJarContents') {
 
 tasks.named('build').configure {
     dependsOn 'checkJarContents'
+}
+
+tasks.register('stageGameTestStructures', Copy) {
+    from 'src/test/resources/gameteststructures'
+    into project.file('run-gametest/gameteststructures')
+}
+tasks.matching { it.name == 'runGameTestServer' }.configureEach {
+    dependsOn 'stageGameTestStructures'
 }

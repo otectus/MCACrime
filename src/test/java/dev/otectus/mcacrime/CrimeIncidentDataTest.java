@@ -136,6 +136,21 @@ class CrimeIncidentDataTest {
                 CrimeIncidentMapping.statusFor(Resolution.PARDONED, "atoned", "atoned"));
     }
 
+    @Test
+    void reviewedReliefResolvesTheExistingIncidentOnly() {
+        var reviewer = java.util.UUID.randomUUID();
+        var decision = new dev.otectus.mcacrime.ledger.CrimeResolutionEntry(1, Resolution.DISMISSED,
+                McaCrime.id("appeal_granted"), "appeal", 50, reviewer, java.util.Map.of());
+        assertEquals(Optional.of("forgiven"), CrimeIncidentMapping.statusForEntry(decision, "atoned", "atoned"));
+        for (var other : java.util.List.of(
+                new dev.otectus.mcacrime.ledger.CrimeResolutionEntry(1, Resolution.DISMISSED,
+                        McaCrime.id("case_dismiss"), "dismiss", 50, reviewer, java.util.Map.of()),
+                new dev.otectus.mcacrime.ledger.CrimeResolutionEntry(1, Resolution.DISMISSED,
+                        McaCrime.id("appeal_granted"), "appeal", 50, null, java.util.Map.of()))) {
+            assertTrue(CrimeIncidentMapping.statusForEntry(other, "atoned", "atoned").isEmpty());
+        }
+    }
+
     /**
      * Escaping is not atonement and a case ageing out is not the village forgiving a murder. Both must
      * leave the incident exactly where it is.

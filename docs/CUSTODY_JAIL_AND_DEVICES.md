@@ -8,6 +8,8 @@ MCA: Crime includes a full physical restraint, captive transport, detention devi
 
 Entities tagged in `#mcacrime:restrainable_entities` (plus players and MCA villagers) have **three wearable restraint slots** plus an occupied **device state**:
 
+![Restrained villagers standing wearing handcuffs, leg shackles, and head gags outside prison cells](/screenshots/docs/mca-crime/restraints-and-custody-gear.webp "Apply handcuffs, shackles, or head restraints to detain suspects safely during transport.")
+
 | Slot / Device | What Accepts It | Primary Effect |
 |---|---|---|
 | **Arms** (`arms`) | **Handcuffs** (`restraint_locked_cuffs`), **Shackles** (`restraint_cuffs`), **Duck Tape** (`duck_tape`) | Blocks attacking, mining, item use, containers, and interaction until unlocked, cut, or struggled off. |
@@ -64,6 +66,8 @@ Once a villager, player, or `#mcacrime:chainable_entities` mob is restrained:
 
 ## Detention & Execution Devices
 
+![Town square detention courtyard displaying wooden stocks, pillories, and gallows](/screenshots/docs/mca-crime/detention-pillory-and-gallows.webp "Detention devices such as pillories and gallows hold convicted prisoners in town centers.")
+
 | Device | Size / Placement | Purpose & Rules |
 |---|---|---|
 | **Pillory** (`mcacrime:pillory`) | `2` blocks tall | Public stockade for holding a prisoner in place (`arms`/`head` accessible, zero escape movement). |
@@ -98,9 +102,13 @@ When you hit the **Wanted Threshold** (`50` Heat) or get stopped by a guard chal
 - **Bail:** If locked up before trial or during holding, `bail` lets you (or loyal **family** when `enableFamilyBail = true`) post emerald/coin collateral (`/crime payfine` / Self Panel).
 - **Surrender:** Press `J` → **Surrender** or type `/crime surrender` near a guard or jail to accept a peaceful arrest, reducing friction and serving a timed sentence (or **Civic Service** when Townstead is installed!).
 
+![Guard confrontation dialog demanding Surrender, Ask to see the charges, or Refuse within 15 seconds](/screenshots/docs/mca-crime/guard-surrender-confrontation.webp "Guards confront high-heat offenders with timed Surrender or Refuse encounters.")
+
 ### Permanent Jails & Blueprint Prisons
 
 Towns commission dedicated, native biome- and settlement-styled permanent jails across vanilla and third-party village generators (with compact `1`-cell and standard `2`-cell plans, settlement identity reconciliation across structure starts and MCA village formation, and protected preflight placement):
+
+![Third-person view inside a barred cell showing Restrained limb meters and active sentence countdown](/screenshots/docs/mca-crime/restrained-sentence-jail-hud.webp "Attempt to struggle free of restraints—or serve out your timed prison sentence.")
 
 - **Policy & Automatic Commissioning (`PermanentJailStore`):**
   - **New worlds** default to **`PREFER_PERMANENT`** with both `[jail].autoCommissionVillageJails = true` and world `/crime facility autocommission on`: a free permanent cell is reserved before falling back to an emergency temporary cage (`emergencyTemporaryFallback` & `buildHoldingCell`).
@@ -145,3 +153,121 @@ Towns commission dedicated, native biome- and settlement-styled permanent jails 
 | **Reinforced Stone Slab** (`6x`) | `BBB` (`Reinforced Stone`) *(or stonecut 2x from 1 block)* | Prison slab. |
 | **Reinforced Stone Stairs** (`4x`) | Standard/mirrored stair grid of `Reinforced Stone` *(or stonecut 1:1)* | Prison stairs. |
 | **Reinforced Lamp** (`4x mcacrime:reinforced_lamp`) | `.I. / IGI / .I.` *(I = `Iron Ingot`, G = `Glowstone`)* | Armored cell lighting. |
+
+## Managing permanent registrations in 1.0.1
+
+Use `/crime facility list here` to compare permanent registrations, separate assignment IDs and manual anchors. A missing Townstead link tells you nothing about MCA recognition. In Pearlfalls the manual cell at -346 84 1009, the nearby entrance at -342 84 1008 and Cell2 at -230 63 879 are distinct. A free slot does not prove a route.
+
+1. Run `/crime facility inspect de606039` and check every slot and hold.
+2. For a replacement, register the new building, verify it, then demote an existing primary to secondary before promoting the new one. Use `priority <old-id> overflow` for a backup or `drain <old-id> start` to let existing custody finish. Cancellation works only until retirement.
+3. Use `/crime facility jails retired` for history. Retirement leaves blocks and the original registration intact. Stand in the same dimension, load the site and run `/crime facility restore de606039`. Resolve overlapping assignments, competing primaries, structural failures and protection conflicts first.
+4. To add cells inside existing player-built or MCA bounds, run `scan <id>`, then `repair <id>` under `/crime facility`. Check the additions and holds before submitting the generated command. A changed scan or competing reservation invalidates confirmation. Moved or missing existing cells require review. Commissioned templates are excluded from additive rescans.
+
+To permanently remove an empty retired registration, an operator runs `/crime facility delete <id>`. Review the settlement links and remaining capacity. Use the suggested command with the full UUID and single-use token within 1,200 game ticks or use `/crime facility delete <id> cancel`. A deleted site cannot be restored. An explicit new registration at the same bounds gets a new UUID. Preserve the backup for rollback.
+
+### Replacing a village jail
+
+Open **Manage Prison** at the Warden’s Desk as an operator or authorized local mayor. Find the inactive new prison in **Current**. When there is one admitting jail in the same village, choose **Review**. Load the new cells and make sure at least one is safe and free. Check the old jail ID, its occupied and reserved places combined, and the available places in the new prison.
+
+* **Keep both** opens the new prison at secondary priority.
+* **Primary + drain old** stops new admissions at the old jail. Current inmates stay in place. Once holds and custody clear, periodic validation retires it. Use **Stop drain** before retirement to reopen it at secondary priority.
+* **Old as overflow** makes the new jail primary and keeps the old jail available at overflow priority.
+* **Cancel** leaves intake unchanged.
+
+A changed booking or capacity can invalidate the review. Refresh and check again. These actions do not move inmates or demolish buildings.
+
+### Desk placement and rounds
+
+Place a Warden’s Desk outside the cells and less than 16 blocks from one active prison entrance. Leave a clear approach for an unemployed adult MCA villager. A claimed desk identifies the workplace. When two eligible prisons are within range, move the desk so only one qualifies. During native work hours a free jailer can approach the cell doors for inspection. Sleeping, captive and incapacitated residents do not take rounds. Removing the desk stops new rounds. Guards can still deliver prisoners without a jailer.
+
+### Registering a custom prison in survival
+
+Build an enclosed room with a complete bed or bunk, a clear standing place, a two-part cell door and a safe route from the corridor to open ground. Use a Warden’s Desk as the selection tool before placing it. Operators and authorized local mayors can sneak-use it on opposite corners including the floor occupied by the bed, the walls and both door halves. A marker identifies the first corner. Repeat it to cancel. After the second corner, check the cell count, release point and intake setting. Wait half a second, then sneak-use the second corner again within 1,200 game ticks to confirm. Choosing another block cancels. A new prison in a village with working intake starts inactive. Place the desk normally to manage it.
+
+Choose **Cells** to check the bed foot, door, stand, floor height and exit. Use **Next** and **Prev** to review individual slots. The overlay is limited to nearby cells while this view is open. Structural issues and occupancy are reported separately. Disable a vacant cell before maintenance. Repair and rescan will preserve that choice. Re-enable it when it is safe. A question mark on a legacy bed means that its position has not yet been verified.
+
+### Working off a minor fine
+
+Enable `jail.prisonRepairService` to offer repair work independently. Servers that already enable both `townstead.enabled` and `townstead.communityService` retain access. Townstead itself is optional. At a desk near one active village prison, use paper to review an eligible witnessed local case and fine. Use paper again to accept. Deliver eight ordinary iron bars together in your main hand before the contract expires. The desk consumes them and gives a receipt when the case settles. A short stack earns no credit. Use a book to withdraw. Withdrawal or expiry leaves the original penalty in place. This option cannot override a mandatory sentence.
+
+### Upgrade checks
+
+Stop the server and back up the entire world, player files and configuration together. On a copy, run `/crime facility migration` as a level 3 operator. Compare current and retired totals with `/crime facility jails all`. Inspect orphaned holds and quarantine entries before editing. Use `scan` for a loaded legacy player-built jail and review the preview before repair. Never resolve missing building evidence by reusing a numeric ID alone. To roll back, stop the server, restore the complete matching backup and reinstall the previous mod set. Do not load a newly saved registry using an older mod.
+
+### Transferring prisoners
+
+In game, inspect the two registered jails. Use `/crime facility transfer <origin> <destination> <slot>` or replace the slot with `batch`. This requires permission level 3 and permanent intake. Both prisons must be loaded, in the same dimension and linked to the same village or settlement. Use healthy cells with recorded bounds and facility doors free of player locks and issued keys. An inactive or draining destination cannot receive new prisoners.
+
+The operator who queues the move acts as escort. Approach within six blocks of the prisoner. Wait for the start message, walk to the indicated cell and wait outside its door while the prisoner enters. Stay within ten blocks of the prisoner. The origin remains occupied during the walk. Each destination shows as reserved. Sentence time continues. The queue holds at most 64 operations in a world, with up to 16 accepted per command and one walk per escort. Each operation expires 2400 game ticks after it is queued. Queue smaller groups for long walks.
+
+Use `/crime facility transfer cancel <operation>` with the full operation UUID to cancel one move. If a walk is interrupted, the server tries to return the prisoner to the original safe cell. Check both sites with `/crime facility inspect` before retrying.
+
+### Food and repeat sentencing
+
+With `jail.jailerMeals` enabled, name a barrel `mcacrime:meals` in an anvil, place it directly below the Warden’s Desk and stock it with plain bread. Keep the barrel unlocked. During rounds the on-duty jailer consumes one loaf to feed a player in the cell at 15 hunger or below. The prison overview reports shortages while staff are on duty. This optional service does not change the sentence or replace normal eating. NPC custody uses the existing Townstead needs and consumption flow. Store NPC provisions inside their cell, away from locked storage.
+
+For optional repeat sentencing, set `jail.repeatSentenceTicks` above zero. Each prior served sentence for the same witnessed offense in the same community may count once. Its recorded completion must predate the new offense and fall within `repeatSentenceWindowDays` Minecraft days at arrest. Pardons, dismissals, fines and allegations do not count. The extra time cannot exceed `repeatSentenceCapTicks` or raise the term beyond `maxJailCommandTicks`. Existing terms keep their clocks.
+
+When retirement or deletion reports that offline custody is being checked, wait a few seconds and repeat the request. A changed player file needs a new check. Unreadable data, incomplete backups and invalid anchors prevent removal. Confirm a deletion only from a fresh preview.
+
+## Visiting hours
+
+Enable `jail.prisonVisits` to admit visitors to the **outside** meeting point between 07:00 and 17:00. Visits last up to 1,200 ticks. The prisoner stays in custody. No visitor receives keys. One appointment can be approved per prison at a time. Requests expire after 24,000 ticks.
+
+Use `/crime visit` to review invitations. Both players must agree. An inmate can also ask for an available adult MCA relative or friend within 32 blocks. Close friends need 75 hearts, or 100 for a shy villager. On-duty guards serving the village, delegated local mayors and level 3 operators can review requests nearby. An assigned jailer can also approve during daylight rounds at a healthy occupied cell. Each reviewer must be independent of the visit.
+
+## Appeals and pardons
+
+Enable `jail.casePetitions` to open `/crime petition`. Choose an unresolved custodial case and give a short reason. An appeal seeks dismissal. A pardon asks for clemency. Pending review leaves the sentence running. Capital sentences retain their separate safeguards and commands.
+
+Review takes at most one game day. A change of sentence or resolution invalidates the request. A recorded victim, witness or applicant cannot decide it. Granting relief uses the case registry's ordinary dismissal or pardon process, so another valid hold can still keep the prisoner in custody. Denial and withdrawal leave the original case intact. View decisions in the same menu. The registry retains up to 512 requests, replacing expired records when full. While a request is retained, a second filing for that case revision and sentence is refused.
+
+## Refundable bail
+
+When the server enables `jail.depositBail`, use `/crime bail` to request release pending a hearing. A permanent prison must hold you on open charges. Outlaws and prisoners under capital sentence are ineligible. A local rule can suspend offers. A jailer can review requests on rounds when `jail.jailerGrantsBail` is enabled.
+
+The prisoner or another player near the entrance can accept the quoted deposit. The payer receives any refund. Paying pauses the sentence and leaves the charges open. Return within eight blocks of the entrance and use `/crime bail appear` before the deadline. If no cell is available, the hearing moves back. Offline prisoners never forfeit a hearing while disconnected: logout, server startup and periodic sweeps keep at least half a game day on the clock until reconnect, while unanswered requests and offers lapse cleanly with a notice. If a prison closes or charges settle while the payer is offline, the deposit stays queued as `REFUND_DUE` across restarts and is credited to the exact payer once on login. Missing the hearing while online forfeits the deposit (notifying a third-party payer too) and restores enforcement. Outstanding returns remain available after new offers are disabled.
+
+## Staffing and maintenance
+
+Use **Staff** at the desk to appoint a nearby available adult, change a shift or dismiss a member. Dismissing an appointment leaves an existing MCA job intact. An appointment can claim an available desk, but it cannot take a workstation another villager has claimed. On-duty officers can check their badge or `/crime guard board` for nearby damaged cells, unstaffed entrances and empty food supplies. These requests update when the board is reopened.
+
+### Borrowing cell keys
+
+With `jail.prisonKeys` enabled, use a `mcacrime:key_ring` in your main hand at a Warden’s Desk within
+16 blocks of exactly one active prison entrance. Keep the same ring selected. For one minute, the local mayor
+or a server operator can open or close that prison’s registered, loaded cell doors. An on-duty guard must
+already be leading a transfer and can use only the assigned cell at that site. Use the ring again to close
+and lock the door once everyone has cleared the doorway. A loan never creates a permanent key. It expires
+when you change hands, lose authority or disconnect. Rekeying invalidates access to that lock. Private and
+foreign locks are excluded. The feature works without Locks Reforged.
+
+With lockpicking enabled, use a lockpick on a registered iron cell door to start the normal dial.
+`jail.prisonPickProgress` sets the gain per successful alignment from 1 to 10 (default 6).
+A lower value makes picking harder. Rekeying or retiring the site interrupts a pick.
+A successful non-destructive pick opens the door. Normal tampering and escape rules still apply.
+
+### Site replacement and private notices
+
+After deletion, automatic discovery skips the former site. To register it again, mark the two corners
+with the desk. Check the name and short ID of the excluded site before confirming. Confirmation creates
+a fresh ID. Selecting an area that overlaps multiple exclusions requires review.
+
+A successful appeal uses the existing civic incident and requests forgiveness from MCA: Reputation.
+An administrative dismissal alone leaves standing unchanged. A victim who recognized a kidnapper can
+object to speaking with them after release. Lawful bookings do not create kidnapping memories.
+
+With village news and MCA mail enabled, the reports subscription includes a local prison bulletin for
+authorized staff. The bulletin combines damage, capacity, missing cover and recent cancelled transfers.
+It checks the current conditions at delivery and omits prisoner names and coordinates. An unchanged
+bulletin does not repeat after successful delivery. The outcomes subscription includes private receipts
+for fine assistance and release. The immediate chat messages remain available when mail is disabled.
+
+### Visiting a jailed resident
+
+Stand outside within eight blocks of the entrance. Use the visits menu and select the name of an
+eligible jailed adult MCA resident. The menu looks for awake spouses, relatives and close friends
+nearby who have no hostile target and whose relationship with you is neutral or better. A shy friend
+requires 100 hearts and other friends require 75. Your request goes to staff for review. A guest
+cannot approve their own request. The entrance accommodates one approved appointment at a time.
+Stay outside during visiting hours. Disabling local visits ends outstanding appointments.

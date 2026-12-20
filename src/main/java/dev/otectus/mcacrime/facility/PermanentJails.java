@@ -46,6 +46,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Queue;
@@ -120,6 +121,17 @@ public final class PermanentJails {
     public record Reserved(PermanentJail jail, PermanentJail.Slot slot, JailAnchor anchor) {
     }
 
+    private static final TagKey<Block> CELL_BEDS = TagKey.create(Registries.BLOCK, McaCrime.id("cell_beds"));
+    private static final TagKey<Block> CELL_BUNKS = TagKey.create(Registries.BLOCK, McaCrime.id("cell_bunks"));
+    private static final TagKey<Block> MCA_BARS = TagKey.create(Registries.BLOCK,
+            java.util.Objects.requireNonNull(ResourceLocation.tryParse("mca:iron_bars")));
+
+    static boolean sleepingBlock(BlockState state) {
+        return state.getBlock() instanceof BedBlock || state.getBlock() instanceof BunkBlock
+                || (state.is(CELL_BEDS) || state.is(CELL_BUNKS))
+                && state.hasProperty(BunkBlock.PART) && state.hasProperty(BunkBlock.FACING);
+    }
+
     public static final TagKey<Block> MCA_IRON_DOORS =
             TagKey.create(Registries.BLOCK, new ResourceLocation("mca", "iron_doors"));
 
@@ -156,17 +168,20 @@ public final class PermanentJails {
         store.prune(now);
         Optional<CellOccupancy> held = store.forPrisoner(prisoner, now);
         if (held.isPresent()) {
+            if (held.get().sentenceId() != null && sentenceId != null
+                    && !held.get().sentenceId().equals(sentenceId)) return Optional.empty();
             PermanentJail jail = store.jail(held.get().jailId());
             PermanentJail.Slot slot = jail == null ? null : jail.slot(held.get().slot());
             boolean dimOk = jail != null && jail.dimension().equals(level.dimension().location());
             boolean activeOk = jail != null && jail.active() && !jail.intakeDeferred() && slot != null && slot.valid();
             boolean loadedOk = activeOk && dimOk && level.isLoaded(slot.stand())
                     && (slot.door() == null || level.isLoaded(slot.door()));
-            boolean blockOk = !loadedOk || (isSlotDoorHealthy(level, slot)
+            boolean blockOk = !loadedOk || ((held.get().occupied() || bedReady(level, slot)) && isSlotDoorHealthy(level, slot)
                     && isSlotStandHealthy(level, slot));
             if (activeOk && dimOk && (allowUnloaded || loadedOk) && blockOk) {
                 return Optional.of(new Reserved(jail, slot, anchorOf(jail, slot)));
             }
+            if (store.transfer(prisoner) != null) return Optional.empty();
             store.release(prisoner);
         }
         for (Candidate candidate : candidates(level, store, from, now, allowUnloaded)) {
@@ -180,7 +195,50 @@ public final class PermanentJails {
         return Optional.empty();
     }
 
-    private record Candidate(PermanentJail jail, PermanentJail.Slot slot, double distance, boolean loaded) {
+    /** An anchor in a registered site cannot create a second booking outside the slot ledger. */
+    public static boolean blocksFallback(MinecraftServer server, ResourceLocation dim, BlockPos pos) {
+        var store = store(server);
+        if (store == null) return true;
+        if (store.policy() == JailProvisioning.PERMANENT_ONLY || store.excluded(dim, pos, pos, false)) return true;
+        for (var jail : store.jailsIn(dim)) {
+            if (!jail.contains(dim, pos)) continue;
+            if (!store.admitting(jail) || store.policy() != JailProvisioning.LEGACY_TEMPORARY
+                    || store.referenced(jail.id())) return true;
+        }
+        return false;
+    }
+
+    public static boolean hasCustodyAt(MinecraftServer server, PermanentJail jail) {
+        return PrisonRecords.of(server).bails().stream().anyMatch(b -> !b.closed()
+                && b.stage() != PrisonBail.Stage.REFUND_DUE && b.jail().equals(jail.id()))
+                || !JailDeletion.onlineClear(server, jail) || CrimeWorldData.get(server).custodyRecords().stream().anyMatch(record ->
+                record.getHoldPos() != null && jail.contains(record.getHoldDim(), record.getHoldPos()))
+                || !JailDeletion.offlineClear(server, jail);
+    }
+
+    /** Called only after the lifecycle transition commits. Do not load absent residents or release unrelated jobs. */
+    public static void retired(MinecraftServer server, PermanentJail jail, PermanentJailStore.Retirement why) {
+        PrisonKeys.revoke(server, jail.id());
+        var level = JailService.resolveLevel(server, jail.dimension());
+        var records = PrisonRecords.of(server);
+        for (var staff : records.staff(jail.id())) {
+            if (level != null) PrisonStaffing.dismiss(null, level, jail, staff.resident(), "staff_retired");
+            else records.dismiss(jail.id(), staff.resident());
+        }
+        records.log(jail.id(), new PrisonRecords.Entry(why.tick(), why.actor(), why.actorName(), "retired", why.reason()));
+        if (level != null) restoreHomes(level, jail);
+        PrisonEvents.onJailChanged(server, jail.id());
+    }
+
+    /** Same ordering as a fresh reservation, without pruning or claiming a slot. Read-only: no mutation gate. */
+    public static Optional<Reserved> preview(ServerLevel level, BlockPos from) {
+        PermanentJailStore store = store(level.getServer());
+        if (store == null || store.policy() == JailProvisioning.LEGACY_TEMPORARY) return Optional.empty();
+        return candidates(level, store, from, level.getGameTime()).stream().findFirst()
+                .map(c -> new Reserved(c.jail(), c.slot(), anchorOf(c.jail(), c.slot())));
+    }
+
+    record Candidate(PermanentJail jail, PermanentJail.Slot slot, double distance, boolean loaded) {
     }
 
     static List<Candidate> candidates(ServerLevel level, PermanentJailStore store, BlockPos from, long now) {
@@ -198,10 +256,8 @@ public final class PermanentJails {
         }
         double ceiling = assignedMaxDistance();
         List<Candidate> out = new ArrayList<>();
-        for (PermanentJail jail : store.jailsIn(dimension)) {
-            if (!jail.active() || jail.intakeDeferred()) {
-                continue;
-            }
+        for (PermanentJail jail : PrisonDirectory.permanent(store, dimension,
+                PermanentJailStore.View.CURRENT, store::admitting)) {
             boolean settlementMatch = resolvedSettlement != null && !jail.settlementId().isEmpty()
                     && resolvedSettlement.id().equals(jail.settlementId());
             boolean villageMatch = village.isPresent() && jail.villageId() >= 0 && jail.villageId() == village.getAsInt();
@@ -211,7 +267,8 @@ public final class PermanentJails {
                 continue;
             }
             for (PermanentJail.Slot slot : jail.slots()) {
-                if (!slot.valid() || store.at(jail.id(), slot.index(), now) != null) {
+                if (slot.disabled() || !slot.valid() || store.incoming(jail.id(), slot.index())
+                        || store.at(jail.id(), slot.index(), now) != null) {
                     continue;
                 }
                 boolean loaded = level.isLoaded(slot.stand()) && (slot.door() == null || level.isLoaded(slot.door()));
@@ -219,19 +276,60 @@ public final class PermanentJails {
                     continue;
                 }
                 if (loaded) {
-                    if (!isSlotDoorHealthy(level, slot) || !isSlotStandHealthy(level, slot)) {
+                    if (!bedReady(level, slot) || !isSlotDoorHealthy(level, slot) || !isSlotStandHealthy(level, slot)) {
                         continue;
                     }
                 }
                 out.add(new Candidate(jail, slot, slot.stand().distSqr(from), loaded));
             }
         }
-        out.sort(Comparator.<Candidate, Boolean>comparing(c -> !c.loaded()).thenComparingDouble(Candidate::distance));
+        out.sort(Comparator.comparing((Candidate c) -> store.priority(c.jail().id()))
+                .thenComparing(c -> !c.loaded()).thenComparingDouble(Candidate::distance)
+                .thenComparing(c -> c.jail().id()).thenComparingInt(c -> c.slot().index()));
         return out;
     }
 
+    // A missing bed blocks a new booking without displacing the current inmate.
+    public static boolean bedReady(ServerLevel level, PermanentJail.Slot slot) {
+        return slot.bed() == null || bedHead(level, slot.bed()) != null;
+    }
+
+    @Nullable
+    static BlockPos bedHead(ServerLevel level, BlockPos foot) {
+        if (!level.isLoaded(foot)) return null;
+        var state = level.getBlockState(foot);
+        if (!sleepingBlock(state) || state.getValue(BunkBlock.PART) != BedPart.FOOT
+                || state.getCollisionShape(level, foot).isEmpty()) return null;
+        var facing = state.getValue(BunkBlock.FACING);
+        var head = foot.relative(facing);
+        if (!level.isLoaded(head)) return null;
+        var other = level.getBlockState(head);
+        return other.is(state.getBlock()) && !other.getCollisionShape(level, head).isEmpty()
+                && other.getValue(BunkBlock.PART) == BedPart.HEAD
+                && other.getValue(BunkBlock.FACING) == facing ? head : null;
+    }
+
     public static boolean isSlotDoorHealthy(ServerLevel level, PermanentJail.Slot slot) {
-        return slot.door() == null || isPrisonDoor(level.getBlockState(slot.door()));
+        if (slot.door() == null) return true;
+        if (!completeDoor(level, slot.door())) return false;
+        var target = LockTargetNormalizer.forBlock(level, level.dimension().location(), slot.door());
+        var lock = LockService.at(CrimeWorldData.get(level.getServer()), target).orElse(null);
+        return (lock == null || lock.owner() == null) && unclaimedByCompanion(level, target);
+    }
+
+    private static boolean unclaimedByCompanion(ServerLevel level, LockTarget target) {
+        return dev.otectus.mcacrime.compat.LocksReforgedBridge.ownership(level, target).state()
+                == dev.otectus.mcacrime.compat.LocksReforgedBridge.ForeignOwnership.NOT_OWNED;
+    }
+
+    static boolean completeDoor(ServerLevel level, BlockPos lower) {
+        if (!level.isLoaded(lower)) return false;
+        var base = level.getBlockState(lower);
+        if (!isPrisonDoor(base) || base.getValue(DoorBlock.HALF) != DoubleBlockHalf.LOWER) return false;
+        var top = level.getBlockState(lower.above());
+        return top.is(base.getBlock()) && top.getValue(DoorBlock.HALF) == DoubleBlockHalf.UPPER
+                && top.getValue(DoorBlock.FACING) == base.getValue(DoorBlock.FACING)
+                && top.getValue(DoorBlock.HINGE) == base.getValue(DoorBlock.HINGE);
     }
 
     /**
@@ -275,17 +373,7 @@ public final class PermanentJails {
         if (store == null || dim == null || anchor == null) {
             return Optional.empty();
         }
-        for (PermanentJail pj : store.jailsIn(dim)) {
-            if (!pj.active()) {
-                continue;
-            }
-            for (PermanentJail.Slot slot : pj.slots()) {
-                if (slot.stand().equals(anchor)) {
-                    return Optional.of(new SlotMatch(pj, slot));
-                }
-            }
-        }
-        return Optional.empty();
+        return store.atStand(dim, anchor).stream().filter(match -> match.jail().active()).findFirst();
     }
 
     static JailAnchor anchorOf(PermanentJail jail, PermanentJail.Slot slot) {
@@ -308,12 +396,14 @@ public final class PermanentJails {
         if (row == null) {
             return false;
         }
-        store.update(row.occupy(sentenceId));
         PermanentJail jail = store.jail(row.jailId());
         PermanentJail.Slot slot = jail == null ? null : jail.slot(row.slot());
-        if (jail != null && slot != null) {
-            setDoor(server, jail, slot, false, true);
-        }
+        if (slot == null || !jail.active() || !slot.valid() || slot.disabled()) return false;
+        var level = JailService.resolveLevel(server, jail.dimension());
+        if (level == null || !isSlotDoorHealthy(level, slot) || !store.update(row.occupy(sentenceId))) return false;
+        if (slot.door() != null) store.cancelDoorOpen(jail.dimension(), slot.door());
+        JailerDuty.occupied(jail.id(), slot.index(), prisoner);
+        setDoor(server, jail, slot, false, true);
         return true;
     }
 
@@ -358,7 +448,7 @@ public final class PermanentJails {
      * to the entrance would be a free ride out of the building.
      */
     public static boolean vacateOnEscape(@Nullable MinecraftServer server, @Nullable UUID prisoner) {
-        return release(server, prisoner, false);
+        return release(server, prisoner, false, true);
     }
 
     /**
@@ -366,14 +456,39 @@ public final class PermanentJails {
      * still inside is walked out to the entrance. Safe for somebody who holds nothing. The building stays.
      */
     public static boolean releaseFor(@Nullable MinecraftServer server, @Nullable UUID prisoner) {
-        return release(server, prisoner, true);
+        return release(server, prisoner, true, false);
     }
 
-    private static boolean release(@Nullable MinecraftServer server, @Nullable UUID prisoner, boolean moveOccupant) {
+    /** Only after death finality. Player sentences survive respawn. Never move a body or touch its inventory. */
+    public static void confirmedDeath(MinecraftServer server, net.minecraft.world.entity.LivingEntity victim) {
+        var store = store(server);
+        if (store == null || !ServerMutationGate.allows(server)) return;
+        UUID dead = victim.getUUID();
+        JailerDuty.died(dead);
+        PrisonVisits.release(server, store, dead);
+        for (var job : store.transfers()) {
+            if (job.escort().equals(dead) || job.prisoner().equals(dead))
+                PrisonTransfers.abort(server, store, job, !job.prisoner().equals(dead));
+        }
+        var row = store.forPrisoner(dead, server.overworld().getGameTime()).orElse(null);
+        if (row != null && row.occupied() && victim instanceof ServerPlayer player && JailService.isJailed(player))
+            return;
+        if (row != null) vacateOnDeath(server, dead);
+    }
+
+    public static boolean vacateOnDeath(MinecraftServer server, UUID prisoner) {
+        return release(server, prisoner, false, false);
+    }
+
+    private static boolean release(@Nullable MinecraftServer server, @Nullable UUID prisoner,
+                                   boolean moveOccupant, boolean escaped) {
         PermanentJailStore store = store(server);
         if (store == null || prisoner == null) {
             return false;
         }
+        PrisonVisits.release(server, store, prisoner);
+        var transfer = store.transfer(prisoner);
+        if (transfer != null) PrisonTransfers.abort(server, store, transfer, false);
         CellOccupancy row = store.release(prisoner).orElse(null);
         if (row == null) {
             return false;
@@ -384,6 +499,7 @@ public final class PermanentJails {
             return true;
         }
         setDoor(server, jail, slot, true, false);
+        if (escaped && row.occupied()) JailerDuty.escaped(server, jail, slot, prisoner);
         ServerLevel level = JailService.resolveLevel(server, jail.dimension());
         if (!moveOccupant || level == null || !row.occupied()) {
             return true;
@@ -392,6 +508,21 @@ public final class PermanentJails {
         if (inside == null) {
             inside = level.getEntity(prisoner);
         }
+        if (!(inside instanceof ServerPlayer player && player.level() == level
+                && JailerDuty.walkOut(level, jail, slot, player))) moveOut(level, jail, inside);
+        return true;
+    }
+
+    /** The end of a walk nobody finished. Whoever has left, or is held again, stays where they are. */
+    static void moveOut(MinecraftServer server, UUID jailId, UUID prisoner) {
+        var store = store(server);
+        var jail = store == null ? null : store.jail(jailId);
+        var level = jail == null ? null : JailService.resolveLevel(server, jail.dimension());
+        if (level != null && store.forPrisoner(prisoner, server.overworld().getGameTime()).isEmpty())
+            moveOut(level, jail, level.getEntity(prisoner));
+    }
+
+    private static void moveOut(ServerLevel level, PermanentJail jail, @Nullable Entity inside) {
         if (inside != null && inside.level() == level && jail.contains(jail.dimension(), inside.blockPosition())) {
             BlockPos exit = boundedExit(level, jail.entrance(), jail.min().getY() - 1, jail.max().getY(), inside);
             if (exit != null) {
@@ -404,7 +535,6 @@ public final class PermanentJails {
             }
             // No safe exit: the door is open, which is a way out the prisoner can walk themselves.
         }
-        return true;
     }
 
     /**
@@ -454,33 +584,18 @@ public final class PermanentJails {
         if (server == null || jail == null || jail.isTemporaryCell() || jail.isEscaped() || !jail.hasValidAnchor()) {
             return false;
         }
-        PermanentJail owner = jailContainingSlot(server, jail.getJailDim(), jail.getJailAnchor()).orElse(null);
-        if (owner != null) {
-            for (PermanentJail.Slot slot : owner.slots()) {
-                if (slot.stand().equals(jail.getJailAnchor())) {
-                    ServerLevel level = JailService.resolveLevel(server, owner.dimension());
-                    if (level == null || !level.isLoaded(slot.stand())) {
-                        return false;
-                    }
-                    return !slot.valid()
-                            || !isSlotDoorHealthy(level, slot)
-                            || !isSlotStandHealthy(level, slot);
-                }
-            }
+        var store = store(server);
+        if (store == null) return false;
+        var matches = store.atStand(jail.getJailDim(), jail.getJailAnchor());
+        for (var match : matches) {
+            if (!match.jail().active() || !match.slot().valid()) continue;
+            var level = JailService.resolveLevel(server, match.jail().dimension());
+            var slot = match.slot();
+            if (level == null || !level.isLoaded(slot.stand())
+                    || slot.door() != null && !level.isLoaded(slot.door())) return false;
+            return !isSlotDoorHealthy(level, slot) || !isSlotStandHealthy(level, slot);
         }
-        // Check if anchor belonged to a permanent jail that was retired/broken
-        PermanentJailStore store = store(server);
-        if (store == null) {
-            return false;
-        }
-        for (PermanentJail pj : store.jailsIn(jail.getJailDim())) {
-            for (PermanentJail.Slot slot : pj.slots()) {
-                if (slot.stand().equals(jail.getJailAnchor())) {
-                    return !pj.active() || !slot.valid();
-                }
-            }
-        }
-        return false;
+        return !matches.isEmpty();
     }
 
     /** Returns the active permanent jail owning {@code anchor} in {@code dim}, if any. */
@@ -491,17 +606,8 @@ public final class PermanentJails {
         if (store == null || dim == null || anchor == null) {
             return Optional.empty();
         }
-        for (PermanentJail pj : store.jails()) {
-            if (!pj.active() || !dim.equals(pj.dimension())) {
-                continue;
-            }
-            for (PermanentJail.Slot slot : pj.slots()) {
-                if (slot.valid() && slot.stand().equals(anchor)) {
-                    return Optional.of(pj);
-                }
-            }
-        }
-        return Optional.empty();
+        return store.atStand(dim, anchor).stream().filter(match -> match.jail().active() && match.slot().valid())
+                .map(SlotMatch::jail).findFirst();
     }
 
     /** Whether {@code pos} is the standing place of a permanent cell in {@code dimension}. */
@@ -511,16 +617,7 @@ public final class PermanentJails {
         if (store == null || dimension == null || pos == null) {
             return false;
         }
-        for (PermanentJail jail : store.jails()) {
-            if (jail.dimension().equals(dimension)) {
-                for (PermanentJail.Slot slot : jail.slots()) {
-                    if (slot.stand().equals(pos)) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
+        return !store.atStand(dimension, pos).isEmpty();
     }
 
     /**
@@ -565,17 +662,7 @@ public final class PermanentJails {
         if (store == null || dimension == null || stand == null) {
             return Optional.empty();
         }
-        for (PermanentJail jail : store.jails()) {
-            if (!jail.dimension().equals(dimension)) {
-                continue;
-            }
-            for (PermanentJail.Slot slot : jail.slots()) {
-                if (slot.stand().equals(stand)) {
-                    return Optional.ofNullable(slot.door());
-                }
-            }
-        }
-        return Optional.empty();
+        return store.atStand(dimension, stand).stream().findFirst().map(match -> match.slot().door());
     }
 
     /**
@@ -697,13 +784,6 @@ public final class PermanentJails {
         }
         CrimeWorldData data = CrimeWorldData.get(server);
         ServerLevel level = JailService.resolveLevel(server, jail.dimension());
-        LockTarget target = level != null && level.isLoaded(slot.door())
-                ? LockTargetNormalizer.forBlock(level, jail.dimension(), slot.door())
-                : LockTarget.block(jail.dimension(), slot.door());
-        LockRecord lock = LockService.at(data, target).orElse(null);
-        if (lock != null) {
-            LockService.setLocked(data, lock.lockId(), locked);
-        }
         if (level == null || !level.isLoaded(slot.door())) {
             if (open && !locked) {
                 PermanentJailStore store = store(server);
@@ -713,6 +793,11 @@ public final class PermanentJails {
             }
             return;
         }
+        // Never mutate the native lock before both halves and external ownership can be checked.
+        if (!isSlotDoorHealthy(level, slot)) return;
+        var target = LockTargetNormalizer.forBlock(level, jail.dimension(), slot.door());
+        var lock = LockService.at(data, target).orElse(null);
+        if (lock != null && LockService.setLocked(data, lock.lockId(), locked).isEmpty()) return;
         BlockState state = level.getBlockState(slot.door());
         if (state.getBlock() instanceof DoorBlock door && state.hasProperty(DoorBlock.OPEN)) {
             door.setOpen(null, level, state, slot.door(), open);
@@ -737,8 +822,13 @@ public final class PermanentJails {
                 store.queueDoorOpen(entry.dimension(), pos);
                 continue;
             }
+            if (!store.releaseDoorStillFree(entry, server.overworld().getGameTime())
+                    || !isPrisonDoor(level.getBlockState(pos))) continue;
             LockTarget target = LockTargetNormalizer.forBlock(level, entry.dimension(), pos);
-            LockService.at(data, target).ifPresent(lock -> LockService.setLocked(data, lock.lockId(), false));
+            if (!completeDoor(level, pos) || !unclaimedByCompanion(level, target)) continue;
+            var previous = LockService.at(data, target).orElse(null);
+            if (previous != null && previous.owner() != null) continue;
+            if (previous != null) LockService.setLocked(data, previous.lockId(), false);
             BlockState state = level.getBlockState(pos);
             if (state.getBlock() instanceof DoorBlock door && state.hasProperty(DoorBlock.OPEN)) {
                 door.setOpen(null, level, state, pos, true);
@@ -748,8 +838,15 @@ public final class PermanentJails {
 
     // --- registration -------------------------------------------------------------------------------------------
 
-    /** Why a registration was refused, or null. */
-    public record Registration(@Nullable PermanentJail jail, String refusalKey) {
+    /** Why a registration was refused, or the jail it would create and every bed that did not make a cell. */
+    public record Registration(@Nullable PermanentJail jail, String refusalKey, List<CellSurvey.Finding> findings) {
+        public Registration(@Nullable PermanentJail jail, String refusalKey) {
+            this(jail, refusalKey, List.of());
+        }
+
+        static Registration refuse(String key, CellSurvey.Problem problem, @Nullable BlockPos at) {
+            return new Registration(null, key, List.of(new CellSurvey.Finding(problem, at)));
+        }
     }
 
     /**
@@ -759,103 +856,181 @@ public final class PermanentJails {
      */
     public static Registration register(ServerLevel level, BlockPos from, BlockPos to, String name,
                                         PermanentJail.Origin origin) {
-        BlockPos min = new BlockPos(Math.min(from.getX(), to.getX()), Math.min(from.getY(), to.getY()),
-                Math.min(from.getZ(), to.getZ()));
-        BlockPos max = new BlockPos(Math.max(from.getX(), to.getX()), Math.max(from.getY(), to.getY()),
-                Math.max(from.getZ(), to.getZ()));
-        if ((long) (max.getX() - min.getX() + 1) * (max.getY() - min.getY() + 1) * (max.getZ() - min.getZ() + 1)
-                > 32L * 16L * 32L) {
-            return new Registration(null, "mcacrime.facility.register.too_big");
+        var result = previewRegistration(level, from, to, name, origin, -1, -1);
+        if (result.jail() == null) return result;
+        var committed = commitRegistration(level, result.jail(), -1);
+        return new Registration(committed.jail(), committed.refusalKey(), result.findings());
+    }
+
+    /** Registers one facility's worth of MCA rooms. */
+    static Registration adopt(ServerLevel level, int village, List<PrisonRooms.Room> rooms, String name) {
+        var result = previewAdoption(level, village, rooms, name);
+        return result.jail() == null ? result : commitAdoption(level, result.jail(), rooms);
+    }
+
+    static Registration previewRegistration(ServerLevel level, BlockPos from, BlockPos to, String name,
+                                            PermanentJail.Origin origin, int owner, int buildingId) {
+        return survey(level, List.of(new PrisonRooms.Room(Math.max(0, buildingId), PrisonRooms.lower(from, to),
+                PrisonRooms.upper(from, to))), name, origin, owner, null);
+    }
+
+    /** Read-only. Reports every bed that cannot be a cell as well as the cells that can. */
+    static Registration previewAdoption(ServerLevel level, int village, List<PrisonRooms.Room> rooms, String name) {
+        return survey(level, rooms, name, PermanentJail.Origin.MCA_PRISON, village, null);
+    }
+
+    /** @param self a registration being re-measured, which cannot conflict with itself */
+    static Registration survey(ServerLevel level, List<PrisonRooms.Room> rooms, String name,
+                               PermanentJail.Origin origin, int owner, @Nullable PermanentJail self) {
+        BlockPos min = PrisonRooms.min(rooms);
+        BlockPos max = PrisonRooms.max(rooms);
+        if (!JailBounds.bounded(min, max, 32L * 16L * 32L))
+            return Registration.refuse("mcacrime.facility.register.too_big", CellSurvey.Problem.TOO_BIG, min);
+        for (BlockPos pos : BlockPos.betweenClosed(min.offset(-1, 0, -1), max.offset(1, 1, 1))) {
+            if (!level.isLoaded(pos))
+                return Registration.refuse("mcacrime.facility.register.not_loaded", CellSurvey.Problem.NOT_LOADED, pos);
         }
-        for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
-            if (!level.isLoaded(pos)) {
-                return new Registration(null, "mcacrime.facility.register.not_loaded");
-            }
-        }
+        var dim = level.dimension().location();
         PermanentJailStore store = store(level.getServer());
-        if (store == null || !ServerMutationGate.allows(level.getServer())) {
-            return new Registration(null, "mcacrime.facility.read_only");
-        }
-        for (PermanentJail other : store.jailsIn(level.dimension().location())) {
-            if (other.state() != PermanentJail.State.RETIRED && overlaps(other.min(), other.max(), min, max)) {
-                return new Registration(null, "mcacrime.facility.register.overlaps");
+        if (store == null || !ServerMutationGate.allows(level.getServer()))
+            return Registration.refuse("mcacrime.facility.read_only", CellSurvey.Problem.READ_ONLY, null);
+        if (self == null && !store.hasCapacityForNewJail())
+            return Registration.refuse("mcacrime.facility.full", CellSurvey.Problem.FULL, null);
+        if (store.excluded(dim, min, max, origin == PermanentJail.Origin.PLAYER_BUILT))
+            return Registration.refuse("mcacrime.facility.register.overlaps", CellSurvey.Problem.EXCLUDED, min);
+        Set<BlockPos> taken = new HashSet<>();
+        for (PermanentJail other : store.jailsIn(dim)) {
+            if (self != null && other.id().equals(self.id())) continue;
+            if (JailBounds.conflicts(other.min(), other.max(), min, max))
+                return Registration.refuse("mcacrime.facility.register.overlaps", CellSurvey.Problem.OVERLAPS, other.entrance());
+            if (!JailBounds.adjacent(other.min(), other.max(), min, max)) continue;
+            for (var slot : other.slots()) {
+                if (slot.door() != null) taken.add(slot.door());
+                if (slot.bed() != null) taken.add(slot.bed());
             }
         }
-        List<PermanentJail.Slot> slots = scanSlots(level, min, max);
-        if (slots.isEmpty()) {
-            return new Registration(null, "mcacrime.facility.register.no_cells");
+        List<PrisonRooms.Room> neighbours = List.of();
+        if (origin == PermanentJail.Origin.MCA_PRISON) {
+            var buildings = McaHandles.villageBuildings(McaHandles.village(level, owner));
+            if (!rooms.stream().allMatch(room -> buildings.stream().filter(b -> PrisonRooms.prison(b)
+                    && room.matches(b)).count() == 1))
+                return Registration.refuse("mcacrime.facility.restore.identity", CellSurvey.Problem.IDENTITY, min);
+            final BlockPos low = min, high = max;
+            neighbours = buildings.stream().filter(b -> rooms.stream().noneMatch(room -> room.matches(b)))
+                    .filter(b -> JailBounds.overlaps(low, high, b.min(), b.max())).map(PrisonRooms.Room::of).toList();
         }
+        var footprint = new ArrayList<BlockPos>();
+        for (var pos : BlockPos.betweenClosed(min, new BlockPos(max.getX(), min.getY(), max.getZ())))
+            footprint.add(pos.immutable());
+        if (!dev.otectus.mcacrime.jail.JailConstructionPolicy.allows(level, footprint)
+                || rooms.stream().anyMatch(room -> JailSiteValidator.townstead(level, room.min(), room.max(), true)
+                != JailSiteValidator.RejectReason.NONE))
+            return Registration.refuse("mcacrime.facility.restore.protected", CellSurvey.Problem.PROTECTED, min);
+        Map<BlockPos, BlockPos> known = new java.util.HashMap<>();
+        if (self != null) for (var slot : self.slots()) if (slot.bed() != null) known.put(slot.bed(), slot.stand());
+        var result = CellSurvey.survey(level, rooms, neighbours, taken, known, origin == PermanentJail.Origin.MCA_PRISON);
+        if (!result.usable()) return new Registration(null, result.slots().isEmpty()
+                && result.findings().stream().noneMatch(f -> f.problem() == CellSurvey.Problem.NO_EXIT
+                || f.problem() == CellSurvey.Problem.DOOR_BLOCKED)
+                ? "mcacrime.facility.register.no_cells" : "mcacrime.facility.register.no_exit", result.findings());
         BlockPos center = new BlockPos((min.getX() + max.getX()) / 2, min.getY(), (min.getZ() + max.getZ()) / 2);
-        OptionalInt village = McaHandles.villageAt(level, center);
-        if (village.isEmpty()) {
-            village = McaHandles.nearestVillageId(level, center, 64);
+        OptionalInt village = owner >= 0 ? OptionalInt.of(owner) : McaHandles.villageAt(level, center);
+        if (village.isEmpty()) village = McaHandles.nearestVillageId(level, center, 64);
+        for (var slot : result.slots()) {
+            min = PrisonRooms.lower(min, PrisonRooms.lower(slot.min(), slot.door()));
+            max = PrisonRooms.upper(max, PrisonRooms.upper(slot.max(), slot.door().above()));
         }
-        BlockPos entrance = entranceFor(level, min, max).orElse(null);
-        if (entrance == null) {
-            return new Registration(null, "mcacrime.facility.register.no_exit");
-        }
-        PermanentJail jail = new PermanentJail(UUID.randomUUID(), level.dimension().location(), village.orElse(-1),
-                origin, min, max, entrance, slots, 0, PermanentJail.State.ACTIVE, name, level.getGameTime(), List.of());
-        if (!store.put(jail)) {
+        return new Registration(new PermanentJail(UUID.randomUUID(), dim, village.orElse(-1), origin, min, max,
+                result.exit(), result.slots(), 0, PermanentJail.State.ACTIVE, name, level.getGameTime(), List.of()),
+                "", result.findings());
+    }
+
+    static Registration commitAdoption(ServerLevel level, PermanentJail jail, List<PrisonRooms.Room> rooms) {
+        return commit(level, jail, rooms);
+    }
+
+    static Registration commitRegistration(ServerLevel level, PermanentJail jail, int buildingId) {
+        return commit(level, jail, buildingId < 0 ? List.of()
+                : List.of(new PrisonRooms.Room(buildingId, jail.min(), jail.max())));
+    }
+
+    private static Registration commit(ServerLevel level, PermanentJail jail, List<PrisonRooms.Room> rooms) {
+        var store = store(level.getServer());
+        if (store == null || !level.getServer().isSameThread() || !ServerMutationGate.allows(level.getServer()))
+            return new Registration(null, "mcacrime.facility.read_only");
+        if (jail.origin() == PermanentJail.Origin.MCA_PRISON
+                ? !store.registerRooms(jail, rooms, level.getGameTime()) : !store.registerSite(jail)) {
             return new Registration(null, "mcacrime.facility.full");
         }
         ensureLocks(level, jail);
-        if (village.isPresent()) {
-            store.markProvisioned(villageKey(jail.dimension(), village.getAsInt()));
+        evictCivilianBedClaims(level, jail, CrimeWorldData.get(level.getServer()));
+        if (jail.villageId() >= 0) {
+            store.markProvisioned(villageKey(jail.dimension(), jail.villageId()));
         }
         return new Registration(jail, "");
     }
 
-    public static boolean overlaps(BlockPos aMin, BlockPos aMax, BlockPos bMin, BlockPos bMax) {
-        return aMin.getX() <= bMax.getX() && aMax.getX() >= bMin.getX() && aMin.getY() <= bMax.getY()
-                && aMax.getY() >= bMin.getY() && aMin.getZ() <= bMax.getZ() && aMax.getZ() >= bMin.getZ();
+    /** Reopen only the original, fully loaded site. Never call register here or renumber a slot. */
+    public static String restore(ServerLevel level, PermanentJail jail) {
+        var server = level.getServer();
+        var store = store(server);
+        if (store == null || !ServerMutationGate.allows(server)) return "read_only";
+        if (jail.state() != PermanentJail.State.RETIRED || !jail.dimension().equals(level.dimension().location())
+                || store.referenced(jail.id()) || !jail.journal().isEmpty() || jail.slots().isEmpty()) return "restore.invalid";
+        for (var other : store.jailsIn(jail.dimension())) {
+            if (other.id().equals(jail.id()) || other.state() == PermanentJail.State.RETIRED) continue;
+            if (JailBounds.conflicts(other.min(), other.max(), jail.min(), jail.max())) return "register.overlaps";
+        }
+        if (store.priority(jail.id()) == PermanentJailStore.Priority.PRIMARY && store.primaryConflict(jail))
+            return "priority.conflict";
+        var min = jail.min();
+        var max = jail.max();
+        if (!JailBounds.bounded(min, max, 32768)) return "register.too_big";
+        List<BlockPos> footprint = new ArrayList<>();
+        for (var pos : BlockPos.betweenClosed(min, max)) {
+            if (!level.isLoaded(pos)) return "register.not_loaded";
+            if (pos.getY() == min.getY()) footprint.add(pos.immutable());
+        }
+        if (!dev.otectus.mcacrime.jail.JailConstructionPolicy.allows(level, footprint)) return "restore.protected";
+        if (jail.origin() == PermanentJail.Origin.MCA_PRISON) {
+            var village = McaHandles.village(level, jail.villageId());
+            if (village == null || !store.linkIntact(jail, McaHandles.villageBuildings(village)))
+                return "restore.identity";
+        }
+        if (!level.isLoaded(jail.entrance())
+                || !SafeCustodyDestination.isStructurallySafeStand(level, jail.entrance())) return "register.no_exit";
+        var scanned = jail.origin() == PermanentJail.Origin.COMMISSIONED ? null
+                : scanSlots(level, store.rooms(jail));
+        Set<BlockPos> stands = new HashSet<>();
+        for (var slot : jail.slots()) {
+            if (!slot.valid() || !bedReady(level, slot) || !stands.add(slot.stand()) || !level.isLoaded(slot.stand())
+                    || slot.door() == null || !level.isLoaded(slot.door()) || !isSlotDoorHealthy(level, slot)
+                    || !isSlotStandHealthy(level, slot)) return "restore.invalid";
+            if (scanned != null && scanned.stream().noneMatch(cell -> cell.stand().equals(slot.stand())
+                    && slot.door().equals(cell.door()) && (slot.bed() == null || slot.bed().equals(cell.bed())) && (!slot.hasBounds()
+                    || slot.min().equals(cell.min()) && slot.max().equals(cell.max())))) return "restore.invalid";
+        }
+        if (scanned != null && entranceFor(level, min, max, scanned, jail.entrance()).isEmpty())
+            return "register.no_exit";
+        if (CrimeFacilityService.list(server, FacilityRole.JAIL_CELL).stream()
+                .anyMatch(a -> jail.contains(a.ref().dimension(), a.anchor()))
+                || dev.otectus.mcacrime.jail.JailRegistry.all(server).stream()
+                .anyMatch(a -> jail.contains(a.dim(), a.pos()))) return "restore.anchor";
+        if (!jail.equals(store.jail(jail.id())) || store.referenced(jail.id())
+                || !store.put(jail.withState(PermanentJail.State.ACTIVE))) return "read_only";
+        evictCivilianBedClaims(level, store.jail(jail.id()), CrimeWorldData.get(server));
+        return "";
     }
 
-    /**
-     * Cells inside the bounds: a bunk's foot (or a vanilla bed's foot) inside an enclosed room
-     * bordering one of this mod's cell doors (or MCA iron doors). Discovers the full cell interior
-     * via bounded flood-fill so large player-built cells work without pairing across solid walls.
-     */
-    static List<PermanentJail.Slot> scanSlots(ServerLevel level, BlockPos min, BlockPos max) {
+    public static boolean overlaps(BlockPos aMin, BlockPos aMax, BlockPos bMin, BlockPos bMax) {
+        return JailBounds.overlaps(aMin, aMax, bMin, bMax);
+    }
+
+    /** Cells in these rooms, without the checks on the way out. See {@link CellSurvey}. */
+    static List<PermanentJail.Slot> scanSlots(ServerLevel level, List<PrisonRooms.Room> rooms) {
         List<PermanentJail.Slot> slots = new ArrayList<>();
-        Set<BlockPos> doorSet = new HashSet<>();
-        for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
-            BlockState state = level.getBlockState(pos);
-            if (isPrisonDoor(state) && state.getValue(DoorBlock.HALF) == DoubleBlockHalf.LOWER) {
-                doorSet.add(pos.immutable());
-            }
-        }
-        if (doorSet.isEmpty()) {
-            return slots;
-        }
-        CellInteriorScanner.Probe probe = (kind, pos) -> switch (kind) {
-            case PASSABLE_FLOOR -> level.isLoaded(pos) && SafeCustodyDestination.isStructurallySafeStand(level, pos);
-            case CEILING_CLEAR -> level.isLoaded(pos) && level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
-            case PRISON_DOOR -> doorSet.contains(pos);
-        };
-        for (BlockPos pos : BlockPos.betweenClosed(min, max)) {
-            if (slots.size() >= PermanentJail.MAX_SLOTS) {
-                break;
-            }
-            BlockState state = level.getBlockState(pos);
-            boolean foot = state.getBlock() instanceof BunkBlock && state.getValue(BunkBlock.PART) == BedPart.FOOT
-                    || state.getBlock() instanceof BedBlock && state.getValue(BedBlock.PART) == BedPart.FOOT;
-            if (!foot) {
-                continue;
-            }
-            BlockPos bed = pos.immutable();
-            Direction facing = state.getBlock() instanceof BunkBlock
-                    ? state.getValue(BunkBlock.FACING)
-                    : state.getValue(BedBlock.FACING);
-            BlockPos head = bed.relative(facing);
-            Optional<CellInteriorScanner.DiscoveredCell> discovered =
-                    CellInteriorScanner.discoverCellInterior(probe, min, max, bed, head);
-            if (discovered.isPresent()) {
-                CellInteriorScanner.DiscoveredCell cell = discovered.get();
-                slots.add(new PermanentJail.Slot(
-                        slots.size(), cell.stand(), cell.door(), true, cell.min(), cell.max()));
-            }
-        }
+        Set<BlockPos> beds = new HashSet<>();
+        for (var room : rooms) CellSurvey.scan(level, room, List.of(), Set.of(), Map.of(), beds, slots, new ArrayList<>());
         return slots;
     }
 
@@ -1004,26 +1179,15 @@ public final class PermanentJails {
         return null;
     }
 
-    /** The nearest safe standing place just outside the bounds, for released prisoners. */
-    static Optional<BlockPos> entranceFor(ServerLevel level, BlockPos min, BlockPos max) {
-        BlockPos center = new BlockPos((min.getX() + max.getX()) / 2, min.getY(), (min.getZ() + max.getZ()) / 2);
-        BlockPos best = null;
-        double bestDistance = Double.MAX_VALUE;
-        for (int x = min.getX() - 2; x <= max.getX() + 2; x++) {
-            for (int z = min.getZ() - 2; z <= max.getZ() + 2; z++) {
-                boolean outside = x < min.getX() || x > max.getX() || z < min.getZ() || z > max.getZ();
-                if (!outside) {
-                    continue;
-                }
-                BlockPos probe = new BlockPos(x, min.getY(), z);
-                Optional<BlockPos> stand = SafeCustodyDestination.validate(level, probe, 3);
-                if (stand.isPresent() && stand.get().distSqr(center) < bestDistance) {
-                    bestDistance = stand.get().distSqr(center);
-                    best = stand.get();
-                }
-            }
-        }
-        return Optional.ofNullable(best);
+    /** A way out that every cell shares, or empty. {@code required} pins it to a recorded exit. */
+    static Optional<BlockPos> entranceFor(ServerLevel level, BlockPos min, BlockPos max,
+                                          List<PermanentJail.Slot> slots, @Nullable BlockPos required) {
+        if (slots.isEmpty()) return Optional.empty();
+        // A release point may be in the street, well past the corridor an ordinary check reaches.
+        boolean far = required != null && !JailBounds.overlaps(min.offset(-2, -1, -2), max.offset(2, 0, 2), required, required);
+        var egress = CellSurvey.egress(level, min, max, slots, required, far);
+        return slots.stream().allMatch(slot -> egress.reachable().contains(slot.index()))
+                ? Optional.ofNullable(egress.exit()) : Optional.empty();
     }
 
     /** Advisory warnings for players who also want MCA's native Blueprint prison check to recognise this volume. */
@@ -1032,10 +1196,7 @@ public final class PermanentJails {
         if (level == null || min == null || max == null) {
             return List.of();
         }
-        long dx = (long) Math.abs(max.getX() - min.getX()) + 1L;
-        long dy = (long) Math.abs(max.getY() - min.getY()) + 1L;
-        long dz = (long) Math.abs(max.getZ() - min.getZ()) + 1L;
-        if (dx * dy * dz > 32_768L) {
+        if (!JailBounds.bounded(min, max, 32768)) {
             return List.of();
         }
         int minX = Math.min(min.getX(), max.getX());
@@ -1059,7 +1220,7 @@ public final class PermanentJails {
             if (state.getBlock() instanceof BedBlock || state.is(net.minecraft.tags.BlockTags.BEDS)) {
                 hasVanillaBed = true;
             }
-            if (state.getBlock() instanceof net.minecraft.world.level.block.IronBarsBlock) {
+            if (state.is(MCA_BARS) || state.is(net.minecraft.world.level.block.Blocks.IRON_BARS)) {
                 boolean perimeter = pos.getX() == minX || pos.getX() == maxX
                         || pos.getZ() == minZ || pos.getZ() == maxZ;
                 if (perimeter) {
@@ -1091,7 +1252,7 @@ public final class PermanentJails {
                 continue;
             }
             LockTarget target = LockTargetNormalizer.forBlock(level, level.dimension().location(), slot.door());
-            if (LockService.at(data, target).isEmpty()) {
+            if (LockService.at(data, target).isEmpty() && unclaimedByCompanion(level, target)) {
                 LockService.create(data, target, null).ifPresent(lock -> LockService.setLocked(data, lock.lockId(), false));
             }
         }
@@ -1113,15 +1274,13 @@ public final class PermanentJails {
         }
         long now = server.overworld().getGameTime();
         store.prune(now);
-        List<PermanentJail> jails = store.jails();
-        if (jails.isEmpty()) {
-            return;
-        }
-        // Prioritize any loaded interrupted BUILDING construction before rotating routine active cell checks.
-        for (PermanentJail building : jails) {
-            if (building.state() != PermanentJail.State.BUILDING) {
-                continue;
-            }
+        PrisonTransfers.tick(server, store, now);
+        PrisonKeys.tick(server, store, now);
+        PrisonVisits.tick(server, store, now);
+        PrisonBailService.tick(server, now);
+        JailerDuty.expire(server, now);
+        // A recovery may replace its BUILDING row. Read the rotation after recovery to avoid stale geometry.
+        for (PermanentJail building : store.interruptedBuilds()) {
             ServerLevel buildLevel = JailService.resolveLevel(server, building.dimension());
             if (buildLevel != null) {
                 JailCommissioning.recover(buildLevel, store, building);
@@ -1130,12 +1289,20 @@ public final class PermanentJails {
                 }
             }
         }
+        var jails = store.validationOrder();
+        if (jails.isEmpty()) return;
         PermanentJail jail = jails.get(Math.floorMod(validationCursor++, jails.size()));
+        if (store.draining(jail.id()) && !store.referenced(jail.id()) && !hasCustodyAt(server, jail)) {
+            var why = new PermanentJailStore.Retirement(now, null, "server", "drained");
+            if (store.retire(jail, why)) retired(server, jail, why);
+            return;
+        }
         ServerLevel level = JailService.resolveLevel(server, jail.dimension());
         if (level == null) {
             return; // unloaded dimension: unknown, not destroyed
         }
         if (!jail.active()) {
+            if (jail.state() == PermanentJail.State.RETIRED) restoreHomes(level, jail);
             return;
         }
         List<PermanentJail.Slot> next = new ArrayList<>();
@@ -1152,7 +1319,7 @@ public final class PermanentJails {
                     changed = true;
                 }
             }
-            boolean doorOk = slot.door() == null || isPrisonDoor(level.getBlockState(slot.door()));
+            boolean doorOk = isSlotDoorHealthy(level, slot);
             boolean standOk = isSlotStandHealthy(level, slot);
             boolean valid = doorOk && standOk;
             if (valid != slot.valid()) {
@@ -1172,30 +1339,37 @@ public final class PermanentJails {
         }
     }
 
-    /** Ensures free civilians never claim beds or home POIs inside a permanent jail building. */
+    /** Only a verified prisoner bed belongs to Crime. Other rooms can include legitimate homes. */
     public static void evictCivilianBedClaims(ServerLevel level, PermanentJail jail, CrimeWorldData data) {
-        if (!jail.active() || !level.isLoaded(jail.entrance())) {
-            return;
+        if (!jail.active()) return;
+        Set<BlockPos> heads = new HashSet<>();
+        for (var slot : jail.slots()) {
+            if (slot.bed() == null || !jail.contains(jail.dimension(), slot.bed())) continue;
+            var head = bedHead(level, slot.bed());
+            if (head != null && jail.contains(jail.dimension(), head)
+                    && level.getPoiManager().exists(head, holder -> holder.is(PoiTypes.HOME))) heads.add(head);
         }
-        AABB scan = new AABB(jail.min()).inflate(16.0D, 4.0D, 16.0D);
-        ResourceLocation dim = level.dimension().location();
-        for (Villager villager : level.getEntitiesOfClass(Villager.class, scan)) {
-            if (data.getCustody(villager.getUUID()) != null) {
-                continue;
+        if (heads.isEmpty()) return;
+        for (var head : heads) {
+            for (Villager villager : level.getEntitiesOfClass(Villager.class, new AABB(head).inflate(16, 4, 16))) {
+                if (data.getCustody(villager.getUUID()) != null) continue;
+                var home = villager.getBrain().getMemory(MemoryModuleType.HOME).orElse(null);
+                if (home != null && home.dimension().equals(level.dimension()) && head.equals(home.pos())) {
+                    villager.getBrain().eraseMemory(MemoryModuleType.HOME);
+                }
             }
-            GlobalPos home = villager.getBrain().getMemory(MemoryModuleType.HOME).orElse(null);
-            if (home != null && home.dimension().location().equals(dim) && jail.contains(dim, home.pos())) {
-                villager.getBrain().eraseMemory(MemoryModuleType.HOME);
-                level.getPoiManager().release(home.pos());
-            }
+            level.getPoiManager().remove(head);
         }
-        for (BlockPos pos : BlockPos.betweenClosed(jail.min(), jail.max())) {
-            if (!level.isLoaded(pos)) {
+    }
+
+    public static void restoreHomes(ServerLevel level, PermanentJail jail) {
+        for (var slot : jail.slots()) {
+            if (slot.bed() == null || !jail.contains(jail.dimension(), slot.bed())) continue;
+            var head = bedHead(level, slot.bed());
+            if (head == null || !jail.contains(jail.dimension(), head) || level.getPoiManager().getType(head).isPresent())
                 continue;
-            }
-            if (level.getPoiManager().exists(pos, holder -> holder.is(PoiTypes.HOME))) {
-                level.getPoiManager().remove(pos);
-            }
+            PoiTypes.forState(level.getBlockState(head)).filter(holder -> holder.is(PoiTypes.HOME))
+                    .ifPresent(type -> level.getPoiManager().add(head, type));
         }
     }
 
@@ -1226,14 +1400,48 @@ public final class PermanentJails {
         if (store == null) {
             return 0;
         }
-        long now = server.overworld().getGameTime();
-        int free = 0;
-        for (PermanentJail.Slot slot : jail.slots()) {
-            if (slot.valid() && store.at(jail.id(), slot.index(), now) == null) {
-                free++;
-            }
+        return store.admitting(jail) ? availableCells(server, jail, store) : 0;
+    }
+
+    static int availableCells(MinecraftServer server, PermanentJail jail, PermanentJailStore store) {
+        return capacity(server, jail, store).available();
+    }
+
+    /** Admission, the management page and inspection share one loaded-only assessment. */
+    public record Capacity(int available, int occupied, int reserved, int damaged, int unknown, int enabled) {
+        public String condition(PermanentJailStore store, PermanentJail jail) {
+            if (!jail.active()) return jail.state().name();
+            if (store.review(jail.id()) != null || store.priority(jail.id()) == PermanentJailStore.Priority.PRIMARY && store.primaryConflict(jail)) return "REVIEW";
+            if (store.draining(jail.id())) return "DRAINING";
+            if (jail.intakeDeferred()) return "DEFERRED";
+            if (damaged > 0) return "DAMAGED";
+            if (unknown > 0) return "UNVERIFIED";
+            if (enabled == 0) return "NO_CELLS";
+            return available == 0 ? "FULL" : "ACTIVE";
         }
-        return free;
+    }
+
+    public static Capacity capacity(MinecraftServer server, PermanentJail jail, PermanentJailStore store) {
+        long now = server.overworld().getGameTime();
+        ServerLevel level = JailService.resolveLevel(server, jail.dimension());
+        int free = 0, occupied = 0, reserved = 0, damaged = 0, unknown = 0, enabled = 0;
+        for (var slot : jail.slots()) {
+            var hold = store.at(jail.id(), slot.index(), now);
+            boolean incoming = store.incoming(jail.id(), slot.index());
+            if (hold != null && hold.occupied()) occupied++;
+            else if (hold != null || incoming) reserved++;
+            if (slot.disabled()) continue;
+            enabled++;
+            if (level == null || !level.isLoaded(slot.stand())
+                    || slot.door() != null && !level.isLoaded(slot.door())
+                    || slot.bed() != null && !level.isLoaded(slot.bed())) {
+                unknown++;
+            } else if (!slot.valid() || !bedReady(level, slot) || !isSlotDoorHealthy(level, slot)
+                    || !isSlotStandHealthy(level, slot)) {
+                damaged++;
+            } else if (hold == null && !incoming) free++;
+        }
+        return new Capacity(free, occupied, reserved, damaged, unknown, enabled);
     }
 
 }

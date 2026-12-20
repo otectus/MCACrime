@@ -8,6 +8,8 @@ MCA: Crime separates **long-term moral reputation (Karma)** from **short-term le
 
 Karma ranges from **`-1,000,000`** to **`+1,000,000`** by default (`karmaMin` / `karmaMax`, starting at `0`). Positive deeds—trading, gifting, completing quests, defending villages, stopping thieves, rescuing captives, serving as a guard, or paying restitution—raise Karma, while crimes lower it.
 
+![Inventory reputation sidebar showing Negative Outlaw karma, Heat 100, and WANTED status](/screenshots/docs/mca-crime/outlaw-reputation-card.webp "Track live Karma, local Heat, Standing, and active jail timer on the Inventory Reputation Card.")
+
 | Band | Default Karma Range | World Behavior |
 |---|---|---|
 | **Lawful** (`BLUE`) | `+100` and above (`karmaBlueThreshold`) | Discounts on fines (`0.5x`), favorable guard/villager reactions, eligible for lawful guard status. |
@@ -66,6 +68,8 @@ Crimes are defined in datapack JSON files under `data/mcacrime/mcacrime/crimes/*
 
 When an illegal act happens, MCA: Crime scans nearby MCA villagers (`detection.witnessRadius = 12` blocks visually, scaled by each crime's awareness settings):
 
+![Live frisking and robbery inventory screen flagging witnessed theft crimes](/screenshots/docs/mca-crime/witnessed-robbery-search-screen.webp "Search vulnerable targets' pockets—watch out for witnesses reporting theft to village guards.")
+
 - **Sight & Obstruction:** Direct visual witnesses require line-of-sight and record identity observations (`enableObservations = true`, statute length `168000` ticks / 7 Minecraft days, nearest `8` witnesses saved per crime record).
 - **Sound Detection:** Actions with an acoustic radius (such as `lock_tampering` with `soundRadius = 6` scaled by `crimeAwareness.auditoryWitnessRadiusMultiplier = 1.0`) alert nearby villagers who hear disturbance; lower report confidence (`< 0.6` threshold) prompts guards to investigate rather than arrest on the spot.
 - **Unconscious / Bound / Blinded Victims:** Head restraints, `sand_bottle` blindness, and Townstead incapacity states block new observations cleanly (`respectIncapacity`).
@@ -83,6 +87,8 @@ Close family members (`SPOUSE`, `PARENT`, `CHILD`, `SIBLING`) evaluate a loyalty
 ## Victim Memory, Intimidation & Apologies
 
 Villagers do not immediately suffer total amnesia after escaping a fight. Instead, MCA: Crime stores **structured per-villager memories** (`victimMemory` & `memory`):
+
+![Villager Crime action modal listing Mug, Restrain, Search, and Apologize options with tooltips](/screenshots/docs/mca-crime/crime-interaction-menu.webp "Coerce, restrain, search, or apologize through the dedicated villager Crime interaction menu.")
 
 - **Memory Duration & Cap:** Each villager stores up to **`24`** memories (`maximumMemoriesPerVillager`), fading over time (`memoryDecayMultiplier = 1.0`, cleared cleanly per crime type or apology).
 - **Intimidation:** While threatening a villager with a weapon in `#mcacrime:weapons` (excluding `#mcacrime:weapons_blacklist`) or via the Crime menu (`muggingChannelTicks = 60` ticks):
@@ -116,6 +122,8 @@ All players can open the **Case Registry Screen** (`CaseRegistryScreen`) without
 - **Privacy & anti-leak enforcement:** The server computes every page and detail view through `CaseAccessPolicy` before networking. Cases marked `UNIDENTIFIED`, `LEAD_ONLY`, or `IDENTIFIED_INTERNAL` never expose suspect names or UUIDs in public rows, search results, or wire buffers. Public display names follow `news.publicNameAnonymization` (`NONE` by default; configurable to `PLAYERS` or `ALL`).
 - **Post-scene guard response:** When `cases.postSceneNpcGuardArrests = true`, loaded village guards can pursue and apprehend publicly identified NPC suspects on reported cases even after the live crime-scene timer expires.
 - When **MCA: Conversations** is installed, opening **Inspect Village Cases** with an MCA villager plays an optional flavor greeting alongside the authoritative screen.
+
+![Law enforcement Case Dossier window tracking open charges, evidence, and fines](/screenshots/docs/mca-crime/case-dossier-investigation-screen.webp "Review active charges, unpaid fines, and witness reports inside the Case Dossier.")
 
 ### Filing Player Crime Reports
 Did a wandering Thief mug you, or did an NPC break into a neighbor's chest?

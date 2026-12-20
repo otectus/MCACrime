@@ -518,14 +518,9 @@ public final class CaseAccessPolicy {
         PermanentJailStore store = data.store(PermanentJailStore.class);
         long now = server.overworld().getGameTime();
         List<PublicJailView> views = new ArrayList<>();
-        for (PermanentJail jail : store.jails()) {
-            if (!jail.active()) {
-                continue;
-            }
-            if (targetKey != null && (!targetKey.dimension().equals(jail.dimension())
-                    || targetKey.villageId() != jail.villageId())) {
-                continue;
-            }
+        for (PermanentJail jail : dev.otectus.mcacrime.facility.PrisonDirectory.permanent(store,
+                targetKey == null ? null : targetKey.dimension(), PermanentJailStore.View.CURRENT,
+                j -> j.active() && (targetKey == null || targetKey.villageId() == j.villageId()))) {
             int occupied = 0;
             for (PermanentJail.Slot slot : jail.slots()) {
                 CellOccupancy occ = store.at(jail.id(), slot.index(), now);

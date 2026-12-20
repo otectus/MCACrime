@@ -88,9 +88,18 @@ public final class FineService {
         }
         // Minted before the charge, not after, because the receipt the charge writes has to name it.
         UUID transactionId = UUID.randomUUID();
+        return settle(player, quote, transactionId, amount -> charge(data, transactionId, player, amount, now));
+    }
+
+    static Payment settle(ServerPlayer player, SettlementQuote quote, UUID transactionId, Purse purse) {
+        var server = player.serverLevel().getServer();
+        var data = CrimeWorldData.get(server);
+        long now = server.overworld().getGameTime();
+        if (!server.isSameThread() || !player.getUUID().equals(quote.offender()) || data.transaction(transactionId) != null)
+            return refused(CrimeState.getHeat(player), "mcacrime.fine.stale");
         List<CrimeCaseService.Resolved> notifications = new ArrayList<>();
         Payment payment = pay(data, now, quote,
-                amount -> CrimeState.getHeat(player) == quote.heat() && charge(data, transactionId, player, amount, now),
+                amount -> CrimeState.getHeat(player) == quote.heat() && purse.charge(amount),
                 CrimeCaseService.ResolutionGate.ALLOW_ALL, transactionId,
                 notifications::add);
         if (!payment.paid()) {
@@ -228,7 +237,7 @@ public final class FineService {
      * durable record of what was taken, from whom and under which transaction, which is what a case
      * stamped {@code FINE_TRANSACTION} points at.
      */
-    private static boolean charge(CrimeWorldData data, UUID transactionId, ServerPlayer player,
+    static boolean charge(CrimeWorldData data, UUID transactionId, ServerPlayer player,
                                   long amount, long now) {
         if (data == null) {
             return Currencies.active().tryCharge(player, amount, TransactionReason.FINE);

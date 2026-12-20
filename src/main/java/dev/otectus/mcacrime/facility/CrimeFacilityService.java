@@ -401,6 +401,8 @@ public final class CrimeFacilityService {
             if (!facility.ref().dimension().equals(level.dimension().location())) {
                 continue;
             }
+            if (role == FacilityRole.JAIL_CELL && PermanentJails.blocksFallback(server,
+                    facility.ref().dimension(), facility.anchor())) continue;
             if (radius > 0 && facility.anchor().distSqr(from) > ceiling) {
                 continue;
             }
@@ -564,7 +566,8 @@ public final class CrimeFacilityService {
         }
         FacilityAssignment facility = data.facility(reservation.facilityId());
         Validation validation = validate(level, facility);
-        if (facility == null || !validation.usable()) {
+        if (facility == null || !validation.usable() || facility.role() == FacilityRole.JAIL_CELL
+                && PermanentJails.blocksFallback(server, facility.ref().dimension(), facility.anchor())) {
             data.removeCellReservation(reservation.token());
             McaCrime.LOGGER.debug("MCA: Crime released a cell reservation on arrival: {}",
                     validation.reason());

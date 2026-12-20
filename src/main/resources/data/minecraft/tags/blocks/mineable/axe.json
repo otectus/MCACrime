@@ -1,7 +1,7 @@
 {
   "replace": false,
   "values": [
-    "mcacrime:mask_station",
+    "mcacrime:mask_station", "mcacrime:wardens_desk",
     "mcacrime:pillory",
     "mcacrime:guillotine",
     "mcacrime:gallows",

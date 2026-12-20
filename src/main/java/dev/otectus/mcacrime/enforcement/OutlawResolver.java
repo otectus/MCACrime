@@ -37,7 +37,7 @@ public final class OutlawResolver {
         MinecraftServer server = target.getServer();
         Warrant warrant = server == null ? null : CrimeWorldData.get(server).warrant(target.getUUID());
         return evaluate(
-                CrimeState.isWanted(target),
+                LegalTarget.isWanted(target),
                 CrimeState.getBand(target),
                 LegalTarget.redTargetingAllowed(target),
                 McaCrimeConfig.COMMON.allowKillingRed.get(),

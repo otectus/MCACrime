@@ -551,7 +551,9 @@ public final class CustodyService {
             // sentence paths that already free the cell after this find nothing left to do. An escapee is outside,
             // so their cage comes down without moving anybody.
             if (reason == CustodyReleaseReason.ESCAPED || reason == CustodyReleaseReason.CAPTIVE_DIED) {
-                dev.otectus.mcacrime.facility.PermanentJails.vacateOnEscape(server, captiveUuid);
+                if (reason == CustodyReleaseReason.CAPTIVE_DIED)
+                    dev.otectus.mcacrime.facility.PermanentJails.vacateOnDeath(server, captiveUuid);
+                else dev.otectus.mcacrime.facility.PermanentJails.vacateOnEscape(server, captiveUuid);
                 dev.otectus.mcacrime.jail.HoldingCellService.dismantle(server, captiveUuid);
             } else {
                 dev.otectus.mcacrime.facility.PermanentJails.releaseFor(server, captiveUuid);

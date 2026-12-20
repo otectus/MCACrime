@@ -44,7 +44,7 @@ public final class CrimeNetwork {
     // 25 (0.9.7) appends paginated Case Registry, Case Detail, news category preferences, and live invalidation;
     // 26 (0.9.7) extends CaptiveStatusS2CPacket with real NPC/guard captor name and open family ransom summary;
     // 27 (1.0.0) extends ActionMenuS2CPacket with non-leaking ActionMenuContext & expanded ActionCategory set.
-    private static final String PROTOCOL_VERSION = "27";
+    private static final String PROTOCOL_VERSION = "30";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(McaCrime.MOD_ID, "main"),
@@ -197,6 +197,14 @@ public final class CrimeNetwork {
         toClient(CaseViewInvalidatedS2CPacket.class,
                 CaseViewInvalidatedS2CPacket::encode, CaseViewInvalidatedS2CPacket::decode,
                 CaseViewInvalidatedS2CPacket::handle);
+        toServer(PrisonRequestC2SPacket.class, PrisonRequestC2SPacket::encode, PrisonRequestC2SPacket::decode,
+                PrisonRequestC2SPacket::handle);
+        toClient(PrisonPageS2CPacket.class, PrisonPageS2CPacket::encode, PrisonPageS2CPacket::decode,
+                PrisonPageS2CPacket::handle);
+    }
+
+    public static void sendPrisonPage(ServerPlayer player, PrisonPageS2CPacket packet) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
     }
 
     public static void sendCaseRegistryPage(ServerPlayer player, CaseRegistryPageS2CPacket packet) {

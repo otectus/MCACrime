@@ -89,9 +89,24 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
      * @param max    inclusive high corner of the cell's interior volume, or null for legacy records
      */
     public record Slot(int index, BlockPos stand, @Nullable BlockPos door, boolean valid,
-                       @Nullable BlockPos min, @Nullable BlockPos max) {
+                       @Nullable BlockPos min, @Nullable BlockPos max, @Nullable BlockPos bed, boolean disabled) {
+
+        public Slot(int index, BlockPos stand, @Nullable BlockPos door, boolean valid,
+                    @Nullable BlockPos min, @Nullable BlockPos max, @Nullable BlockPos bed) {
+            this(index, stand, door, valid, min, max, bed, false);
+        }
+
+        public Slot withDisabled(boolean next) {
+            return new Slot(index, stand, door, valid, min, max, bed, next);
+        }
+
+        public Slot(int index, BlockPos stand, @Nullable BlockPos door, boolean valid,
+                    @Nullable BlockPos min, @Nullable BlockPos max) {
+            this(index, stand, door, valid, min, max, null);
+        }
 
         public Slot {
+            bed = bed == null ? null : bed.immutable();
             stand = stand.immutable();
             door = door == null ? null : door.immutable();
             if (min != null && max != null) {
@@ -117,15 +132,15 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
         }
 
         public Slot invalid() {
-            return new Slot(index, stand, door, false, min, max);
+            return new Slot(index, stand, door, false, min, max, bed, disabled);
         }
 
         public Slot repaired() {
-            return new Slot(index, stand, door, true, min, max);
+            return new Slot(index, stand, door, true, min, max, bed, disabled);
         }
 
         public Slot withBounds(@Nullable BlockPos nextMin, @Nullable BlockPos nextMax) {
-            return new Slot(index, stand, door, valid, nextMin, nextMax);
+            return new Slot(index, stand, door, valid, nextMin, nextMax, bed, disabled);
         }
 
         public boolean hasBounds() {
@@ -199,6 +214,8 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
             if (door != null) {
                 tag.put("door", NbtUtils.writeBlockPos(door));
             }
+            if (disabled) tag.putBoolean("disabled", true);
+            if (bed != null) tag.putLong("bedFoot", bed.asLong());
             tag.putBoolean("valid", valid);
             if (min != null && max != null) {
                 tag.put("min", NbtUtils.writeBlockPos(min));
@@ -215,7 +232,8 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
             return new Slot(tag.getInt("index"), NbtUtils.readBlockPos(tag.getCompound("stand")),
                     tag.contains("door") ? NbtUtils.readBlockPos(tag.getCompound("door")) : null,
                     !tag.contains("valid") || tag.getBoolean("valid"),
-                    min, max);
+                    min, max, tag.contains("bedFoot") ? BlockPos.of(tag.getLong("bedFoot")) : null,
+                    tag.contains("disabled") && (!tag.contains("disabled", Tag.TAG_BYTE) || tag.getBoolean("disabled")));
         }
     }
 
@@ -288,6 +306,17 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
 
     public PermanentJail withSlots(List<Slot> next) {
         return new PermanentJail(id, dimension, villageId, origin, min, max, entrance, next, revision + 1, state, name,
+                createdAt, journal, settlementId, styleId, templateId, abandoned, intakeDeferred);
+    }
+
+    /** A new layout on the same registration. */
+    public PermanentJail withLayout(BlockPos nextMin, BlockPos nextMax, BlockPos nextEntrance, List<Slot> next) {
+        return new PermanentJail(id, dimension, villageId, origin, nextMin, nextMax, nextEntrance, next, revision + 1,
+                state, name, createdAt, journal, settlementId, styleId, templateId, abandoned, intakeDeferred);
+    }
+
+    public PermanentJail withName(String next) {
+        return new PermanentJail(id, dimension, villageId, origin, min, max, entrance, slots, revision + 1, state, next,
                 createdAt, journal, settlementId, styleId, templateId, abandoned, intakeDeferred);
     }
 
@@ -365,9 +394,14 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
         }
         List<Slot> slots = new ArrayList<>();
         ListTag slotList = tag.getList("slots", Tag.TAG_COMPOUND);
-        for (int i = 0; i < slotList.size() && slots.size() < MAX_SLOTS; i++) {
+        if (slotList.size() > MAX_SLOTS) return null;
+        var beds = new java.util.HashSet<BlockPos>();
+        for (int i = 0; i < slotList.size(); i++) {
+            if (slotList.getCompound(i).contains("bedFoot")
+                    && !slotList.getCompound(i).contains("bedFoot", Tag.TAG_LONG)) return null;
             Slot loaded = Slot.load(slotList.getCompound(i));
             if (loaded != null) {
+                if (loaded.bed() != null && !beds.add(loaded.bed())) return null;
                 slots.add(loaded);
             }
         }

@@ -22,7 +22,8 @@ class McaJusticeTargetTest {
                 for (var entry : Collections.list(jar.entries())) {
                     String name = entry.getName();
                     if (!name.startsWith("forge/") || !(name.endsWith("/entity/VillagerEntityMCA.class")
-                            || name.endsWith("/entity/ai/Relationship.class") || name.endsWith("/server/world/data/PlayerSaveData.class"))) continue;
+                            || name.endsWith("/entity/ai/Relationship.class") || name.endsWith("/server/world/data/PlayerSaveData.class")
+                            || name.endsWith("/world/data/VillageManager.class") || name.endsWith("/world/data/Village.class"))) continue;
                     ClassNode node = new ClassNode(); new ClassReader(jar.getInputStream(entry)).accept(node, 0);
                     assertTrue(McaJusticeMixinPlugin.supported(node), path + ": missing required hook in " + name);
                     if (name.endsWith("/Relationship.class")) {
@@ -50,7 +51,11 @@ class McaJusticeTargetTest {
                     boolean villager = name.endsWith("/VillagerEntityMCA.class");
                     if (villager) assertTrue(McaJusticeMixinPlugin.guardAlertSite(node),
                             path + ": no single friend test in hurt for the guard-alert hook (0.7.7)");
+                    var returns = new HashMap<MethodNode, Long>();
+                    for (MethodNode method : node.methods) returns.put(method, Arrays.stream(method.instructions.toArray())
+                            .filter(i -> i.getOpcode() >= Opcodes.IRETURN && i.getOpcode() <= Opcodes.RETURN).count());
                     McaJusticeMixinPlugin.transform(node);
+                    if (name.contains("/world/data/Village")) assertEditsReported(path, node, returns);
                     int mailSaves = 0;
                     for (MethodNode method : node.methods) {
                         for (var insn : method.instructions.toArray()) if (insn instanceof MethodInsnNode call && call.name.equals("saveReceipts")) {
@@ -68,10 +73,27 @@ class McaJusticeTargetTest {
                     ClassWriter writer = new ClassWriter(0); node.accept(writer);
                     assertTrue(writer.toByteArray().length > 0); targets++;
                 }
-                assertEquals(3, targets, path); jars++;
+                assertEquals(5, targets, path); jars++;
             }
         }
         assertTrue(jars >= 3, "All three required supported MCA builds must be verified");
+    }
+
+    /** Every return of a Blueprint edit reports the village once, and nothing else in the class does. */
+    private static void assertEditsReported(String path, ClassNode node, Map<MethodNode, Long> returns) {
+        var edited = new TreeSet<String>();
+        for (MethodNode method : node.methods) {
+            long calls = Arrays.stream(method.instructions.toArray()).filter(i -> i instanceof MethodInsnNode call
+                    && call.name.equals("touched")
+                    && call.desc.equals("(Ljava/lang/Object;Ljava/lang/Object;)V")).count();
+            if (calls == 0) continue;
+            assertEquals(returns.get(method), calls, path + ": " + method.name + " has an unreported exit");
+            edited.add(method.name);
+        }
+        // MCA 7.8 routes every building edit of a village through one publishing method.
+        assertTrue(node.name.endsWith("/VillageManager") ? edited.contains("processBuilding")
+                : edited.contains("removeBuilding") || edited.contains("publishBuildingMutation"),
+                path + ": " + node.name + " reports only " + edited);
     }
 
     /** The killing hook receives delta, source, deceased and this relationship's own villager (0.7.7). */

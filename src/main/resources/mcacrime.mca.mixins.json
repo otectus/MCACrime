@@ -4,6 +4,6 @@
   "package": "dev.otectus.mcacrime.mixin.mca",
   "compatibilityLevel": "JAVA_17",
   "plugin": "dev.otectus.mcacrime.mixin.mca.McaJusticeMixinPlugin",
-  "mixins": ["VillagerPenaltyMarker", "TragedyPenaltyMarker", "MailboxMarker"],
+  "mixins": ["VillagerPenaltyMarker", "TragedyPenaltyMarker", "MailboxMarker", "BlueprintMarker"],
   "injectors": {"defaultRequire": 0}
 }

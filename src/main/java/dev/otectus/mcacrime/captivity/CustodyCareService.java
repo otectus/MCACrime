@@ -195,17 +195,20 @@ public final class CustodyCareService {
      * chests are somewhere else entirely by construction.
      */
     private static List<Supply> suppliesNear(ServerLevel level, BlockPos hold, LivingEntity prisoner) {
+        var assigned = dev.otectus.mcacrime.facility.PermanentJails.slotForAnchor(
+                level.getServer(), level.dimension().location(), hold).orElse(null);
         boolean townsteadJudges = TownsteadBridge.has(TownsteadCapability.CONSUMABLE_SELECTION);
         List<Supply> supplies = new ArrayList<>();
         for (int dx = -SUPPLY_RADIUS; dx <= SUPPLY_RADIUS; dx++) {
             for (int dz = -SUPPLY_RADIUS; dz <= SUPPLY_RADIUS; dz++) {
                 for (int dy = -SUPPLY_BELOW; dy <= SUPPLY_ABOVE; dy++) {
                     BlockPos pos = hold.offset(dx, dy, dz);
-                    if (!level.isLoaded(pos)) {
+                    if (!level.isLoaded(pos) || assigned != null && !assigned.slot().containsInterior(pos)) {
                         continue;
                     }
                     BlockEntity blockEntity = level.getBlockEntity(pos);
-                    if (!(blockEntity instanceof Container container)) {
+                    if (!(blockEntity instanceof Container container)
+                            || !dev.otectus.mcacrime.facility.PrisonRations.accessible(level, pos)) {
                         continue;
                     }
                     for (int slot = 0; slot < container.getContainerSize(); slot++) {

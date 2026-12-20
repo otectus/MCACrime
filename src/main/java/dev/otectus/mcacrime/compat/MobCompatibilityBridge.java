@@ -16,6 +16,15 @@ public final class MobCompatibilityBridge {
                            Method standing, Method lifecycle, Method lawEnforcement) {}
 
     public record Character(UUID identity, UUID actor, String standing, String lifecycle, boolean lawEnforcement) {
+        /** Only a settled or redeemed person is free to take a new resident job. */
+        public boolean resident(UUID body) {
+            return identity.equals(body) && "RESIDENT".equals(standing) && "RELEASED".equals(lifecycle);
+        }
+
+        public boolean officer(UUID body) {
+            return actor.equals(body) && lawEnforcement && "SERVICE".equals(standing) && "ACTIVE".equals(lifecycle);
+        }
+
         public boolean activeBody(Entity entity) {
             return actor.equals(entity.getUUID()) && "ACTIVE".equals(lifecycle);
         }
@@ -51,6 +60,18 @@ public final class MobCompatibilityBridge {
 
     public static boolean isProxy(Entity entity) {
         return entity != null && entity.getTags().contains("mcamobcompat_proxy");
+    }
+
+    /** An MCA identity behind a native body must never receive a desk, shift or navigation order. */
+    public static boolean availableResident(Entity entity) {
+        if (isProxy(entity) || entity.getTags().contains("mcamobcompat_hostile")) return false;
+        return character(entity).map(info -> info.resident(entity.getUUID())).orElse(true);
+    }
+
+    public static boolean activeOfficer(Entity entity) {
+        return !isProxy(entity) && dev.otectus.mcacrime.McaCrimeConfig.COMMON.optionalAdaptersEnabled.get()
+                && character(entity).filter(info -> info.officer(entity.getUUID())).isPresent()
+                && dev.otectus.mcacrime.ai.NpcAwareness.canRespondAsGuard(entity);
     }
 
     public static Optional<Character> character(Entity entity) {

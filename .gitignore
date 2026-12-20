@@ -3,6 +3,7 @@
 build/
 run/
 run-data/
+run-gametest/
 out/
 src/generated/resources/.cache/
 

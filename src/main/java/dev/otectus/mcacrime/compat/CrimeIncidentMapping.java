@@ -118,6 +118,16 @@ public final class CrimeIncidentMapping {
         };
     }
 
+    /** A successful review removes the penalty without declaring the incident irreversibly disproven. */
+    public static Optional<String> statusForEntry(dev.otectus.mcacrime.ledger.CrimeResolutionEntry entry,
+                                                  String fineStatus, String servedStatus) {
+        if (entry.resolution() == Resolution.DISMISSED && entry.actorId() != null
+                && dev.otectus.mcacrime.McaCrime.id("appeal_granted").equals(entry.source())) {
+            return Optional.of("forgiven");
+        }
+        return statusFor(entry.resolution(), fineStatus, servedStatus);
+    }
+
     /** The statuses a config may name for a fine or a served sentence. */
     public static boolean isValidConfiguredStatus(String raw) {
         return "atoned".equals(raw) || "apologized".equals(raw);

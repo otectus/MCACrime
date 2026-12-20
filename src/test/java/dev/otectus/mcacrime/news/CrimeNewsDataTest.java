@@ -7,6 +7,21 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class CrimeNewsDataTest {
+    @Test void deliveredStaffReportSurvivesReloadAndOldSubscriptionsStartEmpty() {
+        var news = new CrimeNewsData();
+        UUID actor = UUID.randomUUID(), digest = UUID.randomUUID();
+        var sub = news.subscribe(actor, 0);
+        var legacy = CrimeNewsData.load(news.save()).subscribe(actor, 1);
+        assertNull(legacy.lastStaffDigest);
+        assertEquals(0, legacy.staffRevision);
+        sub.lastStaffDigest = digest;
+        sub.staffRevision = 2;
+        var restored = CrimeNewsData.load(news.save()).subscribe(actor, 2);
+        assertEquals(digest, restored.lastStaffDigest);
+        assertEquals(2, restored.staffRevision);
+        assertEquals(CrimeNewsData.CAT_REPORTS, CrimeNewsData.categoryBitForKind("staff"));
+    }
+
     @Test void maximumPersonalDigestFitsFourValidNativePagesInStoryOrder() {
         List<CrimeNewsData.Fact> facts = new ArrayList<>(); UUID player = UUID.randomUUID();
         var kinds = List.of("reported", "arrested", "served", "closed", "dead", "recovered", "reported", "arrested");

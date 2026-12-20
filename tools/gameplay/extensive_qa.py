@@ -7,13 +7,17 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import time
 
 
 ROOT = Path('/home/otectus/Projects')
+sys.path.insert(0, str(ROOT / '.mcmod-tools'))
+from test_workspace import BASE, stage_jar
+
 QA = ROOT / '.mcacrime-qa'
 CACHE = Path('/home/otectus/.gradle/caches/modules-2/files-2.1')
-TREES = {'forge': ROOT / 'MCACrime', 'neo': ROOT / '1.21.1 Ports/MCACrime_1.21.1'}
+TREES = {'forge': ROOT / 'Mods/MCACrime', 'neo': ROOT / 'Mods/MCACrime/neoforge-1.21.1'}
 
 
 def cached(group, artifact, version):
@@ -30,21 +34,21 @@ def environment(session):
     neo_fleet = ['7.7.13', '7.7.22', '7.7.33', '7.7.36-beta.3']
     for label, tree in TREES.items():
         forge = label == 'forge'
-        siblings = ROOT if forge else ROOT / '1.21.1 Ports'
-        suffix = '' if forge else '_1.21.1'
+        siblings = ROOT / 'Mods'
+        suffix = '' if forge else '/neoforge-1.21.1'
         companions = {
             'reputation': siblings / f'MCAReputation{suffix}/build/libs/mcareputation-0.6.1.jar',
             'quests': siblings / f'MCAQuests{suffix}/build/libs/mcaquests-1.7.1.jar',
             'conversations': siblings / f'MCAConversations{suffix}/build/libs' / ('mcaconversations-1.8.0.jar' if forge else 'mcaconversations-neoforge-1.8.0+1.21.1.jar'),
-            'mobcompat': Path('/home/otectus/Documents/curseforge/minecraft/Instances/Ultima/mods/mcamobcompat-forge-0.2.2+1.20.1.jar') if forge else siblings / 'MCAMobCompatibility_1.21.1/build/libs/mcamobcompat-neoforge-0.2.2+1.21.1.jar',
-            'townstead': Path('/home/otectus/Documents/curseforge/minecraft/Instances/MCA Addons/mods/townstead-0.7.6+1.20.1.jar') if forge else siblings / 'MCAQuests_1.21.1/run/companions-1.6.5/townstead-0.7.7+1.21.1.jar',
+            'mobcompat': Path('/home/otectus/Documents/curseforge/minecraft/Instances/Ultima/mods/mcamobcompat-forge-0.2.2+1.20.1.jar') if forge else siblings / 'MCAMobCompatibility/neoforge-1.21.1/build/libs/mcamobcompat-neoforge-0.2.2+1.21.1.jar',
+            'townstead': Path('/home/otectus/Documents/curseforge/minecraft/Instances/MCA Addons/mods/townstead-0.7.6+1.20.1.jar') if forge else siblings / 'MCAQuests/neoforge-1.21.1/run/companions-1.6.5/townstead-0.7.7+1.21.1.jar',
             'patchouli': cached('maven.modrinth', 'patchouli', '1.20.1-85-forge') if forge else cached('vazkii.patchouli', 'Patchouli', '1.21.1-93-NEOFORGE'),
-            'locks': Path('/home/otectus/Documents/curseforge/minecraft/Instances/Ultima/mods/locks_reforged-1.7.5.jar') if forge else siblings / 'Locks_Reforged_1.21.1/build/libs/locks_reforged-neoforge-1.21.1-1.7.5.jar',
+            'locks': Path('/home/otectus/Documents/curseforge/minecraft/Instances/Ultima/mods/locks_reforged-1.7.5.jar') if forge else siblings / 'LocksReforged/neoforge-1.21.1/build/libs/locks_reforged-neoforge-1.21.1-1.7.5.jar',
             'doors': QA / 'env/mods' / ('forge/DramaticDoors-QuiFabrge-1.20.1-3.3.3.jar' if forge else 'neoforge/DramaticDoors-NeoQuiFab-1.21.1-3.3.2.jar'),
         }
         fleet = {v: cached('maven.modrinth', 'minecraft-comes-alive-reborn', v + '+1.20.1') for v in forge_fleet} if forge else {'7.7.0': cached('maven.modrinth', 'minecraft-comes-alive-reborn', 'EGdYukBI'), **{v: cached('net.conczin.mca', 'mca-neoforge', v + '+1.21.1') for v in neo_fleet}}
         loader = 'forge-47.4.23' if forge else 'neoforge-21.1.250'
-        server = QA / 'env/servers' / loader
+        server = BASE / 'Environments' / loader
         result[label] = {
             'tree': str(tree), 'minecraft': '1.20.1' if forge else '1.21.1', 'loader': loader,
             'java': '/usr/lib/jvm/java-17-openjdk/bin/java' if forge else '/home/otectus/.gradle/jdks/eclipse_adoptium-21-amd64-linux.2/bin/java',
@@ -163,7 +167,7 @@ def server_probe(session, label, cfg, name, version, extras):
     jars = [session / label / 'artifacts/mcacrime-0.7.7.jar', Path(cfg['fleet'][version])]
     jars += [Path(cfg[k]) for k in ('architectury', 'geckolib') if k in cfg]
     jars += [Path(cfg['companions'][k]) for k in extras]
-    for jar in jars: shutil.copy2(jar, work / 'mods' / jar.name)
+    for jar in jars: stage_jar(jar, work / 'mods' / jar.name)
     (work / 'artifacts.json').write_text(json.dumps({str(jar): hashlib.sha256(jar.read_bytes()).hexdigest() for jar in jars}, indent=2))
     (work / 'config/mca.json').write_text(json.dumps({'version': 1 if label == 'forge' else 2, 'launchIntoDestiny': False}))
     (work / 'server.properties').write_text('online-mode=false\nserver-ip=127.0.0.1\nserver-port=0\nlevel-type=minecraft:flat\ngenerate-structures=false\nview-distance=2\nsimulation-distance=2\nspawn-protection=0\ngenerator-settings={"layers":[{"block":"minecraft:bedrock","height":1},{"block":"minecraft:dirt","height":2},{"block":"minecraft:grass_block","height":1}],"biome":"minecraft:plains"}\n')

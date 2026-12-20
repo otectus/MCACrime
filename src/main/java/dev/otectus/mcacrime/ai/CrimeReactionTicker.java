@@ -48,8 +48,9 @@ public final class CrimeReactionTicker {
         // Villager-only because nothing else can be a Townstead villager -- MCA's villager extends
         // net.minecraft.world.entity.npc.Villager -- and TownsteadTickContext itself does nothing at
         // all until a Townstead mixin has actually been applied.
-        if (event.getEntity() instanceof net.minecraft.world.entity.npc.Villager) {
-            dev.otectus.mcacrime.compat.TownsteadTickContext.observe(event.getEntity());
+        if (event.getEntity() instanceof net.minecraft.world.entity.npc.Villager villager) {
+            dev.otectus.mcacrime.compat.TownsteadTickContext.observe(villager);
+            dev.otectus.mcacrime.facility.JailerDuty.tick(villager);
         }
     }
 
@@ -92,6 +93,7 @@ public final class CrimeReactionTicker {
         // hold and an escort both describe the current few seconds, and a restart has no business
         // inheriting either.
         LawHold.clearAll();
+        dev.otectus.mcacrime.facility.JailerDuty.clearAll();
         dev.otectus.mcacrime.activity.CrimeActivityRegistry.clearAll();
         // Derived Townstead state goes with it: every entry describes a villager in a world that is
         // no longer loaded, and a second world in one session must read the companion again.

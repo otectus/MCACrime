@@ -58,6 +58,8 @@ Open **Options → Controls → Key Binds → MCA: Crime** to rebind any key.
 
 Everything about your server's **live** Karma rules, fines, recipes, and justice policies can be read in-game inside the **MCA: Crime Field Guide**.
 
+![Searchable in-game Law and Crime Field Guide open to the Restraints instructions chapter](/screenshots/docs/mca-crime/law-and-crime-field-guide.webp "In-game Field Guide teaches restraints, lockpicking, disguises, and patrol rules.")
+
 ```text
 [Book] + [Iron Nugget]   (Shapeless)  ->  1x Field Guide (mcacrime:field_guide)
 ```
@@ -67,6 +69,8 @@ Lost your copy, or playing on an older save? Run `/crime guide` (available to al
 ---
 
 ## First 10 Minutes Walkthrough
+
+![Heavy stone prison cellblock fitted with iron bar doors, restraint lockers, and guard signage](/screenshots/docs/mca-crime/prison-cellblock-ward.webp "Enforce village law with fortified jail cells, custody blocks, and intake desks.")
 
 1. **Check your initial standing:** Press `K` (**Open your record**) to open `CaseRegistryScreen` (browse **Village Docket**, **My Reports**, **My Record**, and **Jails & History**), or open your survival inventory and click the **Reputation Card** button below your player model. You start at `0` Karma (`Neutral` band) and `0` Heat.
 2. **Craft a Field Guide:** Combine a **Book** and **Iron Nugget** in any crafting grid (or run `/crime guide`) to inspect the active rules configured on your world.

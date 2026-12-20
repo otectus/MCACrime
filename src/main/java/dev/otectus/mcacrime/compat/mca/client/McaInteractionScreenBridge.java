@@ -103,6 +103,20 @@ public final class McaInteractionScreenBridge {
 
     @SubscribeEvent
     public static void onScreenInit(ScreenEvent.Init.Post event) {
+        Screen screen = event.getScreen();
+        String screenName = screen.getClass().getName();
+        Entity resident = isInteractScreen(screenName) ? findVillager(screen) : null;
+        boolean guard = resident != null && (dev.otectus.mcacrime.compat.mca.McaHandles.isMcaGuard(resident)
+                || dev.otectus.mcacrime.compat.McaCompat.getProfessionId(resident)
+                .filter(dev.otectus.mcacrime.job.CriminalProfessions.JAILER_ID::equals).isPresent());
+        if ((guard || screenName.endsWith(".mca.client.gui.BlueprintScreen"))
+                && McaCrimeConfig.clientLoaded() && McaCrimeConfig.CLIENT.showButtonOnMcaScreen.get()
+                || screen instanceof dev.otectus.mcacrime.client.screen.CaseRegistryScreen) {
+            event.addListener(Button.builder(dev.otectus.mcacrime.client.screen.PrisonScreen.label("title"),
+                    b -> net.minecraft.client.Minecraft.getInstance().setScreen(
+                            new dev.otectus.mcacrime.client.screen.PrisonScreen(screen)))
+                    .bounds(4, screen.height - 22, 108, 18).build());
+        }
         tryPlace(event.getScreen());
     }
 

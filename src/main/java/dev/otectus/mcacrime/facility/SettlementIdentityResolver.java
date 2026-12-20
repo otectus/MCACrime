@@ -118,6 +118,10 @@ public final class SettlementIdentityResolver {
             // First see if an existing settlement already links to this MCA ID or contains the MCA center.
             SettlementRecord matched = findBestMatch(existingInDim, mcaId, mcaCenter);
             if (matched != null) {
+                // A shifted centre cannot silently transfer a linked prison to another mayor.
+                if (matched.linkedMcaVillageId() != mcaId && store.jailsIn(dim).stream().anyMatch(j ->
+                        (matched.id().equals(j.settlementId()) || j.id().equals(matched.jailId()))
+                        && j.villageId() >= 0 && j.villageId() != mcaId)) continue;
                 boolean nowLive = pop >= 1;
                 boolean changed = matched.linkedMcaVillageId() != mcaId
                         || (matched.intakeDeferred() && nowLive)

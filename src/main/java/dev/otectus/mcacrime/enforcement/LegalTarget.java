@@ -73,9 +73,14 @@ public final class LegalTarget {
                 || maskedPursuit;
     }
 
+    /** Wanted, and not out on bail for exactly that (1.0.1). Any Heat gained since being let out counts again. */
+    public static boolean isWanted(ServerPlayer player) {
+        return CrimeState.isWanted(player) && !dev.otectus.mcacrime.facility.PrisonBailService.shelters(player);
+    }
+
     public static boolean isLegalTarget(ServerPlayer player) {
         return isLegalTarget(
-                CrimeState.isWanted(player),
+                isWanted(player),
                 CrimeState.getBand(player),
                 redTargetingAllowed(player),
                 isEscapedPrisoner(player),
@@ -100,7 +105,8 @@ public final class LegalTarget {
      * — being Wanted is a live pursuit, not a reputation.
      */
     public static boolean redTargetingAllowed(ServerPlayer player) {
-        return McaCrimeConfig.COMMON.redIsLegalTarget.get() && !redBandHiddenByMask(player);
+        return McaCrimeConfig.COMMON.redIsLegalTarget.get() && !redBandHiddenByMask(player)
+                && !dev.otectus.mcacrime.facility.PrisonBailService.shelters(player);
     }
 
     /**
@@ -148,7 +154,7 @@ public final class LegalTarget {
             return false;
         }
         boolean redOnly = CrimeState.getBand(player) == Band.RED
-                && !CrimeState.isWanted(player)
+                && !isWanted(player)
                 && !isEscapedPrisoner(player)
                 && !isHoldingCaptive(player)
                 && !isResistingArrest(player);
@@ -156,7 +162,7 @@ public final class LegalTarget {
         // they cannot name is chasing a suspicion, and whether a suspicion is a death sentence is a
         // server's choice. When both soft bases hold, both switches have to be on.
         boolean maskedOnly = isMaskedPursuit(player)
-                && !CrimeState.isWanted(player)
+                && !isWanted(player)
                 && !isEscapedPrisoner(player)
                 && !isHoldingCaptive(player)
                 && !isResistingArrest(player);
@@ -222,7 +228,7 @@ public final class LegalTarget {
     /** The lang key explaining the primary reason a player is a Legal Target — for the §10.3 "why a guard attacks" message. */
     public static String primaryReasonKey(ServerPlayer player) {
         return basisOf(
-                CrimeState.isWanted(player),
+                isWanted(player),
                 CrimeState.getBand(player) == Band.RED && redTargetingAllowed(player),
                 isEscapedPrisoner(player),
                 isHoldingCaptive(player),

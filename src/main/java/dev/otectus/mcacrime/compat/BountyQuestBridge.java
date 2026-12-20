@@ -23,6 +23,10 @@ public interface BountyQuestBridge {
     /** Whether a live quest integration is behind this bridge. */
     boolean available();
 
+    default void prisonWork(net.minecraft.server.level.ServerPlayer player, String signal) {}
+
+    default void reconcilePrisons(net.minecraft.server.MinecraftServer server) {}
+
     /** A contract was posted. The bridge may present it; the reward is not its to pay. */
     void publish(BountyContract contract);
 

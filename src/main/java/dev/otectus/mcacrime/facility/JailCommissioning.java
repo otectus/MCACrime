@@ -66,6 +66,7 @@ public final class JailCommissioning {
     static void clearRuntimeCaches() {
         levelCursor = 0;
         settlementCursor = 0;
+        PrisonWatch.clear();
     }
 
     /**
@@ -102,6 +103,9 @@ public final class JailCommissioning {
                 }
             }
         }
+        // Provisioning is one-shot. MCA can recognise a new prison long after a settlement is provisioned.
+        long clock = server.overworld().getGameTime();
+        PrisonWatch.tick(server, store, clock);
         if ((!autoOn && !backfillOn) || activeLevel == null || !store.hasCapacityForNewJail()) {
             return;
         }
@@ -164,25 +168,16 @@ public final class JailCommissioning {
             Object village = McaHandles.village(level, rec.linkedMcaVillageId());
             if (village != null) {
                 buildings = McaHandles.villageBuildings(village);
-                for (McaHandles.BuildingView building : buildings) {
-                    if (!"prison".equals(building.type())) continue;
-                    PermanentJails.Registration adopted = PermanentJails.register(level, building.min(), building.max(),
-                            "prison", PermanentJail.Origin.MCA_PRISON);
-                    if (adopted.jail() != null) {
-                        PermanentJail tagged = adopted.jail().withSettlementMetadata(rec.id(), rec.styleId(),
-                                "mca_prison", rec.abandoned(), rec.intakeDeferred());
-                        store.put(tagged);
-                        store.markProvisioned(rec.id());
-                        if (rec.linkedMcaVillageId() >= 0) {
-                            store.markProvisioned(PermanentJails.villageKey(rec.dimension(), rec.linkedMcaVillageId()));
-                        }
-                        store.putSettlement(rec.withJail(tagged.id(), SettlementRecord.Status.ADOPTED, now));
-                        McaCrime.LOGGER.info("MCA: Crime adopted existing MCA prison for settlement {} at {}",
-                                rec.id(), tagged.entrance());
-                        return;
-                    }
+                for (var rooms : PrisonWatch.candidates(store, rec.dimension(), rec.linkedMcaVillageId(), buildings)) {
+                    if (PrisonWatch.register(level, store, rec, rec.linkedMcaVillageId(), rooms, now) != null) return;
                 }
             }
+        }
+
+        if (buildings.stream().anyMatch(b -> "prison".equals(b.type())
+                && !store.excluded(rec.dimension(), b.min(), b.max(), false))) {
+            store.putSettlement(rec.withStatus(SettlementRecord.Status.PENDING, "prison_review", now + 1200L, now));
+            return;
         }
 
         // Resolve datapack rules, effective radius & templates (including real structure tags)
@@ -334,15 +329,17 @@ public final class JailCommissioning {
         List<McaHandles.BuildingView> buildings = village == null ? List.of() : McaHandles.villageBuildings(village);
         String villageKey = villageId < 0 ? null : PermanentJails.villageKey(level.dimension().location(), villageId);
 
-        for (McaHandles.BuildingView building : buildings) {
-            if (!"prison".equals(building.type())) continue;
-            PermanentJails.Registration adopted = PermanentJails.register(level, building.min(), building.max(),
-                    name.isEmpty() ? "prison" : name, PermanentJail.Origin.MCA_PRISON);
+        for (var rooms : PrisonWatch.candidates(store, level.dimension().location(), villageId, buildings)) {
+            var adopted = PermanentJails.adopt(level, villageId, rooms, name.isEmpty() ? "prison" : name);
             if (adopted.jail() != null) {
                 if (villageKey != null) store.markProvisioned(villageKey);
                 return new Outcome(adopted.jail(), Refusal.NONE);
             }
         }
+
+        if (buildings.stream().anyMatch(b -> "prison".equals(b.type())
+                && !store.excluded(level.dimension().location(), b.min(), b.max(), false)))
+            return new Outcome(null, Refusal.UNANSWERABLE);
 
         long now = level.getGameTime();
         SettlementRecord resolved = SettlementIdentityResolver.resolveForPosition(level, store, center).orElse(null);
@@ -609,7 +606,8 @@ public final class JailCommissioning {
             BlockPos doorW = tpl.transform(cs.doorLower(), origin, outwardFacing);
             BlockPos minW = tpl.transform(cs.min(), origin, outwardFacing);
             BlockPos maxW = tpl.transform(cs.max(), origin, outwardFacing);
-            slots.add(new PermanentJail.Slot(i, standW, doorW, true, minW, maxW));
+            slots.add(new PermanentJail.Slot(i, standW, doorW, true, minW, maxW,
+                    tpl.transform(cs.bunkFoot(), origin, outwardFacing)));
         }
 
         BlockPos entranceWorld = tpl.transform(tpl.releasePoint(), origin, outwardFacing);

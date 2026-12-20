@@ -331,7 +331,7 @@ cooldowns, and finite accounts.
 /crime debug capitals                        the MCA Capitals binding and this village (level 2)
 /crime guard list                            every guard commission                 (level 2)
 /crime npccrime status                       serious NPC crime episodes running now  (level 2)
-/crime facility jails                        permanent jails and their cells        (level 2)
+/crime facility jails                        current jails and their cells          (level 2)
 
 /crime validate                              run config validation                  (level 3)
 /crime reload                                reload datapack crime definitions       (level 3)
@@ -517,3 +517,7 @@ package root still has to be verified in a production-style instance.
 ## Licence
 
 GPL-3.0-only, because this mod links against MCA Reborn's internals. See [LICENSE.md](LICENSE.md).
+
+### Permanent jail registry in 1.0.1
+
+`/crime facility jails` hides retired records. Scripts that need every registration should use `/crime facility jails all` and request subsequent pages explicitly. Use `inspect <id>` for one site or `inspect` for active sites in this dimension. See [commands](docs/COMMANDS.md) and [intake and restoration](docs/CUSTODY_JAIL_AND_DEVICES.md#managing-permanent-registrations-in-101).

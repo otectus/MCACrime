@@ -209,7 +209,16 @@ public final class JailService {
         dev.otectus.mcacrime.engine.CrimeState.flushDeferredHeat(player);
         // Arrest membership is already frozen. A direct administrative jailing assesses here once.
         bindSentence(player, jail.getSentenceId());
-        ensureJailCustody(player, jail);
+        if (ensureJailCustody(player, jail)) {
+            // An administrative intake can create custody after its assessment. Link that exact term
+            // without reassessing any charges or rewriting an existing custody identity.
+            var world = CrimeWorldData.get(player.getServer());
+            var booked = world.getCustody(player.getUUID());
+            if (booked != null && booked.getSentenceId() == null && booked.isLawful()) {
+                booked.setSentenceId(jail.getSentenceId());
+                world.setDirty();
+            }
+        }
         jail.setLegacyBound(true); // an empty assessment is final too; never infer later crimes on login
         if (player.getServer() != null) {
             dev.otectus.mcacrime.news.CrimeNewsService.onPrisonerImprisoned(
@@ -300,7 +309,14 @@ public final class JailService {
         if (nearest.isPresent()) {
             return nearest;
         }
-        return configFallbackAnchor();
+        return allowedFallback(player.getServer());
+    }
+
+    /** Check the current admission policy before using a configured coordinate for a new placement. */
+    public static Optional<JailAnchor> allowedFallback(@Nullable MinecraftServer server) {
+        if (server == null) return Optional.empty();
+        return configFallbackAnchor().filter(anchor ->
+                !dev.otectus.mcacrime.facility.PermanentJails.blocksFallback(server, anchor.dim(), anchor.pos()));
     }
 
     /**
@@ -444,6 +460,12 @@ public final class JailService {
         }
         CrimeNetwork.sendSelfStatus(player);
         player.sendSystemMessage(Component.translatable(messageKey == null ? releaseKey(reason) : messageKey));
+        if (server != null && finishedSentenceId != null && reason != ReleaseReason.EXECUTED) {
+            dev.otectus.mcacrime.incident.IncidentNotifications.safely(() ->
+                    dev.otectus.mcacrime.news.CrimeNewsService.justiceNotice(server, player.getUUID(),
+                            finishedSentenceId, "release", "receipt", server.overworld().getGameTime() + 168000L,
+                            true, Component.translatable(messageKey == null ? releaseKey(reason) : messageKey), finishedSentenceId.toString()));
+        }
     }
 
     /**
@@ -507,6 +529,7 @@ public final class JailService {
             case BAILED -> "mcacrime.jail.released.bailed";
             case INVALID_JAIL -> "mcacrime.jail.released.invalid";
             case CELL_RECLAIMED -> "mcacrime.jail.released.cell_reclaimed";
+            case BAIL_HEARING -> "mcacrime.jail.released.bail_hearing";
             // Said to nobody in practice -- a player who has just been executed is dead and this
             // message is sent to the living -- but enumerated rather than defaulted, so the coverage
             // test names it and a future path that does reach it says something true (§3.19).

@@ -96,7 +96,7 @@ public final class CivicWorkHandlers {
     /** Lapses expired contracts and renews the claims on NPCs currently on duty. */
     @SubscribeEvent
     public static void onServerTick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || !CivicWorkService.enabled()) {
+        if (event.phase != TickEvent.Phase.END || !CivicWorkService.enabled(CivicTask.PRISON_REPAIR)) {
             return;
         }
         MinecraftServer server = event.getServer();

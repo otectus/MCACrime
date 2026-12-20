@@ -9,7 +9,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -37,6 +36,7 @@ public final class GuardEvents {
             MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
             if (server != null) {
                 GuardService.tick(server);
+                dev.otectus.mcacrime.compat.McaQuestsBridge.get().reconcilePrisons(server);
             }
         }
     }
@@ -82,12 +82,10 @@ public final class GuardEvents {
         }
     }
 
-    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.LOWEST)
-    public static void onOfficerDeath(LivingDeathEvent event) {
-        if (event.getEntity() instanceof ServerPlayer player
-                && !dev.otectus.mcacrime.compat.ReviveCompat.downed(player)) {
-            GuardService.onOfficerDeath(player);
-        }
+    public static void confirmedDeath(net.minecraft.world.entity.LivingEntity victim) {
+        if (victim instanceof net.minecraft.world.entity.npc.Villager resident)
+            dev.otectus.mcacrime.facility.PrisonStaffing.died(resident);
+        if (victim instanceof ServerPlayer player) GuardService.onOfficerDeath(player);
     }
 
     /**

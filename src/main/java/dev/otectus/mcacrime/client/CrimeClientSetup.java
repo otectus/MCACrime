@@ -87,6 +87,7 @@ public final class CrimeClientSetup {
 
         @SubscribeEvent
         public static void onClientSetup(FMLClientSetupEvent event) {
+            event.enqueueWork(dev.otectus.mcacrime.client.compat.JusticeConversations::install);
             // Item guidance expands while Shift is held (0.8.0). The check is client-only, so the common
             // tooltip helper is handed it here rather than naming Screen itself.
             dev.otectus.mcacrime.help.TooltipHelp.installExpandedCheck(

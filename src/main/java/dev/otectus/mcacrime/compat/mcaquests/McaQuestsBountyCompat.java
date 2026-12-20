@@ -90,9 +90,44 @@ public final class McaQuestsBountyCompat implements BountyQuestBridge {
             return;
         }
         BountyObjective.type = McaQuestsApi.registerObjective(OBJECTIVE_ID, BountyObjective.CODEC);
+        PrisonObjective.register();
         instance = new McaQuestsBountyCompat();
         MinecraftForge.EVENT_BUS.register(instance);
         McaQuestsBridge.setImplementation(instance);
+    }
+
+    @Override
+    public void prisonWork(ServerPlayer player, String signal) {
+        try {
+            QuestManager.notifyExternalObjective(player, McaCrime.id(signal), null);
+        } catch (RuntimeException | LinkageError error) {
+            McaCrime.LOGGER.warn("Could not report {} to MCA: Quests", signal, error);
+        }
+    }
+
+    @Override
+    public void reconcilePrisons(MinecraftServer server) {
+        if (server.getTickCount() % 100 != 0) return;
+        try {
+            for (var player : server.getPlayerList().getPlayers()) {
+                var data = QuestCapabilities.get(player).orElse(null);
+                if (data == null) continue;
+                for (var active : List.copyOf(data.active())) {
+                    if (!active.questId().getNamespace().equals("mcacrime")
+                            || !active.questId().getPath().startsWith("prison_")) continue;
+                    var base = QuestDefinitions.resolve(active.questId()).orElse(null);
+                    if (base == null) continue;
+                    var def = active.resolve(base);
+                    if (def.objectives().size() == 1 && def.objectives().get(0) instanceof PrisonObjective work
+                            && work.id.equals(active.questId()) && !work.isSatisfied(player, active.progress(0))
+                            && !work.eligible(player)) {
+                        new QuestHolder(player, data, base).fail(active);
+                    }
+                }
+            }
+        } catch (RuntimeException | LinkageError error) {
+            McaCrime.LOGGER.debug("Could not refresh prison work", error);
+        }
     }
 
     @Override

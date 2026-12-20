@@ -230,7 +230,7 @@ public final class CrimeIntegrationHooks {
                 && !CrimeWorldData.get(server).hasPendingOperation(view.id(), IntegrationTargets.ACTION_CREATE)) {
             return;
         }
-        Optional<String> status = CrimeIncidentMapping.statusFor(entry.resolution(),
+        Optional<String> status = CrimeIncidentMapping.statusForEntry(entry,
                 McaCrimeConfig.COMMON.fineResolutionStatus.get(),
                 McaCrimeConfig.COMMON.servedResolutionStatus.get());
         if (status.isEmpty()) {

@@ -43,7 +43,47 @@ public final class McaJusticeMixinPlugin implements IMixinConfigPlugin, Opcodes 
             return supported;
         } catch (Exception failure) { if (DEGRADED.add(target)) LOGGER.warn("MCA native justice probe failed for {}", target, failure); return false; }
     }
+    private static final String BLUEPRINT = "dev/otectus/mcacrime/compat/mca/BlueprintChanges";
+    private static final String POSITION = "Lnet/minecraft/core/BlockPos;";
+    /** Methods of MCA's village manager that end in a building edit. Each release has a subset. */
+    private static final Set<String> EDITS = Set.of("processBuilding", "commitBuilding", "processExternalBuilding",
+            "finalizeVillageMutation", "cleanupOrFinalizeVillage", "refreshBuildings", "removeStructure", "merge");
+
+    /** 1.0.1: the argument that says which village an edit touched, or -1. */
+    private static int editHint(ClassNode node, MethodNode method) {
+        if ((method.access & (ACC_STATIC | ACC_ABSTRACT | ACC_SYNTHETIC)) != 0 || !EDITS.contains(method.name)) return -1;
+        String village = node.name.substring(0, node.name.length() - "Manager".length());
+        int local = 1;
+        for (var type : org.objectweb.asm.Type.getArgumentTypes(method.desc)) {
+            if (type.getDescriptor().equals(POSITION) || type.getDescriptor().equals("L" + village + ";")) return local;
+            local += type.getSize();
+        }
+        return -1;
+    }
+
+    private static boolean villageEdit(MethodNode method) {
+        return (method.access & (ACC_STATIC | ACC_ABSTRACT)) == 0 && (method.name.equals("removeBuilding") && method.desc.equals("(I)V")
+                || method.name.equals("publishBuildingMutation") && method.desc.equals("(Ljava/lang/Runnable;)V")
+                || method.name.equals("removeExternalBuilding") && method.desc.equals("(I)Z"));
+    }
+
+    private static void reportEdits(ClassNode node, MethodNode method) {
+        boolean manager = node.name.endsWith("/VillageManager");
+        int hint = manager ? editHint(node, method) : villageEdit(method) ? 0 : -1;
+        if (hint < 0) return;
+        for (var insn : method.instructions.toArray()) {
+            if (insn.getOpcode() != RETURN && insn.getOpcode() != ARETURN && insn.getOpcode() != IRETURN) continue;
+            InsnList code = new InsnList();
+            code.add(new VarInsnNode(ALOAD, 0)); code.add(new VarInsnNode(ALOAD, hint));
+            code.add(new MethodInsnNode(INVOKESTATIC, BLUEPRINT, "touched", "(Ljava/lang/Object;Ljava/lang/Object;)V", false));
+            method.instructions.insertBefore(insn, code);
+        }
+    }
+
     public static boolean supported(ClassNode node) {
+        if (node.name.endsWith("/VillageManager")) return node.methods.stream().anyMatch(m ->
+                m.name.equals("processBuilding") && m.desc.startsWith("(" + POSITION) && editHint(node, m) == 1);
+        if (node.name.endsWith("/world/data/Village")) return node.methods.stream().anyMatch(McaJusticeMixinPlugin::villageEdit);
         if (node.name.endsWith("/VillagerEntityMCA")) {
             return node.methods.stream().anyMatch(m -> hurtSite(m))
                     && node.methods.stream().anyMatch(m -> deathSite(m));
@@ -97,6 +137,10 @@ public final class McaJusticeMixinPlugin implements IMixinConfigPlugin, Opcodes 
     public static void transform(ClassNode node) {
         for (MethodNode method : List.copyOf(node.methods)) {
             method.maxStack += 3;
+            if (node.name.endsWith("/VillageManager") || node.name.endsWith("/world/data/Village")) {
+                reportEdits(node, method);
+                continue;
+            }
             if (node.name.endsWith("/VillagerEntityMCA")) {
                 if (hurtSite(method)) {
                     for (var insn : method.instructions.toArray()) if (insn instanceof MethodInsnNode call && call.name.equals("modHearts") && call.desc.equals("(I)V"))

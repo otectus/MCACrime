@@ -196,6 +196,10 @@ public final class ArrestService {
             sentence = SentenceCalculator.afterSurrender(sentence, c.surrenderSentenceReductionPct.get());
         }
         sentence = Math.min(c.maxJailCommandTicks.get(), modifiedSentenceTicks(sentence, assessed));
+        if (!JailService.isJailed(player)) {
+            sentence = dev.otectus.mcacrime.economy.RepeatSentencing.apply(CrimeWorldData.get(server),
+                    player.getUUID(), assessed, level.getGameTime(), sentence);
+        }
         if (decree != null) {
             // A decree's term is the Crown's, and is the floor however the arrest came about (0.7.8).
             sentence = Math.max(sentence, Math.min(c.maxJailCommandTicks.get(),
@@ -371,16 +375,21 @@ public final class ArrestService {
     /**
      * Where this arrest is going, in strict priority order.
      *
-     * <p>An operator-assigned jail always wins: somebody built it and pointed the mod at it, and
-     * raising a cage next to it would be the mod overruling a decision that was already made. Only when
-     * there is no jail at all does the mod build, and only then does it fall back to the config
-     * coordinate — which is disabled by default and exists for servers that want a fixed destination
-     * without a structure.
+     * Permanent intake follows the world policy. Legacy worlds retain assignment and anchor priority.
      */
     @Nullable
     private static JailAnchor resolveDestination(MinecraftServer server, ServerLevel level,
                                                  ServerPlayer player, @Nullable LivingEntity responder,
                                                  UUID sentenceId) {
+        // A free cell in this village's permanent jail (0.8.0 review E2/E4), reserved now so two arrests cannot
+        // walk to one cell. Under the legacy policy this answers nothing and the old order applies unchanged.
+        var permanent = dev.otectus.mcacrime.facility.PermanentJails.reserve(level, player.getUUID(), sentenceId,
+                responder == null ? player.blockPosition() : responder.blockPosition());
+        if (permanent.isPresent()) {
+            return permanent.get().anchor();
+        }
+        if (dev.otectus.mcacrime.facility.PermanentJails.policy(server)
+                == dev.otectus.mcacrime.facility.JailProvisioning.PERMANENT_ONLY) return null;
         double ceiling = McaCrimeConfig.COMMON.jailAssignedMaxDistance.get();
         JailRegistry.Destination automatic = JailRegistry.automatic(player, ceiling).orElse(null);
         if (automatic != null && (automatic.anchor() == null
@@ -407,13 +416,6 @@ public final class ArrestService {
                 return manual;
             }
         }
-        // A free cell in this village's permanent jail (0.8.0 review E2/E4), reserved now so two arrests cannot
-        // walk to one cell. Under the legacy policy this answers nothing and the old order applies unchanged.
-        var permanent = dev.otectus.mcacrime.facility.PermanentJails.reserve(level, player.getUUID(), sentenceId,
-                responder == null ? player.blockPosition() : responder.blockPosition());
-        if (permanent.isPresent()) {
-            return permanent.get().anchor();
-        }
         HoldingCell existing = HoldingCellService.existingFor(server, player.getUUID());
         if (existing != null) {
             boolean usableHere = level.dimension().location().equals(existing.dim())
@@ -439,7 +441,7 @@ public final class ArrestService {
         // Last: the configured fixed destination. This branch is why an arrest used to be refused on a
         // server that had jailFallbackEnabled on and buildHoldingCell off -- /crime jail could reach it
         // and the arrest path could not, so surrender did nothing while the command worked.
-        return JailService.configFallbackAnchor().orElse(null);
+        return JailService.allowedFallback(server).orElse(null);
     }
 
     /**
@@ -454,7 +456,7 @@ public final class ArrestService {
         // The assessment already checked testimony against live cases. A stale report is not a charge.
         return ChallengeBasis.hasBasis(charges, false,
                 LegalTarget.isEscapedPrisoner(player), LegalTarget.isHoldingCaptive(player),
-                CrimeState.isWanted(player), LegalTarget.isResistingArrest(player));
+                LegalTarget.isWanted(player), LegalTarget.isResistingArrest(player));
     }
 
     /**
@@ -491,7 +493,7 @@ public final class ArrestService {
             HoldingCell cell = HoldingCellService.existingFor(server, player.getUUID());
             anchor = cell != null ? cell.toAnchor()
                     : JailRegistry.nearestTo(player, McaCrimeConfig.COMMON.jailAssignedMaxDistance.get())
-                            .orElse(JailService.configFallbackAnchor().orElse(null));
+                            .orElse(JailService.allowedFallback(server).orElse(null));
         }
         boolean anchorResolves = anchor != null
                 && JailService.resolveLevel(server, anchor.dim()) != null;

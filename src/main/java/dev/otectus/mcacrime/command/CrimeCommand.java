@@ -119,6 +119,11 @@ public final class CrimeCommand {
                 .then(DeviceCommand.tree())
                 .then(GuideCommand.tree())
                 .then(GuardCommand.tree())
+                .then(dev.otectus.mcacrime.facility.JusticeDialogue.tree())
+                .then(dev.otectus.mcacrime.economy.FineHelp.tree())
+                .then(dev.otectus.mcacrime.ledger.PetitionCommand.tree())
+                .then(dev.otectus.mcacrime.facility.PrisonVisits.tree())
+                .then(dev.otectus.mcacrime.facility.PrisonBailService.tree())
                 .then(NpcCrimeCommand.tree())
                 .then(EvidenceCommand.tree())
                 .then(RecoveryCommand.tree())
@@ -282,7 +287,9 @@ public final class CrimeCommand {
                 .then(JailFacilityCommand.attach(Commands.literal("facility"))
                         .requires(src -> src.hasPermission(2))
                         .then(Commands.literal("list")
-                                .executes(ctx -> facilityList(ctx, null))
+                                 .executes(ctx -> JailFacilityCommand.combined(ctx, ctx.getSource().getEntity() == null, 1))
+                                .then(JailFacilityCommand.scope("here", false))
+                                .then(JailFacilityCommand.scope("all", true))
                                 .then(Commands.argument("role", StringArgumentType.word())
                                         .executes(ctx -> facilityList(ctx,
                                                 StringArgumentType.getString(ctx, "role")))))
@@ -1691,6 +1698,7 @@ public final class CrimeCommand {
     private static int facilityRemove(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         CommandSourceStack source = ctx.getSource();
         String id = StringArgumentType.getString(ctx, "id");
+        if (JailFacilityCommand.permanentRemovalConflict(ctx, id)) return 0;
         var facility = dev.otectus.mcacrime.facility.CrimeFacilityService
                 .byId(source.getServer(), id).orElse(null);
         if (facility == null) {
@@ -1916,7 +1924,10 @@ public final class CrimeCommand {
     private static String serviceState() {
         boolean on = dev.otectus.mcacrime.civic.CivicWorkService.enabled();
         return "community service: " + (on ? "on" : "off")
-                + " (townstead.communityService), work suspension "
+                + " (townstead.communityService), prison repairs "
+                + (dev.otectus.mcacrime.civic.CivicWorkService.enabled(
+                        dev.otectus.mcacrime.civic.CivicTask.PRISON_REPAIR) ? "on" : "off")
+                + ", work suspension "
                 + TownsteadDiagnostics.describe(
                         dev.otectus.mcacrime.compat.TownsteadCapability.WORK_SUSPENSION)
                 + ", coordination " + TownsteadDiagnostics.describe(

@@ -8,6 +8,8 @@ Beyond open street violence, **MCA: Crime** provides high-security locks and cou
 
 Protect your own chests against thieving villagers—or risk cracking locked blocks yourself.
 
+![Interactive Lockpicking screen picking mechanical chest tumblers using a Lockpick](/screenshots/docs/mca-crime/safe-lockpicking-minigame.webp "Break into locked coffers and restraints through the tumbler lockpicking minigame.")
+
 ### Securable Blocks (`#mcacrime:lockable_blocks`)
 
 Out of the box, padlocks protect **Safes**, **Cell Doors**, chests, barrels, fence gates, doors, trapdoors, anvils, storage blocks, furnaces/blast furnaces/smokers, crafting tables, enchanting tables, hoppers, dispensers, droppers, shulker boxes, and brewing stands. Locked vanilla containers and **Safes** enforce lock rules on Forge and NeoForge `IItemHandler` capabilities (including brewing stands, base containers, and NeoForge cached block inventory handlers) as well as hopper transfers and explosions, blocking pipes, automation, and unauthorized extraction while shut.
@@ -32,6 +34,8 @@ Out of the box, padlocks protect **Safes**, **Cell Doors**, chests, barrels, fen
 
 Craft and customize disguises at the **Mask Station** (`mcacrime:mask_station`, also the villager workstation for the **Thief** profession!).
 
+![Display rack of crafted animal, monster, and cloth disguise masks beside a Mask Station](/screenshots/docs/mca-crime/disguise-masks-and-workbench.webp "Wear crafted masks to hide your identity from village witnesses while committing crimes.")
+
 ```text
 Mask Station:   S L S / P C P / P P P
   S = String, L = Leather, P = #minecraft:planks, C = Clay Ball
@@ -40,6 +44,8 @@ Mask Station:   S L S / P C P / P P P
 ### All 16 Mask Styles (4 Material Families)
 
 All 16 masks equip in the head slot (`0` armor, non-enchantable), suppress villager/player witness identification (`maskHidesIdentityFromWitnesses = true`), hide nametags (`maskHidesNameTag = true` on client), prevent MCA heart/relationship loss on assault/tragedy while anonymous, and **defer Heat** (`maskDefersHeat = true`). All styles are dyeable at the Mask Station (slot 3 dye input) or crafting grid (`272+` color variants!) and washable in a **Water Cauldron**.
+
+![Mask Station GUI crafting themed disguise masks from dye and cloth components](/screenshots/docs/mca-crime/mask-station-crafting-screen.webp "Custom Mask Station interface for crafting and styling disguise masks.")
 
 | Family | Wear (Durability) | Mask Station Craft Cost | Restyle Cost | Available Mask Styles |
 |---|---|---|---|---|
@@ -95,6 +101,8 @@ When `npccrime.enableNpcCrime` (world gamerule `mcaCrimeSeriousNpcCrime`, defaul
 ## Player Guard Service & Bounties
 
 Players with good standing (or recruited directly by settlement leadership) can enlist in the **Player Guard Service** without needing OP permissions:
+
+![Guard Badge duty HUD guiding the player along illuminated Town Square patrol checkpoints](/screenshots/docs/mca-crime/guard-patrol-waypoint-hud.webp "Sign onto Village Guard service to run timed patrol routes and earn lawful rewards.")
 
 - **Join & Duty:** Speak to an MCA Guard (`Crime…` → **Guard Service**) or use `/crime guard join`, toggle shifts with `/crime guard duty on|off`, and resign with `/crime guard leave`.
 - **Guard Board (`/crime guard board`):** Browse live village assignments (`patrol` routes, `escort`, `rescue`, `wanted` bounty hunts), accept one with `/crime guard accept <task>`, track active patrol waypoints with `/crime guard ping`, or reroll with `/crime guard reroll`.

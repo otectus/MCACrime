@@ -125,7 +125,8 @@ public final class DeviceActions {
         } else {
             hurt = target.hurt(source, lethal);
         }
-        boolean dead = hurt && !target.isAlive();
+        boolean dead = hurt && !target.isAlive()
+                && dev.otectus.mcacrime.detect.DamageIncidentService.confirmedStrike(level, target, source);
         if (!lawful) {
             return dead ? Outcome.KILLED : hurt ? Outcome.SURVIVED : Outcome.NO_EFFECT;
         }

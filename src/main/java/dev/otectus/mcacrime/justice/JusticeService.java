@@ -56,7 +56,7 @@ public final class JusticeService {
         Settings settings = Settings.resolve(level.getServer());
         if (!dev.otectus.mcacrime.api.jurisdiction.JurisdictionPolicies.allowsSharedReports(evidence))
             settings = new Settings(settings.observations(), false, settings.confidence());
-        boolean wanted = CrimeState.isWanted(player)
+        boolean wanted = LegalTarget.isWanted(player)
                 && dev.otectus.mcacrime.api.jurisdiction.JurisdictionPolicies.allowsStandaloneWanted(evidence);
         // A royal decree is local by construction: it names one village, and only that village's guards
         // act on it (0.7.8). Read through the decree service, which asks MCA Capitals whether it still
@@ -134,7 +134,10 @@ public final class JusticeService {
         }
         List<CrimeRecord> cases = new ArrayList<>();
         EnumSet<LegalDecision.Basis> basis = EnumSet.noneOf(LegalDecision.Basis.class);
+        // Out on bail: the charges of that term wait for the hearing. Anything new does not.
+        var bail = data.store(dev.otectus.mcacrime.facility.PrisonRecords.class).released(offender);
         for (CrimeRecord record : data.actionableFor(offender)) {
+            if (bail != null && bail.covers(record.id())) continue;
             if (!dev.otectus.mcacrime.config.LawOverrides.flag(record.type(), "guard", true)) continue;
             // Count-only evidence mode cannot turn a concealed identity into a public one.
             if ("true".equals(record.context().get(dev.otectus.mcacrime.ledger.CrimeContext.MASKED))) {

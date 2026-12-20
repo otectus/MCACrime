@@ -111,6 +111,7 @@ public final class McaHandles {
     private static final MethodHandle H_HEARTS = R.handle(McaBinding.GET_HEARTS);
     private static final MethodHandle H_HOME_VILLAGE = R.handle(McaBinding.GET_HOME_VILLAGE);
     private static final MethodHandle H_VILLAGE_ID = R.handle(McaBinding.VILLAGE_GET_ID);
+    private static final MethodHandle H_RANK = R.handle(McaBinding.TASKS_RANK);
     private static final MethodHandle H_VILLAGE_NAME = R.handle(McaBinding.VILLAGE_GET_NAME);
     private static final MethodHandle H_VILLAGE_MANAGER = R.handle(McaBinding.VILLAGE_MANAGER_GET);
     private static final MethodHandle H_VILLAGE_BY_ID = R.handle(McaBinding.VILLAGE_MANAGER_GET_OR_EMPTY);
@@ -119,6 +120,7 @@ public final class McaHandles {
     private static final MethodHandle H_BUILDING_POS0 = R.handle(McaBinding.BUILDING_GET_POS0);
     private static final MethodHandle H_BUILDING_POS1 = R.handle(McaBinding.BUILDING_GET_POS1);
     private static final MethodHandle H_BUILDING_TYPE = R.handle(McaBinding.BUILDING_GET_TYPE);
+    private static final MethodHandle H_BUILDING_STRUCTURE = R.handle(McaBinding.BUILDING_GET_STRUCTURE);
     private static final MethodHandle H_VILLAGE_AT = R.handle(McaBinding.VILLAGE_MANAGER_AT_POSITION);
     private static final MethodHandle H_VILLAGE_RESIDENTS = R.handle(McaBinding.VILLAGE_GET_RESIDENTS);
     private static final MethodHandle H_VILLAGE_POPULATION = R.handle(McaBinding.VILLAGE_GET_POPULATION);
@@ -238,6 +240,17 @@ public final class McaHandles {
      * cached at world load would go stale the first time somebody used it; this runs when a screen
      * opens, not in any tick loop.
      */
+    public static boolean managesVillage(ServerPlayer player, int villageId) {
+        Object village = village(player.serverLevel(), villageId);
+        if (village == null || !isRealVillage(village) || villageIdOf(village) != villageId) return false;
+        try {
+            Object rank = H_RANK.invoke(village, player);
+            return rank instanceof Enum<?> value && ("MAYOR".equals(value.name()) || "MONARCH".equals(value.name()));
+        } catch (Throwable unavailable) {
+            return false;
+        }
+    }
+
     public static Optional<String> villageName(Object serverLevel, int villageId) {
         if (serverLevel == null || villageId < 0) {
             return Optional.empty();
@@ -259,7 +272,12 @@ public final class McaHandles {
     // --- village geometry (0.8.0 review) -------------------------------------------------------------
 
     /** One MCA building as plain values: its type and its inclusive box. */
-    public record BuildingView(int id, String type, net.minecraft.core.BlockPos min, net.minecraft.core.BlockPos max) {
+    public record BuildingView(int id, String type, net.minecraft.core.BlockPos min, net.minecraft.core.BlockPos max,
+                               int structure) {
+        public BuildingView(int id, String type, net.minecraft.core.BlockPos min, net.minecraft.core.BlockPos max) {
+            this(id, type, min, max, -1);
+        }
+
         public boolean contains(net.minecraft.core.BlockPos pos) {
             return pos.getX() >= min.getX() && pos.getX() <= max.getX() && pos.getY() >= min.getY()
                     && pos.getY() <= max.getY() && pos.getZ() >= min.getZ() && pos.getZ() <= max.getZ();
@@ -312,12 +330,35 @@ public final class McaHandles {
                         new net.minecraft.core.BlockPos(Math.min(p0.getX(), p1.getX()), Math.min(p0.getY(), p1.getY()),
                                 Math.min(p0.getZ(), p1.getZ())),
                         new net.minecraft.core.BlockPos(Math.max(p0.getX(), p1.getX()), Math.max(p0.getY(), p1.getY()),
-                                Math.max(p0.getZ(), p1.getZ()))));
+                                Math.max(p0.getZ(), p1.getZ())), structureOf(building)));
             }
         } catch (RuntimeException concurrentChange) {
             return List.copyOf(out);
         }
         return out;
+    }
+
+    private static int structureOf(Object building) {
+        if (!R.has(McaBinding.BUILDING_GET_STRUCTURE)) return -1;
+        try {
+            return (int) H_BUILDING_STRUCTURE.invoke(building);
+        } catch (Throwable unreadable) {
+            return -1;
+        }
+    }
+
+    /** The level whose MCA village manager this is, or null. */
+    @javax.annotation.Nullable
+    public static net.minecraft.server.level.ServerLevel levelOf(net.minecraft.server.MinecraftServer server, Object manager) {
+        if (server == null || manager == null || !R.has(McaBinding.VILLAGE_MANAGER_GET)) return null;
+        for (var level : server.getAllLevels()) {
+            try {
+                if (H_VILLAGE_MANAGER.invoke(level) == manager) return level;
+            } catch (Throwable unavailable) {
+                return null;
+            }
+        }
+        return null;
     }
 
     // --- village population (guard top-up) ------------------------------------------------------

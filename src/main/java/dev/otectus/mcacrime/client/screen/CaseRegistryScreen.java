@@ -200,6 +200,17 @@ public final class CaseRegistryScreen extends Screen {
                 b -> toggleCategory(CrimeNewsData.CAT_OUTCOMES)));
         catOutcomesBtn.setTooltip(Tooltip.create(Component.translatable("gui.mcacrime.cases.news_cat.outcomes.tip")));
 
+        int actionWidth = (panelW - 2 * padX - 150) / 2;
+        for (int index = 0; index < 2; index++) {
+            String command = index == 0 ? "visit" : "petition";
+            addRenderableWidget(themedBtn(panelLeft + padX + 148 + index * (actionWidth + 2), newsY, actionWidth, 15,
+                    Component.translatable("gui.mcacrime.cases." + command), b -> {
+                        if (minecraft == null || minecraft.player == null) return;
+                        minecraft.player.connection.sendCommand("crime " + command);
+                        minecraft.setScreen(new net.minecraft.client.gui.screens.ChatScreen(""));
+                    }));
+        }
+
         prevBtn = addRenderableWidget(themedBtn(panelLeft + padX, bottomY, 20, 17,
                 Component.literal("<"), b -> requestPage(Math.max(0, currentPage - 1))));
         nextBtn = addRenderableWidget(themedBtn(panelLeft + padX + 22, bottomY, 20, 17,

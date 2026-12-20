@@ -319,3 +319,7 @@ The `0.7.5` restraint, lock, and prison mechanics and code are adapted from **Cu
 ---
 
 Licensed **GPL-3.0-only**, matching MCA Reborn.
+
+### Jail command migration
+
+The default permanent jail list hides retired entries. Use `/crime facility jails all` for the complete list, `jails retired` for retired sites and `restore <id>` to validate and reopen one. Assignment removal and retirement are separate operations.

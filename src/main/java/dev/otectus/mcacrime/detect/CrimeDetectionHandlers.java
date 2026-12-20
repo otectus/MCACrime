@@ -137,7 +137,7 @@ public final class CrimeDetectionHandlers {
                 dev.otectus.mcacrime.enforcement.EscortService.forget(dead);
                 dev.otectus.mcacrime.enforcement.ArrestStates.clear(sp);
                 dev.otectus.mcacrime.facility.CrimeFacilityService.releaseFor(server, dead);
-                dev.otectus.mcacrime.facility.PermanentJails.vacateOnEscape(server, dead);
+                dev.otectus.mcacrime.facility.PermanentJails.vacateOnDeath(server, dead);
                 dev.otectus.mcacrime.jail.HoldingCellService.dismantle(server, dead);
             }
             for (CustodyRecord held : CustodyRegistry.byOwner(server, dead)) {

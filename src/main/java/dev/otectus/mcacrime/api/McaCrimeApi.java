@@ -203,7 +203,7 @@ public final class McaCrimeApi {
             boolean captive = target instanceof ServerPlayer player && LegalTarget.isHoldingCaptive(player);
             boolean resisting = target instanceof ServerPlayer player && LegalTarget.isResistingArrest(player);
             boolean wanted = target instanceof ServerPlayer player && cooperation
-                    && JurisdictionPolicies.allowsStandaloneWanted(evidence) && CrimeState.isWanted(player);
+                    && JurisdictionPolicies.allowsStandaloneWanted(evidence) && LegalTarget.isWanted(player);
             // A royal decree of this responder's own village is a local ground like a local case (0.7.8).
             UUID decree = target instanceof ServerPlayer subject
                     ? dev.otectus.mcacrime.decree.DecreeService.enforceableHere(subject, community)
