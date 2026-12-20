@@ -257,8 +257,11 @@ public final class EscortService {
 
         switch (step) {
             case CONTINUE -> { /* JailEscortNavigation owns the walk order and its cadence. */ }
-            case ARRIVED -> complete(prisoner, anchor, state.getSentenceTicks(),
-                    guard instanceof LivingEntity living ? living : null);
+            case ARRIVED -> {
+                if (guardPresent && dev.otectus.mcacrime.facility.JailerDuty.receiving(level, prisoner)) return;
+                complete(prisoner, anchor, state.getSentenceTicks(),
+                        guard instanceof LivingEntity living ? living : null);
+            }
             case COMPLETE_BY_TELEPORT -> {
                 prisoner.sendSystemMessage(Component.translatable("mcacrime.arrest.escort_lost"));
                 complete(prisoner, anchor, state.getSentenceTicks(),
@@ -481,7 +484,7 @@ public final class EscortService {
                 return built.toAnchor();
             }
         }
-        return JailService.configFallbackAnchor().orElse(null);
+        return JailService.allowedFallback(server).orElse(null);
     }
 
     /** Puts a reconciled escort back in the running index after a relog. */

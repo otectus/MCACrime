@@ -42,6 +42,18 @@ public final class CrimeReconciler {
         }
     }
 
+    @SubscribeEvent
+    public static void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            dev.otectus.mcacrime.facility.PrisonBailService.onLogout(player);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onServerStarted(net.neoforged.neoforge.event.server.ServerStartedEvent event) {
+        dev.otectus.mcacrime.facility.PrisonBailService.onServerStarted(event.getServer());
+    }
+
     /** Respawn replaces the player entity; refresh the display from the copied server state. */
     @SubscribeEvent
     public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
@@ -59,9 +71,11 @@ public final class CrimeReconciler {
             CrimeWorldData.get(server).setDirty();
             warnOperator(player, server);
             dev.otectus.mcacrime.bounty.BountyService.collect(player);
+            dev.otectus.mcacrime.facility.PrisonBailService.onLogin(player);
         }
         CrimeState.recomputeDerived(player);
         dev.otectus.mcacrime.ledger.CaseLifecycleService.drainPendingForPlayer(player);
+        dev.otectus.mcacrime.facility.PrisonTransfers.reconcileOnLogin(player);
         JailService.reconcileOnLogin(player); // free a player whose jail became unusable (§7.4 no softlock)
         CustodyService.reconcileOnLogin(player); // free a kidnapping captive whose captor is gone (§8.4)
         // Finish an arrest whose escort was interrupted by the logout, a restart, or a death. The walk

@@ -316,3 +316,23 @@ Third-party village generators, custom datapack settlements, excluded structures
 ## Custom offenses
 
 Start with [the orchard tutorial and owner presets](LAW.md). See [the field reference](RULES.md) for profiles, group merging, triggers and conditions.
+
+### Prison materials
+
+Copy [prison-materials](examples/prison-materials) into the world's datapacks directory, add your block IDs alongside the working examples, then reload. Keep `replace` false. The shared `#mca:iron_doors` and `#mca:iron_bars` tags affect MCA too. Use real two-part doors with matching direction and hinge. A bar must physically block the opening. For Crime's `#mcacrime:cell_beds` and `#mcacrime:cell_bunks`, use blocks exposing vanilla bed part and horizontal facing properties with matching solid head and foot halves. A tag cannot turn a decorative slab into a bed. A Crime bunk alone does not satisfy MCA's native bed requirement.
+
+Use **Rescan** on a loaded player-built prison to preview the result. A previously registered bed must retain its foot position, standing place and door. Legacy cells without a recorded bed retain their old behavior until a matching rescan. Removing a recorded bed prevents new bookings without resetting the current sentence.
+
+### Prison objectives for MCA: Quests
+
+Enable `integrations.mcaQuestsBounties` before starting the game. The five bundled examples under `data/mcacrime/mcaquests/quests` use matching definition and objective IDs. Each example is offered once and gives one heart with the giver. Crime retains ownership of the case settlement and guard payment.
+
+| Objective | Required action |
+|---|---|
+| `mcacrime:prison_build` | Register a new custom prison as an authorized manager. |
+| `mcacrime:prison_repair` | Fix an invalid cell and confirm a matching rescan. Scanning a healthy prison gives no credit. |
+| `mcacrime:prison_escort` | Complete a lawful arrest assignment by handing the suspect to a guard. |
+| `mcacrime:prison_recover` | Hand over the assigned escapee while their sentence is paused. Recovering goods does not count. |
+| `mcacrime:prison_service` | Accept a desk service contract, then deliver the requested bars to settle the case. |
+
+The service giver is `mcacrime:jailer`. Other examples use `mca:guard`. Quests applies its own availability rules. Crime checks unfinished bundled copies every 100 server ticks and withdraws ineligible work. Keep the matching IDs and single objective if you rely on this withdrawal behavior. Community service still works without MCA: Quests.

@@ -224,7 +224,9 @@ public final class LockTamperingService {
                 : dev.otectus.mcacrime.captivity.CustodyRegistry.get(actor.getServer(), id);
         Facts facts = new Facts(true, id,
                 nativeLock != null && carriesKey(actor.getInventory(), nativeLock),
-                dev.otectus.mcacrime.guard.GuardAuthority.mayAccessLock(actor, act.dimension(), act.position()),
+                nativeLock != null && nativeLock.owner() == null && nativeLock.lockId().equals(act.lockId())
+                        && nativeLock.bindingRevision() == act.bindingRevision()
+                        && dev.otectus.mcacrime.guard.GuardAuthority.mayAccessLock(actor, act.dimension(), act.position()),
                 custody.isPresent() && !custody.get().isLawful(),
                 dev.otectus.mcacrime.jail.JailService.isJailed(actor),
                 inJurisdiction, wildernessIsCrime(), villageOwnsUnownedLocks());

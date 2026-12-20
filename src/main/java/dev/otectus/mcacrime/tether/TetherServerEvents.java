@@ -21,7 +21,6 @@ import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.EntityMountEvent;
-import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
@@ -108,12 +107,7 @@ public final class TetherServerEvents {
      * pays nobody a chain, because their inventory is already being resolved by the death path and a
      * second item would be an unaccounted drop.
      */
-    @SubscribeEvent
-    public static void onDeath(LivingDeathEvent event) {
-        LivingEntity dead = event.getEntity();
-        if (dead == null || dead.level().isClientSide()) {
-            return;
-        }
+    public static void confirmedDeath(LivingEntity dead) {
         MinecraftServer server = dead.getServer();
         if (server == null) {
             return;

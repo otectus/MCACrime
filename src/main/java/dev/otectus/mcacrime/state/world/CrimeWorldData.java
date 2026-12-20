@@ -315,6 +315,10 @@ public final class CrimeWorldData extends SavedData {
     private final dev.otectus.mcacrime.facility.PermanentJailStore permanentJailStore =
             new dev.otectus.mcacrime.facility.PermanentJailStore(() -> !frozen(), this::setDirty);
 
+    /** Staff, local rules, bail and the change history of each jail (1.0.1). */
+    private final dev.otectus.mcacrime.facility.PrisonRecords prisonRecords =
+            new dev.otectus.mcacrime.facility.PrisonRecords(() -> !frozen(), this::setDirty);
+
     private final dev.otectus.mcacrime.guard.GuardStore guardStore =
             new dev.otectus.mcacrime.guard.GuardStore(() -> !frozen(), this::setDirty);
 
@@ -475,7 +479,7 @@ public final class CrimeWorldData extends SavedData {
     }
 
     private List<Object> reviewStores() {
-        return List.of(permanentJailStore, guardStore, npcCrimeStore, evidenceStore, caseManagementStore);
+        return List.of(permanentJailStore, prisonRecords, guardStore, npcCrimeStore, evidenceStore, caseManagementStore);
     }
 
     private void reconcileStolenGoodsCustody(MinecraftServer server) {
@@ -2082,8 +2086,10 @@ public final class CrimeWorldData extends SavedData {
         }
         long horizon = TRANSACTION_RETENTION_DAYS * TICKS_PER_DAY;
         int before = transactions.size();
-        transactions.values().removeIf(receipt ->
-                receipt.state().terminal() && gameTime - receipt.stamp() >= horizon);
+        var deposits = prisonRecords.bails().stream().filter(b -> b.payer() != null && !b.closed())
+                .map(dev.otectus.mcacrime.facility.PrisonBailService::depositId).collect(java.util.stream.Collectors.toSet());
+        transactions.values().removeIf(receipt -> receipt.state().terminal()
+                && gameTime - receipt.stamp() >= horizon && !deposits.contains(receipt.id()));
         int removed = before - transactions.size();
         if (removed > 0) {
             setDirty();
@@ -3232,6 +3238,7 @@ public final class CrimeWorldData extends SavedData {
         tag.put("externalWarrantState", externalWarrants.save());
         // 0.8.0 review (schema 19). Absent in every older world; the 18->19 step writes the legacy policy.
         permanentJailStore.save(tag);
+        prisonRecords.save(tag);
         guardStore.save(tag);
         npcCrimeStore.save(tag);
         evidenceStore.save(tag);
@@ -3809,6 +3816,9 @@ public final class CrimeWorldData extends SavedData {
         }
         warnOverflow("decree", data.decrees.size(), MAX_DECREES);
         data.permanentJailStore.load(tag, data::quarantine);
+        data.prisonRecords.load(tag, data::quarantine, bail -> bail.closed() || bail.payer() == null
+                || bail.deposit() == 0 || dev.otectus.mcacrime.facility.PrisonBailService.funded(bail,
+                data.transaction(dev.otectus.mcacrime.facility.PrisonBailService.depositId(bail))));
         data.guardStore.load(tag, data::quarantine);
         data.npcCrimeStore.load(tag, data::quarantine);
         data.evidenceStore.load(tag, data::quarantine);

@@ -170,6 +170,10 @@ public final class CrimeBlocks {
                             .requiresCorrectToolForDrops()
                             .noOcclusion()));
 
+    public static final DeferredBlock<WardensDeskBlock> WARDENS_DESK = BLOCKS.register("wardens_desk",
+            () -> new WardensDeskBlock(BlockBehaviour.Properties.of().strength(2.5F).sound(SoundType.WOOD)
+                    .noOcclusion().pushReaction(PushReaction.BLOCK)));
+
     private CrimeBlocks() {
     }
 

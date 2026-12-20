@@ -161,7 +161,7 @@ public record TownsteadBuildingRef(ResourceLocation dimension, int villageId, in
 
     public String describe() {
         if (!bound()) {
-            return dimension + " (no recognised building)";
+            return dimension + " (Manual assignment · no Townstead link · MCA recognition not checked)";
         }
         return dimension + " village " + villageId + " building " + buildingId
                 + (comparable() ? " @rev " + observedRevision : signed() ? " @signature " + signature

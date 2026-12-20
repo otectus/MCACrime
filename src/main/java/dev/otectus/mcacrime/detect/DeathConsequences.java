@@ -38,6 +38,9 @@ public final class DeathConsequences {
                 () -> closeNpcCases(level, victim),
                 () -> dev.otectus.mcacrime.bounty.BountyService.confirmKill(level.getServer(), reward.get()),
                 () -> dev.otectus.mcacrime.mug.npc.StolenGoodsRecovery.confirmedDeath(level, victim),
+                () -> dev.otectus.mcacrime.facility.PermanentJails.confirmedDeath(level.getServer(), victim),
+                () -> dev.otectus.mcacrime.tether.TetherServerEvents.confirmedDeath(victim),
+                () -> dev.otectus.mcacrime.guard.GuardEvents.confirmedDeath(victim),
                 () -> CrimeDetectionHandlers.confirmedDeath(victim, level),
                 () -> dev.otectus.mcacrime.ai.CrimeReactionService.clear(level, victim.getUUID()),
                 () -> dev.otectus.mcacrime.ai.thief.ThiefTicker.confirmedDeath(victim.getUUID())));

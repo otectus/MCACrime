@@ -165,12 +165,17 @@ class McaBindingProbeTest {
 
         try (ProbeClassLoader loader = new ProbeClassLoader(jars.get(0))) {
             McaBinding.Resolution resolution = McaBinding.resolveAgainst(loader, manifest);
+            // Builds before 7.8 have no structures (1.0.1), so compare with the same jar unsabotaged.
+            var expected = new ArrayList<>(McaBinding.resolveAgainst(loader, McaBinding.MANIFEST).unresolvedOptional());
+            assertFalse(expected.contains(McaBinding.VILLAGE_GET_NAME.toString()));
+            expected.add(manifest.indexOf(sabotaged) < manifest.indexOf(McaBinding.BUILDING_GET_STRUCTURE) ? 0
+                    : expected.size(), sabotaged.toString());
 
             assertEquals(McaBinding.Status.BOUND, resolution.status(),
                     "an optional member going missing must not turn the whole binding PARTIAL");
             assertEquals(List.of(), resolution.unresolvedRequired(),
                     "sabotaging one optional member must not disturb any required one");
-            assertEquals(List.of(sabotaged.toString()), resolution.unresolvedOptional(),
+            assertEquals(expected, resolution.unresolvedOptional(),
                     "exactly one bridge should report absent");
             assertFalse(resolution.has(sabotaged),
                     "the village-name bridge should read as absent, so McaHandles falls back to its label");

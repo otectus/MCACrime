@@ -40,6 +40,12 @@ public final class CrimePoiTypes {
     public static final DeferredHolder<PoiType, PoiType> MASK_STATION =
             POI_TYPES.register("mask_station", () -> new PoiType(states(), 1, 1));
 
+    public static final ResourceKey<PoiType> WARDENS_DESK_KEY =
+            ResourceKey.create(Registries.POINT_OF_INTEREST_TYPE, McaCrime.id("wardens_desk"));
+    public static final DeferredHolder<PoiType, PoiType> WARDENS_DESK = POI_TYPES.register("wardens_desk",
+            () -> new PoiType(ImmutableSet.copyOf(CrimeBlocks.WARDENS_DESK.get()
+                    .getStateDefinition().getPossibleStates()), 1, 1));
+
     private CrimePoiTypes() {
     }
 

@@ -126,8 +126,10 @@ public final class NpcArrestService {
                 dev.otectus.mcacrime.config.CrimeWorldSettings.resolve(server).thiefJailTicks(),
                 McaCrimeConfig.COMMON.accompliceJailTicks.get());
         double multiplier = dev.otectus.mcacrime.crime.type.CrimeTypeRegistry.jailMultiplier(charge.type());
-        record.setRemainingJailTicks(multiplier == 1D ? baseTicks : Math.min(McaCrimeConfig.COMMON.maxJailCommandTicks.get(),
-                Math.max(1L, Math.round(baseTicks * multiplier))));
+        long adjustedTicks = multiplier == 1D ? baseTicks : Math.min(McaCrimeConfig.COMMON.maxJailCommandTicks.get(),
+                Math.max(1L, Math.round(baseTicks * multiplier)));
+        record.setRemainingJailTicks(assignment.fresh() ? dev.otectus.mcacrime.economy.RepeatSentencing.apply(
+                data, thiefId, List.of(charge), level.getGameTime(), adjustedTicks) : adjustedTicks);
         // A villager offender takes the same path, and only with npcOffendersEligible on (§3.19): an
         // NPC arrest has no player in the loop at all, so a village that executes its own by itself is
         // opt-in rather than default.

@@ -255,3 +255,7 @@ restraint items (open cuffs, locked cuffs, and rope).
 - **Guide Suite:** See [docs/README.md](https://github.com/otectus/MCACrime/blob/neoforge/1.21.1/docs/README.md) for the player & admin documentation hub.
 
 Licensed **GPL-3.0-only**, matching MCA Reborn.
+
+### Jail command migration
+
+The default permanent jail list hides retired entries. Use `/crime facility jails all` for the complete list, `jails retired` for retired sites and `restore <id>` to validate and reopen one. Assignment removal and retirement are separate operations.

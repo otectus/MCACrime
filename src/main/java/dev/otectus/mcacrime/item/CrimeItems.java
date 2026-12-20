@@ -203,6 +203,9 @@ public final class CrimeItems {
             () -> new dev.otectus.mcacrime.item.GuardBadgeItem(new Item.Properties().stacksTo(1)));
 
     /** The prison bunk (M4.7). */
+    public static final DeferredItem<Item> WARDENS_DESK = ITEMS.register("wardens_desk",
+            () -> new WardensDeskItem());
+
     public static final DeferredItem<Item> BUNK = ITEMS.register("bunk",
             () -> new BlockItem(CrimeBlocks.BUNK.get(), new Item.Properties()));
 
@@ -257,6 +260,7 @@ public final class CrimeItems {
                         output.accept(GALLOWS.get());
                         output.accept(CORD_SNARE.get());
                         output.accept(GUARD_BADGE.get());
+                        output.accept(WARDENS_DESK.get());
                         output.accept(BUNK.get());
                         output.accept(REINFORCED_STONE.get());
                         output.accept(REINFORCED_SMOOTH_STONE.get());

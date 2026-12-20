@@ -295,4 +295,60 @@ public final class BlueprintPrisonGameTests {
                 "Placed double-half CELL_DOOR should report healthy");
         helper.succeed();
     }
+
+    /** 1.0.1: one prison drawn in MCA's Blueprint, followed through recognition, adoption and a later edit. */
+    @GameTest(template = "blueprint_pair", timeoutTicks = 200, batch = "blueprintAdoption", skyAccess = true)
+    public static void aBlueprintPrisonBecomesAJailAndFollowsEdits(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        BlockPos origin = new BlockPos(1, 1, 2);
+        BlockPos interior = cell(helper, origin, Materials.CRIME, Bars.IN_WALLS);
+        dev.otectus.mcacrime.compat.mca.BlueprintChanges.clear();
+        Scan scan = blueprint(helper, interior, "prison");
+        helper.assertTrue("prison".equals(scan.type()), "MCA did not record a prison: " + scan);
+        var edits = dev.otectus.mcacrime.compat.mca.BlueprintChanges.drain(64);
+        helper.assertTrue(!edits.isEmpty(), "the Blueprint edit was not reported");
+        int village = dev.otectus.mcacrime.facility.JailCommissioning.villageAt(level, helper.absolutePos(interior)).orElse(-1);
+        helper.assertTrue(village >= 0, "no village around the new prison");
+        helper.assertTrue(edits.stream().anyMatch(e -> e.level(level.getServer()) == level && e.village(level) == village),
+                "the edit does not name village " + village);
+
+        var store = dev.otectus.mcacrime.state.world.CrimeWorldData.get(level.getServer())
+                .store(dev.otectus.mcacrime.facility.PermanentJailStore.class);
+        var candidates = dev.otectus.mcacrime.facility.PrisonWatch.candidates(level, village, 8);
+        helper.assertTrue(candidates.size() == 1 && candidates.get(0).ready(),
+                "not a usable candidate: " + candidates);
+        int locks = dev.otectus.mcacrime.state.world.CrimeWorldData.get(level.getServer()).locks().size();
+        int before = store.jails().size();
+        dev.otectus.mcacrime.facility.PrisonWatch.candidates(level, village, 8);
+        helper.assertTrue(store.jails().size() == before && locks == dev.otectus.mcacrime.state.world.CrimeWorldData
+                .get(level.getServer()).locks().size(), "a preview changed the world's records");
+
+        var made = dev.otectus.mcacrime.facility.JailCommissioning.commission(level, village, helper.absolutePos(interior), "prison");
+        var jail = made.jail();
+        try {
+            helper.assertTrue(jail != null && jail.origin() == dev.otectus.mcacrime.facility.PermanentJail.Origin.MCA_PRISON,
+                    "the prison was not adopted: " + made);
+            helper.assertTrue(jail.slots().size() == 1 && jail.slots().get(0).door()
+                    .equals(helper.absolutePos(origin.offset(3, 1, 6))), "wrong cell: " + jail.slots());
+            helper.assertTrue(!jail.slots().get(0).containsInterior(jail.entrance()), "the release point is inside the cell");
+            helper.assertTrue(dev.otectus.mcacrime.facility.PrisonWatch.candidates(level, village, 8).isEmpty(),
+                    "an adopted prison is still offered");
+            // A second bed in the same room is a second place. The first keeps its number and its position.
+            BlockState bed = Blocks.RED_BED.defaultBlockState().setValue(BedBlock.FACING, Direction.SOUTH);
+            helper.setBlock(origin.offset(2, 1, 3), bed.setValue(BedBlock.PART, BedPart.FOOT));
+            helper.setBlock(origin.offset(2, 1, 4), bed.setValue(BedBlock.PART, BedPart.HEAD));
+            var preview = dev.otectus.mcacrime.facility.JailRescan.preview(level, jail).orElse(null);
+            helper.assertTrue(preview != null && preview.added() == 1, "the second bed was not found: " + preview);
+            helper.assertTrue(dev.otectus.mcacrime.facility.JailRescan.apply(level, preview), "the preview did not apply");
+            var grown = store.jail(jail.id());
+            helper.assertTrue(grown.slots().size() == 2 && grown.slot(0).bed().equals(jail.slot(0).bed()),
+                    "cells were renumbered: " + grown.slots());
+        } finally {
+            if (jail != null && store.jail(jail.id()) != null) {
+                store.retire(store.jail(jail.id()));
+                store.remove(jail.id());
+            }
+        }
+        helper.succeed();
+    }
 }

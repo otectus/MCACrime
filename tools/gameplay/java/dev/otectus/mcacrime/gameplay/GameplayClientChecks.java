@@ -105,7 +105,7 @@ public final class GameplayClientChecks {
                 var subject = target();
                 observedHit |= subject.getHealth() < targetHealth || subject.hurtTime > 0;
             }
-            if (ticks - entered < 80) return;
+            if (ticks - entered < (role.equals("prison") && stage >= 2 ? 20 : 80)) return;
             if (resume) {
                 require(ClientSelfData.karma() == -2345 && ClientSelfData.heat() > 0 && ClientSelfData.heat() <= 37,
                         "saved crime state was not synchronized on reconnect: " + ClientSelfData.karma() + "/" + ClientSelfData.heat());
@@ -113,6 +113,7 @@ public final class GameplayClientChecks {
                 finish();
                 return;
             }
+            if (role.equals("prison")) { prisonChecks(); return; }
             if (role.equals("orchard")) { orchardChecks(); return; }
             if (law) { lawChecks(); return; }
             if (role.equals("recapture")) { recaptureChecks(); return; }
@@ -452,6 +453,224 @@ public final class GameplayClientChecks {
     }
 
     /** Install the actual distribution pack into a disposable integrated world and exercise server events. */
+    private net.minecraft.core.BlockPos deskPosition;
+    private java.util.UUID prisonId;
+    private net.minecraft.core.BlockPos secondCorner;
+
+    private static void markPrison(net.minecraft.server.level.ServerPlayer player, net.minecraft.core.BlockPos pos) {
+        var hand = net.minecraft.world.InteractionHand.MAIN_HAND;
+        var saved = player.getItemInHand(hand);
+        boolean wasSneaking = player.isShiftKeyDown();
+        try {
+            var desk = new net.minecraft.world.item.ItemStack(dev.otectus.mcacrime.item.CrimeItems.WARDENS_DESK.get());
+            player.setItemInHand(hand, desk);
+            player.setShiftKeyDown(true);
+            var hit = new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(pos),
+                    net.minecraft.core.Direction.UP, pos, false);
+            desk.getItem().useOn(new net.minecraft.world.item.context.UseOnContext(player, hand, hit));
+            require(desk.getCount() == 1, "selection consumed the desk");
+        } finally {
+            player.setShiftKeyDown(wasSneaking);
+            player.setItemInHand(hand, saved);
+        }
+    }
+
+    private void checkDeskService(net.minecraft.server.level.ServerPlayer player) {
+        var server = player.serverLevel().getServer();
+        var data = dev.otectus.mcacrime.state.world.CrimeWorldData.get(server);
+        var store = data.store(dev.otectus.mcacrime.facility.PermanentJailStore.class);
+        var original = store.jail(prisonId);
+        var hand = net.minecraft.world.InteractionHand.MAIN_HAND;
+        var previous = player.getItemInHand(hand);
+        try {
+            require(store.put(original.withVillageId(0)), "could not attach test village");
+            var id = java.util.UUID.randomUUID();
+            var community = new dev.otectus.mcacrime.api.model.CrimeCommunityKey(original.dimension(), 0);
+            data.addRecord(new dev.otectus.mcacrime.ledger.CrimeRecord(id, player.getUUID(), null,
+                    dev.otectus.mcacrime.McaCrime.id("theft"), java.util.OptionalInt.of(0), community, true,
+                    java.util.Set.of(java.util.UUID.randomUUID()), player.serverLevel().getGameTime(), 10L,
+                    0L, 5L, 0L, dev.otectus.mcacrime.ledger.Resolution.UNRESOLVED, 0L, java.util.List.of(),
+                    null, java.util.Map.of()));
+            dev.otectus.mcacrime.engine.CrimeState.setHeat(player, 10L);
+            player.setItemInHand(hand, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.PAPER));
+            dev.otectus.mcacrime.civic.PrisonServiceDesk.interact(player, deskPosition);
+            var offer = data.openServiceContractFor(player.getUUID());
+            require(offer != null && !offer.active(), "desk did not offer service");
+            dev.otectus.mcacrime.civic.PrisonServiceDesk.interact(player, deskPosition);
+            require(data.openServiceContractFor(player.getUUID()).active(), "service not accepted");
+            var bars = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_BARS, 7);
+            player.setItemInHand(hand, bars);
+            dev.otectus.mcacrime.civic.PrisonServiceDesk.interact(player, deskPosition);
+            require(bars.getCount() == 7 && data.recordById(id).orElseThrow().actionable(), "short delivery accepted");
+            bars.grow(9);
+            dev.otectus.mcacrime.civic.PrisonServiceDesk.interact(player, deskPosition);
+            require(bars.getCount() == 8 && !data.recordById(id).orElseThrow().actionable(), "service settlement failed");
+            dev.otectus.mcacrime.civic.PrisonServiceDesk.interact(player, deskPosition);
+            require(bars.getCount() == 8 && data.openServiceContractFor(player.getUUID()) == null, "duplicate hand-in");
+        } finally {
+            player.setItemInHand(hand, previous);
+            store.put(original);
+        }
+    }
+
+    private void prisonChecks() throws Exception {
+        var integrated = mc.getSingleplayerServer();
+        require(integrated != null, "prison scenario requires an integrated server");
+        if (stage == 0) {
+            if (net.neoforged.fml.ModList.get().isLoaded("mcaquests")) {
+                require(dev.otectus.mcacrime.compat.McaQuestsBridge.get().available(), "MCA: Quests adapter missing");
+                var resolve = Class.forName("dev.otectus.mcaquests.quest.situation.QuestDefinitions")
+                        .getMethod("resolve", net.minecraft.resources.ResourceLocation.class);
+                for (String name : java.util.List.of("build", "repair", "escort", "recover", "service")) {
+                    var id = dev.otectus.mcacrime.McaCrime.id("prison_" + name);
+                    require(((java.util.Optional<?>) resolve.invoke(null, id)).isPresent(), "missing quest " + id);
+                }
+            }
+            if (dev.otectus.mcacrime.client.compat.ConversationsClientBridge.isConversationsLoaded()) {
+                String api = "dev.otectus.mcaconversations.api.v1.";
+                Class<?> registry = Class.forName(api + "spi.SocialExtensionRegistry");
+                var extensions = (java.util.Collection<?>) registry.getMethod("cinematicGuiExtensions")
+                        .invoke(registry.getMethod("instance").invoke(null));
+                var spi = Class.forName(api + "spi.CinematicGuiExtensionSpi");
+                var context = Class.forName(api + "model.CinematicExtensionContext");
+                var constructor = context.getConstructor(java.util.UUID.class, net.minecraft.network.chat.Component.class,
+                        String.class, String.class, java.util.Set.class, boolean.class, boolean.class);
+                var key = dev.otectus.mcacrime.McaCrime.id("justice");
+                boolean found = false;
+                for (Object ext : extensions) {
+                    if (!key.equals(spi.getMethod("id").invoke(ext))) continue;
+                    found = true;
+                    for (boolean group : new boolean[]{false, true}) {
+                        var session = constructor.newInstance(java.util.UUID.randomUUID(), net.minecraft.network.chat.Component.empty(),
+                                "default", "", java.util.Set.of(), true, group);
+                        var buttons = (java.util.List<?>) spi.getMethod("headerActions", context).invoke(ext, session);
+                        require(buttons.size() == (group ? 0 : 1), "unexpected Conversations header actions");
+                        if (!group) require(key.equals(buttons.get(0).getClass().getMethod("id").invoke(buttons.get(0))),
+                                "wrong justice action ID");
+                    }
+                }
+                require(found, "missing Conversations extension");
+            }
+            var pos = mc.player.blockPosition().east().north(3);
+            deskPosition = mc.player.blockPosition().south(2);
+            integrated.submit(() -> {
+                var level = integrated.overworld();
+                var stone = net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
+                for (int x = -2; x <= 8; x++) for (int z = -2; z <= 8; z++) {
+                    level.setBlock(pos.offset(x, -1, z), stone, 2);
+                    if (x < 0 || z < 0 || x > 6 || z > 6) continue;
+                    for (int y = 0; y < 4; y++) {
+                        if (y == 3 || x == 0 || x == 6 || z == 0 || z == 6)
+                            level.setBlock(pos.offset(x, y, z), stone, 2);
+                    }
+                }
+                var door = net.minecraft.world.level.block.Blocks.IRON_DOOR.defaultBlockState();
+                level.setBlock(pos.offset(3, 0, 6), door, 2);
+                level.setBlock(pos.offset(3, 1, 6), door.setValue(net.minecraft.world.level.block.DoorBlock.HALF,
+                        net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER), 2);
+                var bed = net.minecraft.world.level.block.Blocks.RED_BED.defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.BedBlock.FACING, net.minecraft.core.Direction.SOUTH);
+                level.setBlock(pos.offset(4, 0, 2), bed, 2);
+                level.setBlock(pos.offset(4, 0, 3), bed.setValue(net.minecraft.world.level.block.BedBlock.PART,
+                        net.minecraft.world.level.block.state.properties.BedPart.HEAD), 2);
+                var player = integrated.getPlayerList().getPlayers().get(0);
+                var store = dev.otectus.mcacrime.state.world.CrimeWorldData.get(integrated)
+                        .store(dev.otectus.mcacrime.facility.PermanentJailStore.class);
+                secondCorner = pos.offset(6, 0, 6);
+                markPrison(player, pos.above(3));
+                markPrison(player, secondCorner);
+                require(store.jails().isEmpty(), "selection registered before confirmation");
+                level.setBlock(deskPosition, dev.otectus.mcacrime.block.CrimeBlocks.WARDENS_DESK.get().defaultBlockState(), 3);
+            }).get();
+        } else if (stage == 1) {
+            if (prisonId == null) {
+                integrated.submit(() -> {
+                    var player = integrated.getPlayerList().getPlayers().get(0);
+                    boolean quests = dev.otectus.mcacrime.compat.McaQuestsBridge.get().available();
+                    var build = quests ? PrisonQuestChecks.seed(player, "build") : null;
+                    var service = quests ? PrisonQuestChecks.seed(player, "service") : null;
+                    markPrison(player, secondCorner);
+                    if (quests) require(build.getAsInt() == 1 && service.getAsInt() == 0, "wrong construction credit");
+                    var store = dev.otectus.mcacrime.state.world.CrimeWorldData.get(integrated)
+                            .store(dev.otectus.mcacrime.facility.PermanentJailStore.class);
+                    require(store.jails().size() == 1, "confirmed selection did not register one prison");
+                    prisonId = store.jails().get(0).id();
+                    checkDeskService(player);
+                    TransferChecks.run(player, prisonId);
+                    MealChecks.run(player, prisonId, deskPosition);
+                    if (quests) require(service.getAsInt() == 1 && build.getAsInt() == 1, "wrong delivery credit");
+                }).get();
+                require(integrated.submit(() -> integrated.overworld().getPoiManager().getType(deskPosition)
+                        .map(type -> type.unwrapKey().orElseThrow().location().toString().equals("mcacrime:wardens_desk"))
+                        .orElse(false)).get(), "desk POI missing");
+                // Let the client acknowledge the release teleport before sending a block-use packet.
+                entered = ticks;
+                return;
+            }
+            mc.gameMode.useItemOn(mc.player, net.minecraft.world.InteractionHand.MAIN_HAND,
+                    new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(deskPosition),
+                            net.minecraft.core.Direction.UP, deskPosition, false));
+        } else if (stage <= 31) {
+            if (stage == 5 || stage == 7) {
+                boolean disabled = integrated.submit(() -> dev.otectus.mcacrime.state.world.CrimeWorldData.get(integrated)
+                        .store(dev.otectus.mcacrime.facility.PermanentJailStore.class).jail(prisonId).slot(0).disabled()).get();
+                require(disabled == (stage == 5), "cell admission change failed");
+            }
+            if (stage == 14 || stage == 16) {
+                boolean visits = integrated.submit(() -> dev.otectus.mcacrime.facility.PrisonRecords.of(integrated)
+                        .rules(prisonId).visits()).get();
+                require(visits == (stage == 16), "local visit toggle failed");
+            }
+            String[] buttons = {"cells", "disable", "confirm", "enable", "confirm", "overview",
+                    "staff", "prisoners", "history", "rules", "visits", "confirm", "visits", "confirm", "overview",
+                    "retire", "confirm", "retired", "restore", "confirm", "current", "rescan",
+                    "confirm", "retire", "confirm", "retired", "delete", "cancel", "delete", "confirm"};
+            prisonButton(buttons[stage - 2]);
+        } else {
+            require(integrated.submit(() -> dev.otectus.mcacrime.state.world.CrimeWorldData.get(integrated)
+                    .store(dev.otectus.mcacrime.facility.PermanentJailStore.class)
+                    .jail(prisonId) == null && integrated.overworld().getBlockState(deskPosition)
+                    .is(dev.otectus.mcacrime.block.CrimeBlocks.WARDENS_DESK.get())).get(), "deletion failed");
+            integrated.submit(() -> {
+                var player = integrated.getPlayerList().getPlayers().get(0);
+                var store = dev.otectus.mcacrime.state.world.CrimeWorldData.get(integrated)
+                        .store(dev.otectus.mcacrime.facility.PermanentJailStore.class);
+                if (stage == 32) {
+                    require(store.removedSite(prisonId).orElseThrow().excluded(), "missing exclusion");
+                    markPrison(player, secondCorner.offset(-6, 3, -6));
+                    markPrison(player, secondCorner);
+                    require(store.removedSite(prisonId).orElseThrow().excluded()
+                            && store.jails().isEmpty(), "preview changed exclusion");
+                } else {
+                    markPrison(player, secondCorner);
+                    require(!store.removedSite(prisonId).orElseThrow().excluded()
+                            && store.jails().size() == 1 && store.jail(prisonId) == null,
+                            "explicit re-registration did not replace excluded identity");
+                    TransferChecks.residentVisit(player, store.jails().get(0));
+                    TransferChecks.offlineBailRefund(player, store.jails().get(0));
+                    TransferChecks.foreignDoor(player, store.jails().get(0));
+                }
+            }).get();
+            if (stage == 32) { next(); return; }
+            pass("desk re-registration preserved the exclusion through preview and committed a fresh ID");
+            pass("two-corner desk selection, service delivery and replay, NPC transfer commit, jailed player meal, desk POI, right click, cell disable and enable, staff, prisoners, history, visit rules, retirement, restoration, rescan, delete cancellation and confirmation");
+            finish();
+            return;
+        }
+        next();
+    }
+
+    private void prisonButton(String action) {
+        require(mc.screen instanceof dev.otectus.mcacrime.client.screen.PrisonScreen, "lost prison screen");
+        var label = dev.otectus.mcacrime.client.screen.PrisonScreen.label(action);
+        var button = mc.screen.children().stream().filter(net.minecraft.client.gui.components.AbstractButton.class::isInstance)
+                .map(net.minecraft.client.gui.components.AbstractButton.class::cast)
+                .filter(b -> b.active && b.getMessage().equals(label)).findFirst().orElseThrow(
+                        () -> new AssertionError("missing enabled action " + action));
+        net.minecraft.client.Screenshot.grab(output.toFile(), "prison-" + stage + ".png", mc.getMainRenderTarget(), m -> {});
+        button.onPress();
+    }
+
     private void orchardChecks() throws Exception {
         var integrated = mc.getSingleplayerServer();
         var playerId = mc.player.getUUID();

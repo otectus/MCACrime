@@ -109,6 +109,14 @@ public final class DamageIncidentService {
         }
     }
 
+    /** Called after the device's synchronous hurt call, when all cancellation listeners have returned. */
+    public static boolean confirmedStrike(ServerLevel level, LivingEntity target, DamageSource source) {
+        var runtime = SERVERS.get(level.getServer());
+        var hit = runtime == null ? null : runtime.latest.get(target);
+        return hit != null && hit.level == level && hit.source == source
+                && hit.finality.resolve(target.isDeadOrDying()) == DamageFinality.Outcome.KILL;
+    }
+
     public static void death(LivingDeathEvent event, ServerLevel level) {
         Runtime runtime = SERVERS.computeIfAbsent(level.getServer(), unused -> new Runtime());
         if (runtime.confirmedDeaths.containsKey(event.getEntity())) return;

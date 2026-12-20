@@ -150,7 +150,8 @@ public final class CapitalPolicy {
         int threshold = w == null ? 0 : w.getInt(CrimeGameRules.CAPITAL_THRESHOLD);
         int mode = w == null ? 0 : w.getInt(CrimeGameRules.CAPITAL_MODE);
         int basis = w == null ? 0 : w.getInt(CrimeGameRules.CAPITAL_BASIS);
-        if (heat < 0 || heat > 2 || threshold < 0 || threshold > 1_000_000_000)
+        if (heat < 0 || heat > 2 || threshold < 0 || threshold > 1_000_000_000
+                || mode < 0 || mode > 3 || basis < 0 || basis > 2)
             throw new IllegalArgumentException("Invalid world Heat rule");
         return new Settings(masterEnabled() && c.requiresExecutionDevice.get(), c.npcOffendersEligible.get(),
                 c.capitalWhitelist.get(), c.capitalBlacklist.get(), heat == 0 ? c.capitalHeatEnabled.get() : heat == 2,

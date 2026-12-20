@@ -531,6 +531,9 @@ public final class McaCrimeConfig {
         public final ModConfigSpec.IntValue sentenceBaseTicks;
         public final ModConfigSpec.IntValue sentenceTicksPerHeat;
         public final ModConfigSpec.IntValue sentenceTicksPerCharge;
+        public final ModConfigSpec.IntValue repeatSentenceWindowDays;
+        public final ModConfigSpec.IntValue repeatSentenceCapTicks;
+        public final ModConfigSpec.IntValue repeatSentenceTicks;
         public final ModConfigSpec.IntValue arrestEscortTimeoutTicks;
         public final ModConfigSpec.DoubleValue escortTetherBlocks;
         public final ModConfigSpec.DoubleValue escortLeashBlocks;
@@ -728,6 +731,23 @@ public final class McaCrimeConfig {
         public final ModConfigSpec.IntValue gallowsWindupTicks;
         public final ModConfigSpec.BooleanValue snareEnabled;
         public final ModConfigSpec.IntValue holdingCellOfflineRetentionTicks;
+        public final ModConfigSpec.BooleanValue blueprintPrisonSync;
+        public final ModConfigSpec.BooleanValue mayorPrisonManagement;
+        public final ModConfigSpec.BooleanValue kingdomsJustice;
+        public final ModConfigSpec.BooleanValue depositBail;
+        public final ModConfigSpec.BooleanValue jailerGrantsBail;
+        public final ModConfigSpec.DoubleValue bailDepositMultiplier;
+        public final ModConfigSpec.IntValue bailHearingDays;
+        public final ModConfigSpec.IntValue bailBreachDays;
+        public final ModConfigSpec.BooleanValue jailerRounds;
+        public final ModConfigSpec.IntValue prisonPickProgress;
+        public final ModConfigSpec.BooleanValue prisonKeys;
+        public final ModConfigSpec.BooleanValue prisonRepairService;
+        public final ModConfigSpec.BooleanValue jailerMeals;
+        public final ModConfigSpec.BooleanValue prisonVisits;
+        public final ModConfigSpec.BooleanValue casePetitions;
+        public final ModConfigSpec.BooleanValue fineHelp;
+        public final ModConfigSpec.IntValue familyFineLimit;
         public final ModConfigSpec.BooleanValue autoCommissionVillageJails;
         public final ModConfigSpec.IntValue commissionSearchRadius;
         public final ModConfigSpec.IntValue permanentCellsPerJail;
@@ -2219,6 +2239,57 @@ public final class McaCrimeConfig {
                     "administrative recovery: the prisoner is released at their next login with their cases",
                     "still open, never charged with an escape the server caused. 0 recovers at the lifetime.")
                     .defineInRange("holdingCellOfflineRetentionTicks", 3_456_000, 0, 100_000_000);
+            fineHelp = b.comment("Allow a nearby player to voluntarily settle an eligible fine after a request.")
+                    .define("fineHelp", false);
+            familyFineLimit = b.comment("Maximum fine a willing MCA friend or relative can cover once per game day.",
+                    "Requires fineHelp. Never spends more than half the household savings. Zero disables NPC help.")
+                    .defineInRange("familyFineLimit", 0, 0, 1000000);
+            casePetitions = b.comment("Allow appeals and pardon requests for unresolved non-capital prison cases.",
+                    "Review lasts one game day. Filing does not stop a sentence. Independent level 3 operators decide,",
+                    "and the mayor or ruler of the village concerned when mayorPrisonManagement is on.")
+                    .define("casePetitions", false);
+            prisonVisits = b.comment("Allow supervised visits at the outside entrance during daylight.",
+                    "Players must consent. Staff must approve. Disabling cancels pending and active visits.")
+                    .define("prisonVisits", false);
+            depositBail = b.comment("Allow prisoners to ask for release on a returnable deposit until a hearing.",
+                    "Separate from the buy-out at the jail. The charges stay open and the rest of the term is still owed.")
+                    .define("depositBail", false);
+            jailerGrantsBail = b.comment("Let a jailer agree to bail on rounds. Otherwise a local mayor or level 3 operator decides.",
+                    "Requires depositBail and jailerRounds.")
+                    .define("jailerGrantsBail", true);
+            bailDepositMultiplier = b.comment("Deposit as a multiple of bailCostPerMinute for the time still to serve,",
+                    "kept between bailMin and bailMax.")
+                    .defineInRange("bailDepositMultiplier", 2.0, 0.0, 100.0);
+            bailHearingDays = b.comment("Game days a prisoner on bail has to come back to the prison entrance.",
+                    "The deadline waits for a prisoner who is offline.")
+                    .defineInRange("bailHearingDays", 3, 1, 100);
+            bailBreachDays = b.comment("Game days after a missed hearing in which that player is refused bail.")
+                    .defineInRange("bailBreachDays", 30, 0, 3650);
+            kingdomsJustice = b.comment("Read MCA: Kingdoms for rulers, royal officers and wars when it is installed.",
+                    "Rulers also need mayorPrisonManagement. No effect without MCA: Kingdoms.")
+                    .define("kingdomsJustice", true);
+            prisonPickProgress = b.comment("Progress for each successful lockpick alignment on a registered cell door.",
+                    "A smaller gain makes picking harder. The global lockpicking switch still applies.")
+                    .defineInRange("prisonPickProgress", 6, 1, 10);
+            prisonKeys = b.comment("Loan one minute of local cell-door access at a Warden's Desk to a held key ring.",
+                    "Operators and local mayors may use facility doors. Guards need an active linked transfer.")
+                    .define("prisonKeys", false);
+            prisonRepairService = b.comment("Offer prison repair deliveries at a Warden's Desk independently of Townstead.",
+                    "The existing Townstead community service setting also enables these contracts.")
+                    .define("prisonRepairService", false);
+            jailerMeals = b.comment("On rounds, serve hungry players plain bread from an unlocked barrel named mcacrime:meals",
+                    "directly under the assigned desk. No food is taken when this is disabled.")
+                    .define("jailerMeals", false);
+            jailerRounds = b.comment("Allow adult MCA jailers to inspect a nearby prison during native work hours.",
+                    "The desk must be within 16 blocks of exactly one active prison entrance.")
+                    .define("jailerRounds", true);
+            blueprintPrisonSync = b.comment("Register buildings MCA's Blueprint calls a prison, and follow later edits to them.",
+                    "Nothing is built or demolished. A second prison waits for a decision before it takes anybody.",
+                    "Has no effect under LEGACY_TEMPORARY or while automatic commissioning is off for the world.")
+                    .define("blueprintPrisonSync", true);
+            mayorPrisonManagement = b.comment("Allow MCA mayors and monarchs to manage the prisons of the village they stand in.",
+                    "Operators retain exclusive access to permanent registration deletion.")
+                    .define("mayorPrisonManagement", false);
             autoCommissionVillageJails = b.comment(
                     "Whether a newly discovered village receives a permanent jail in the background before",
                     "any crime or arrest happens (default on for new worlds). Precedence: both this flag AND",
@@ -2244,6 +2315,12 @@ public final class McaCrimeConfig {
                     .defineInRange("sentenceBaseTicks", 1200, 0, 100_000_000);
             sentenceTicksPerHeat = b.comment("Added sentence length per point of Heat at the time of arrest.")
                     .defineInRange("sentenceTicksPerHeat", 30, 0, 1_000_000);
+            repeatSentenceTicks = b.comment("Extra ticks per prior served term for the same local offense. Zero disables repeat sentencing.")
+                    .defineInRange("repeatSentenceTicks", 0, 0, 1000000);
+            repeatSentenceCapTicks = b.comment("Maximum total extra ticks per fresh term, also subject to maxJailCommandTicks.")
+                    .defineInRange("repeatSentenceCapTicks", 1200, 0, 1000000);
+            repeatSentenceWindowDays = b.comment("Look back this many Minecraft days at arrest. Count only terms served before the new offense.")
+                    .defineInRange("repeatSentenceWindowDays", 30, 1, 3650);
             sentenceTicksPerCharge = b.comment("Added sentence length per outstanding charge being answered for.")
                     .defineInRange("sentenceTicksPerCharge", 200, 0, 1_000_000);
             arrestEscortTimeoutTicks = b.comment(
@@ -2643,7 +2720,7 @@ public final class McaCrimeConfig {
                     .define("locksReforgedFenceTrades", true);
             mcaQuestsBounties = b.comment(
                     "Publish open bounties as MCA: Quests contracts when that mod is installed. A bounty",
-                    "is paid once whichever route claims it.")
+                    "is paid once whichever route claims it. Also enable prison work objectives at startup.")
                     .define("mcaQuestsBounties", true);
             enableReputation = b.comment(
                     "Record community standing through MCA: Reputation when it is installed, instead of the",
@@ -2921,6 +2998,7 @@ public final class McaCrimeConfig {
     }
 
     public static final class Client {
+        public final ModConfigSpec.BooleanValue justiceConversations;
         public final ModConfigSpec.BooleanValue nameColorEnabled;
         public final ModConfigSpec.EnumValue<NameColorMode> nameColorMode;
         public final ModConfigSpec.BooleanValue showPlayerCardButton;
@@ -2958,6 +3036,9 @@ public final class McaCrimeConfig {
 
         Client(ModConfigSpec.Builder b) {
             b.push("client");
+            justiceConversations = b.comment("Show the village justice button in compatible MCA Conversations cinematic dialogues.",
+                    "The native /crime justice interaction remains available independently.")
+                    .define("justiceConversations", true);
             nameColorEnabled = b.comment("Color player names by band (Blue/Grey/Red) on their nameplates.")
                     .define("nameColorEnabled", true);
             nameColorMode = b.comment("FULL recolors the whole name (only where unstyled); PREFIX_ONLY adds a colored marker and leaves the name untouched.")

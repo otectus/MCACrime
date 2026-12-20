@@ -38,6 +38,11 @@ Commands marked with an optional entity argument (`/crime job assign`, `/crime d
 
 | Command | Perm | Description |
 |---|---|---|
+| `/crime bail` | `0` | View current deposit offers, hearings and refunds. Guards, jailers and friends also link this menu from `/crime justice`. |
+| `/crime bail request` | `0` | Request a refundable deposit while serving a sentence with open charges in a permanent jail. Requires `jail.depositBail`. |
+| `/crime bail approve <sentence>` or `deny <sentence>` | Local mayor or level 3 operator | Review an unrelated case. Prisoners, victims and witnesses cannot decide their own cases. |
+| `/crime bail pay <sentence>` | `0` | Accept an offer at the jail. The payer provides the deposit. Charges remain open and the sentence pauses. |
+| `/crime bail appear` | Released prisoner | Return within eight blocks of the entrance before the deadline. Resume the remaining term and return the deposit to its payer. Missing the hearing forfeits the deposit. |
 | `/crime payfine` | `0` | Pays off active eligible fines / bail from your balance. |
 | `/crime surrender` | `0` | Surrenders peacefully to a nearby guard or lawful detention anchor (reduces Heat/sentence per `[surrender]`). |
 | `/crime ransom` | `0` | Demands ransom for a villager currently held captive by you. |
@@ -76,7 +81,7 @@ Commands marked with an optional entity argument (`/crime job assign`, `/crime d
 | `/crime guard join` | `0` | Enlists you as a Player Guard in your current village if you meet standing requirements. |
 | `/crime guard duty [on \| off]` | `0` | Toggles or sets active patrol duty. |
 | `/crime guard leave` | `0` | Resigns your Player Guard commission cleanly. |
-| `/crime guard board` | `0` | Lists open guard board tasks (patrol, escort, rescue, recovery, investigation, wanted). |
+| `/crime guard board` | `0` | Lists open guard board tasks and nearby requests for prison repairs, entrance cover and meal supplies. Maintenance notices grant no additional authority or rewards. |
 | `/crime guard accept <task>` | `0` | Accepts an open task by ID from the board. |
 | `/crime guard abandon` | `0` | Drops your current guard task. |
 | `/crime guard ping` | `0` | Highlights or pings your next active patrol waypoint. |
@@ -156,13 +161,24 @@ Administrative lifecycle inspection, non-destructive dismissal (`Resolution.DISM
 | `/crime job clear [target]` | `3` | Removes criminal job status from a villager and restores prior profession. |
 | `/crime job list` | `3` | Lists active Thieves and Fences (`20` shown per page). |
 | `/crime mugtest` | `3` | Triggers a diagnostic Thief mugging test against nearby Thief within `32` blocks. |
-| `/crime facility list [role]` | `2` | Lists civic facilities (`guardhouse`, `care_room`, `execution_site`, etc.) and statuses. |
+| `/crime facility list [here \| all] [page]` | 2 | Current sites including permanent jails, assignments, manual anchors and temporary cells. A linked record appears indented under its site. Each site counts once. Players default to local, console to all. Use `list <role>` for assignment reports. |
 | `/crime facility validate` | `2` | Re-validates configured civic facility anchors and checks permanent jails for MCA Blueprint advisories. |
-| `/crime facility inspect` | `2` | Inspects the nearest permanent jail's dimensions, style/template, settlement link, slot occupancy, and MCA Blueprint advisories (`mcacrime:bunk` bed check & interior floor-footprint bars). |
+| `/crime facility transfer <origin> <destination> <slot>` | 3 | Stand within 32 blocks of the origin entrance. Use unique jail ID prefixes and the slot number from inspect. Approach the prisoner to escort them. |
+| `/crime facility transfer <origin> <destination> batch` | 3 | Queue up to 16 eligible moves in the same settlement. Each accepted move has its own operation UUID. Returns the number queued. |
+| `/crime facility transfer cancel <operation>` | 3 | Cancel one pending operation by its full UUID. Completed transfers cannot be reversed by replaying the command. |
+| `/crime facility migration` | 3 | Read-only, world-wide count of current and retired registrations, legacy geometry, missing building links, orphaned holds, site exclusions and quarantine entries. Returns total registrations. |
+| `/crime facility inspect [here \| id]` | 2 | Without an argument reports all active jails in this dimension. Use here inside a current site or at its entrance. An explicit ID includes retired jails. |
 | `/crime facility assign <role> [pos]` | `3` | Assigns a civic `<role>` anchor at `<pos>` or aimed block. |
 | `/crime facility recognise [pos]` | `3` | Scans a Townstead building at `<pos>` to adopt matching roles automatically. |
 | `/crime facility remove <id>` | `3` | Removes a custom civic facility anchor by ID. |
-| `/crime facility jails` | `2` | Lists every permanent jail, origin, dimension, village ID, and free cell count. |
+| `/crime facility jails [current \| retired \| all] [page]` | 2 | Defaults to current records. Specify the filter before the page. Returns the entire matching count, ten rows per page. |
+| `/crime facility locate <id>` | 2 | Reports the dimension and entrance. |
+| `/crime facility scan <id>` | 2 | Preview a loaded player-built or MCA jail without changing locks or cells. |
+| `/crime facility repair <id>` | 3 | Preview additions and repairs. Use the returned full ID and single-use command within 1,200 game ticks. No block reconstruction. |
+| `/crime facility restore <id>` | 3 | Validate a retired site in this dimension and reopen its original ID if safe. |
+| `/crime facility delete <id>` | 3 | Preview permanent removal of an empty retired registration. Use `delete <full-uuid> confirm <token>` within 1,200 ticks or `delete <id> cancel`. |
+| `/crime facility priority <id> <primary \| secondary \| overflow \| inactive>` | 3 | Set admission priority. Demote an existing primary before promoting another. |
+| `/crime facility drain <id> <start \| cancel>` | 3 | Close new intake and retire on a maintenance pass after holds clear. Cancel while still draining. |
 | `/crime facility policy [policy]` | `2` / `3` | Reads (`2`) or sets (`3`) the world's `JailProvisioning` policy (`legacy_temporary`, `prefer_permanent`, `permanent_only`). |
 | `/crime facility autocommission [on \| off]` | `2` / `3` | Reads (`2`) or toggles (`3`) automatic permanent jail commissioning for settlements (`off` halts queued/new automatic builds cleanly). |
 | `/crime facility settlements [all \| pending \| failed \| deferred \| ready]` | `2` | Lists discovered settlements, resolved provider IDs, styles, assigned jails, pending reasons, and next retry times. |
@@ -220,3 +236,29 @@ Administrative lifecycle inspection, non-destructive dismissal (`Resolution.DISM
 | `/crime debug villager [target]` | Inspects full MCA: Crime state on an aimed or selected entity. |
 | `/crime debug target [target]` | Explains what `CrimeTargetResolver` would pick from your current crosshair raycast. |
 | `/crime debug outbox [dead]` | Lists queued cross-mod integration deliveries (or failed dead letters with `dead`). |
+
+## Visits and case review
+
+Both features are off by default. Commands require an in-game player. Use the links in the menu to select an operation.
+
+| Command | Who can use it | Effect |
+|---|---|---|
+| `/crime visit` | Player | Show personal appointments and any requests you can review here. Use a poppy on a Warden's Desk for the same menu. |
+| `/crime visit request <player>` | Player | Invite an online visitor or ask to visit an inmate. The visitor must be near the outside entrance. |
+| `/crime visit family` | Inmate | Ask for a nearby eligible adult MCA spouse, relative or friend. |
+| `/crime visit resident <id>` | Visitor | Ask to visit a nearby jailed MCA spouse, relative or close friend. Select their name in `/crime visit` at the entrance. Staff review is required. |
+| `/crime visit accept <id>` | Invited player | Send the request to staff. |
+| `/crime visit cancel <id>` | Participant | Decline or end a visit. |
+| `/crime visit approve <id>` or `deny <id>` | Independent staff | Review a request within 24 blocks of the entrance. |
+| `/crime petition` or `/crime petition page <n>` | Player | Show your cases and outcomes. Level 3 operators also see eligible requests. |
+| `/crime petition appeal <case-id> <reason>` or `pardon <case-id> <reason>` | Defendant | Seek dismissal or pardon. Use a reason of 1 to 80 characters. |
+| `/crime petition withdraw <id> <reason>` | Petitioner | Close the request and leave the case unchanged. |
+| `/crime petition grant <id> <reason>` or `deny <id> <reason>` | Independent level 3 operator | Decide a current petition. Use the petition UUID for decisions. |
+
+The case registry opens both menus. A book and quill on the Warden's Desk opens petitions. Visit notices use the arrests mail preference and petition decisions use outcomes. Mail omits names, reasons and locations. Open the corresponding menu for details.
+
+## Voluntary fine payments
+
+With `jail.fineHelp` enabled, use `/crime helpfine request <player>` within eight blocks of a willing player. They see the debtor and quoted amount and can select Pay or Cancel. Use `/crime helpfine family` for a nearby adult MCA relative or friend when `jail.familyFineLimit` is positive. Confirm their offer yourself. The links run `/crime helpfine pay <id>` and `/crime helpfine cancel <id>`.
+
+Offers last 600 ticks. Consent covers the entire displayed quote. Distance, sight, eligible cases, price, currency and heat are checked again on payment. No funds move on a request. A villager can pay once per game day and keeps at least half of their household savings. A player pays from their own active currency balance. Settlement credits the debtor's cases and sends the transaction ID to the players involved. The receipt covers this quote only. Other legal obligations may remain.

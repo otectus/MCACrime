@@ -261,9 +261,13 @@ public final class GuardDutyService {
                 shown++;
             }
         }
-        if (CrimeFacilityService.list(level.getServer(), FacilityRole.JAIL_CELL).isEmpty()) {
-            lines.add("suggestion: no jail cell is assigned. Arrests fall back to a manual anchor or a "
-                    + "temporary cell, neither of which can be reserved against simultaneous arrests.");
+        var destination = dev.otectus.mcacrime.facility.PermanentJails.preview(level, origin);
+        if (destination.isPresent()) {
+            var target = destination.get();
+            lines.add("Permanent intake: " + target.jail().name() + " #" + target.slot().index()
+                    + (level.isLoaded(target.slot().stand()) ? "" : " (unloaded, recheck on arrival)"));
+        } else {
+            lines.add("No permanent intake available here. Check local capacity and fallback policy.");
         }
         if (duty.shortfall() > 0) {
             lines.add("suggestion: the village is " + duty.shortfall() + " guard(s) under its configured "

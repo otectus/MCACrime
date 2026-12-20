@@ -135,7 +135,9 @@ public final class MemoryInteractionHandler {
                     : Component.translatable("mcacrime.apologize.still_wary", days));
         } else {
             var line = McaCrime.id(strongest.category() == CrimeMemoryCategory.FAMILY_HARM ? "memory_family"
-                    : strongest.restitutionPaid() ? "memory_restitution" : afraid ? "memory_fear" : "memory_anger");
+                    : strongest.restitutionPaid() ? "memory_restitution"
+                    : strongest.category() == CrimeMemoryCategory.KIDNAPPING ? "memory_captivity"
+                    : afraid ? "memory_fear" : "memory_anger");
             CrimeDialogueService.speak(villager, player, line,
                     CrimeDialogueService.context(player.serverLevel(), villager, player, strongest.incident(), line));
             // Where conversation is refused, the player hears the true reason — the wait they are actually

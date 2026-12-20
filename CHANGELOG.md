@@ -7,6 +7,44 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); thi
 
 ## [1.0.1] - 2026-12-19
 
+- Place the Warden’s Desk facing any horizontal direction. Preserve existing MCA employment when ending a staff appointment.
+- Enable `jail.prisonKeys` for short key-ring loans at the Warden’s Desk. Patrols no longer authorize tampering with private locks inside prisons.
+- Registered iron cell doors support the lockpick dial. Tune the gain with `jail.prisonPickProgress`.
+- Check the guard board for maintenance requests and use `jail.prisonRepairService` to enable repair deliveries independently.
+- Use the visits menu at the prison entrance to request staff approval for a visit with a jailed MCA relative or close friend.
+- Re-register a deleted site through a desk preview with a fresh prison ID. Retirement revokes borrowed keys.
+- Cancel interrupted transfers after confirmed death. Preserve an active player sentence through respawn.
+- Resolve a granted appeal against its linked civic incident. Send local maintenance bulletins and personal fine assistance and release receipts through MCA mail.
+
+- Use matching client and server builds with network protocol 30. Review prisoners, staff, local rules and history at the Warden’s Desk.
+- Group linked jail records in the facility directory and preview intake routes and migration details without changing custody.
+- Enable refundable deposits with `jail.depositBail`. Request a hearing, pay at the prison and return before the deadline. Charges stay open during release. Offline payers receive queued refunds once immediately on login (including across restarts), offline hearing deadlines extend across logout and server restart without forfeiting, lapsed bail requests log and notify the prisoner, and third-party payers are notified if a deposit is forfeited.
+- Retain offline prison visit expiry and cancellation mail notices for up to seven game days (`CrimeNewsData.RETENTION`).
+- Record who retired a prison and why. Dismiss staff on retirement and recheck pending custody before removal.
+
+- Open visits and petitions from the case registry. Receive private updates through subscribed MCA mail.
+- Request voluntary payment of eligible fines from nearby players or willing MCA relatives and friends. Both options default to off.
+- Add optional visits at the prison entrance, with player consent, MCA relationship checks and staff approval.
+- Add optional appeals and pardon requests for non-capital custodial cases. Operators can review, grant or deny them with a reason.
+- Add opt-in jailer meals from designated barrels and capped repeat sentencing for prior completed terms.
+- Check offline sentences and escort destinations before retirement and deletion. Read changed player data in the background.
+- Queue escorted transfers between permanent prisons. Reserve the destination without giving a prisoner two occupied cells.
+- Check configured fallback anchors against the active intake policy and reject mismatched arrivals.
+- Add five optional MCA: Quests objectives covering construction, repair, guard escort, fugitive recovery and desk service.
+
+- Review a second inactive prison against one admitting village jail. Keep both, drain the old jail or use it for overflow without moving existing prisoners.
+- Track prisoner beds separately from staff homes, verify MCA building links, and let working jailers inspect nearby cells.
+- Select custom sites with the desk, review cell condition and intake, and deliver eight iron bars for an eligible civic contract when community service is enabled.
+
+### Permanent jails
+
+- Hide retired jails from ordinary lists. Use `/crime facility jails all` for the previous complete registry.
+- Require a separate operator preview and single-use confirmation for permanent registry deletion. Record the removed site to block automatic adoption and construction there.
+- Distinguish Townstead assignments from permanent jails, inspect a specific ID and restore verified retired sites.
+- Add priority and draining controls, preview and confirm additive cell repairs, and protect registered sites against overlapping commissioning.
+- Apply permanent intake policy before fallback assignments for new player arrests and NPC escorts.
+
+
 ### New law and sentencing options
 
 - Murder of a villager, killing a guard, lethal mugging and unlawful player murder now qualify by default. PvP law remains optional.

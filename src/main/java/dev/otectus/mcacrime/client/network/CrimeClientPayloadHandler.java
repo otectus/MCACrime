@@ -171,6 +171,11 @@ public final class CrimeClientPayloadHandler implements CrimeClientPayloadRouter
     }
 
     @Override
+    public void onPrisonPage(dev.otectus.mcacrime.network.PrisonPageS2CPacket payload) {
+        dev.otectus.mcacrime.client.screen.PrisonScreen.accept(payload);
+    }
+
+    @Override
     public void onCaseRegistryPage(dev.otectus.mcacrime.network.CaseRegistryPageS2CPacket payload) {
         CrimeClientHandlers.onCaseRegistryPage(payload);
     }

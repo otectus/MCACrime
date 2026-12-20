@@ -149,4 +149,41 @@ class ConfigGroupCoverageTest {
         }
         return names;
     }
+
+    @Test
+    void multiplayerPresetMatchesDeclaredKeysAndValueTypes() throws Exception {
+        Path presetPath = Path.of(System.getProperty("mcacrime.projectRoot", "."))
+                .resolve("docs").resolve("examples").resolve("village-justice-multiplayer.toml");
+        var parsed = new com.electronwill.nightconfig.toml.TomlParser()
+                .parse(java.nio.file.Files.readString(presetPath));
+        java.util.Map<String, ConfigKeyIndex.Key> declared = new java.util.LinkedHashMap<>();
+        for (ConfigKeyIndex.Key key : ConfigKeyIndex.keys()) {
+            if ("COMMON".equals(key.spec())) declared.put(key.path(), key);
+        }
+        var spec = dev.otectus.mcacrime.McaCrimeConfig.COMMON_SPEC.getSpec();
+        int checked = checkPresetEntries(parsed, "", declared, spec);
+        assertTrue(checked >= 15, "Expected multiplayer preset entries, found " + checked);
+    }
+
+    private static int checkPresetEntries(com.electronwill.nightconfig.core.UnmodifiableConfig table,
+                                          String prefix, java.util.Map<String, ConfigKeyIndex.Key> declared,
+                                          com.electronwill.nightconfig.core.UnmodifiableConfig spec) {
+        int count = 0;
+        for (var entry : table.entrySet()) {
+            String path = prefix.isEmpty() ? entry.getKey() : prefix + "." + entry.getKey();
+            Object value = entry.getValue();
+            if (value instanceof com.electronwill.nightconfig.core.UnmodifiableConfig sub) {
+                count += checkPresetEntries(sub, path, declared, spec);
+            } else {
+                assertTrue(declared.containsKey(path), "Preset key missing from McaCrimeConfig COMMON: " + path);
+                Object rawSpec = spec.get(path);
+                org.junit.jupiter.api.Assertions.assertNotNull(rawSpec, "Preset key missing from COMMON_SPEC: " + path);
+                if (rawSpec instanceof net.neoforged.neoforge.common.ModConfigSpec.ValueSpec vs) {
+                    assertTrue(vs.test(value), "Preset value rejected by COMMON_SPEC for " + path + ": " + value);
+                }
+                count++;
+            }
+        }
+        return count;
+    }
 }

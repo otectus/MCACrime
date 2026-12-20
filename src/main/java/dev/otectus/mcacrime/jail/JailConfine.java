@@ -85,7 +85,8 @@ public final class JailConfine {
         if (jail == null || !jail.hasValidAnchor()) {
             return;
         }
-        if (dev.otectus.mcacrime.enforcement.ArrestPhases.isRestrained(data.arrestPhase())
+        if (dev.otectus.mcacrime.facility.PrisonTransfers.walking(player.getServer(), player.getUUID())
+                || dev.otectus.mcacrime.enforcement.ArrestPhases.isRestrained(data.arrestPhase())
                 || dev.otectus.mcacrime.enforcement.CondemnedEscortService.escorting(player.getUUID())) {
             return;
         }

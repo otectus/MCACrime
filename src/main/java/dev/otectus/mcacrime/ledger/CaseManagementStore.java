@@ -57,6 +57,34 @@ public final class CaseManagementStore {
         this.dirty = dirty;
     }
 
+    private final Map<UUID, CasePetition> petitions = new LinkedHashMap<>();
+    private final Map<UUID, CaseAuditEntry> decisions = new LinkedHashMap<>();
+
+    List<CasePetition> petitions() { return List.copyOf(petitions.values()); }
+    CaseAuditEntry decision(UUID id) { return decisions.get(id); }
+
+    boolean file(CasePetition request, long now) {
+        if (request == null || request.filed() != now || petitions.containsKey(request.id())
+                || petitions.values().stream().anyMatch(old -> old.caseId().equals(request.caseId())
+                && old.revision() == request.revision() && old.sentence().equals(request.sentence()))) return false;
+        var expired = petitions.values().stream().filter(old -> now >= old.filed()
+                && now - old.filed() >= CasePetition.WINDOW).findFirst().orElse(null);
+        if (petitions.size() >= CasePetition.LIMIT && expired == null || !write()) return false;
+        if (petitions.size() >= CasePetition.LIMIT) {
+            petitions.remove(expired.id());
+            decisions.remove(expired.id());
+        }
+        petitions.put(request.id(), request);
+        return true;
+    }
+
+    boolean decide(CasePetition petition, CaseAuditEntry entry) {
+        if (entry == null || !petition.equals(petitions.get(petition.id())) || decisions.containsKey(petition.id())
+                || !entry.caseIds().equals(List.of(petition.caseId())) || !write()) return false;
+        decisions.put(petition.id(), entry);
+        return true;
+    }
+
     private boolean write() {
         if (!writable.getAsBoolean()) {
             return false;
@@ -297,6 +325,14 @@ public final class CaseManagementStore {
     // --- persistence ---------------------------------------------------------------------------------------------
 
     public void save(CompoundTag root) {
+        var requests = new ListTag();
+        for (var request : petitions.values()) {
+            var tag = request.save();
+            var decision = decisions.get(request.id());
+            if (decision != null) tag.put("decision", decision.save());
+            requests.add(tag);
+        }
+        root.put("casePetitions", requests);
         ListTag metaList = new ListTag();
         metaByCase.values().forEach(m -> metaList.add(m.save()));
         root.put(TAG_META, metaList);
@@ -322,6 +358,22 @@ public final class CaseManagementStore {
     }
 
     public void load(CompoundTag root, BiConsumer<String, CompoundTag> quarantine) {
+        petitions.clear();
+        decisions.clear();
+        var requests = root.getList("casePetitions", Tag.TAG_COMPOUND);
+        for (int i = 0; i < requests.size(); i++) {
+            var tag = requests.getCompound(i);
+            var request = CasePetition.load(tag);
+            var decision = CaseAuditEntry.load(tag.getCompound("decision"));
+            if (request == null || petitions.size() >= CasePetition.LIMIT || petitions.containsKey(request.id())
+                    || tag.contains("decision") && (decision == null || !decision.caseIds().equals(List.of(request.caseId()))
+                    || !List.of("petition_grant", "petition_deny", "petition_withdraw").contains(decision.operation()))) {
+                quarantine.accept("case petition", tag);
+                continue;
+            }
+            petitions.put(request.id(), request);
+            if (decision != null) decisions.put(request.id(), decision);
+        }
         metaByCase.clear();
         nextNumberByScope.clear();
         caseByScopeNumber.clear();

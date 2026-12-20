@@ -61,6 +61,12 @@ public final class CriminalProfessions {
                 && THIEF_ID.equals(BuiltInRegistries.VILLAGER_PROFESSION.getKey(profession));
     }
 
+    public static final ResourceLocation JAILER_ID = McaCrime.id("jailer");
+    public static final DeferredHolder<VillagerProfession, VillagerProfession> JAILER = PROFESSIONS.register("jailer",
+            () -> new VillagerProfession("jailer", poi -> poi.is(CrimePoiTypes.WARDENS_DESK_KEY),
+                    poi -> poi.is(CrimePoiTypes.WARDENS_DESK_KEY), ImmutableSet.of(), ImmutableSet.of(),
+                    SoundEvents.VILLAGER_WORK_CARTOGRAPHER));
+
     private CriminalProfessions() {
     }
 

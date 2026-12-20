@@ -1,0 +1,22 @@
+# MCA: Crime 1.0.1. Merge these options into the matching sections of mcacrime-common.toml.
+# This example enables supervised local justice, without new automatic buildings or financial penalties.
+[villageJustice]
+enableCrimeNews = true
+crimeNewsIntervalDays = 1
+
+[jail]
+blueprintPrisonSync = true
+autoCommissionVillageJails = false
+jailContainmentMode = "CONTAINMENT"
+emergencyTemporaryFallback = true
+jailerRounds = true
+jailerMeals = false
+mayorPrisonManagement = false
+prisonVisits = true
+prisonKeys = false
+prisonPickProgress = 6
+prisonRepairService = true
+casePetitions = true
+fineHelp = false
+depositBail = false
+repeatSentenceTicks = 0

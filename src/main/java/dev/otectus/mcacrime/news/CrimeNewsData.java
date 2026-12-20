@@ -77,6 +77,8 @@ public final class CrimeNewsData {
         public boolean enabled = true;
         public int categories = CAT_ALL;
         public long cursor, next, interval;
+        public UUID lastStaffDigest;
+        public long staffRevision;
         public final LinkedHashSet<Long> seen = new LinkedHashSet<>();
         public final LinkedHashMap<String, Long> communities = new LinkedHashMap<>();
 
@@ -117,10 +119,10 @@ public final class CrimeNewsData {
             return CAT_REPORTS;
         }
         return switch (kind) {
-            case "apprehended", "imprisoned", "arrested" -> CAT_ARRESTS;
+            case "visit", "apprehended", "imprisoned", "arrested" -> CAT_ARRESTS;
             case "escaped" -> CAT_ESCAPES;
             case "released", "fine_imposed", "fine_paid", "dismissed", "resolved", "served", "closed", "dead",
-                 "recovered" -> CAT_OUTCOMES;
+                 "recovered", "petition", "bail", "transfer", "exchange", "release", "helpfine" -> CAT_OUTCOMES;
             default -> CAT_REPORTS;
         };
     }
@@ -308,6 +310,8 @@ public final class CrimeNewsData {
             row.putBoolean("enabled", sub.enabled);
             row.putInt("categories", sub.categories & CAT_ALL);
             row.putLongArray("seen", sub.seen.stream().mapToLong(Long::longValue).toArray());
+            if (sub.lastStaffDigest != null) row.putUUID("staffDigest", sub.lastStaffDigest);
+            if (sub.staffRevision > 0) row.putLong("staffRevision", sub.staffRevision);
             row.putLong("cursor", sub.cursor);
             row.putLong("next", sub.next);
             row.putLong("interval", sub.interval);
@@ -465,6 +469,8 @@ public final class CrimeNewsData {
             }
             sub.next = Math.max(0, row.getLong("next"));
             sub.interval = Math.max(0, row.getLong("interval"));
+            if (row.hasUUID("staffDigest")) sub.lastStaffDigest = row.getUUID("staffDigest");
+            sub.staffRevision = Math.max(0, row.getLong("staffRevision"));
             ListTag cs = row.getList("communities", Tag.TAG_COMPOUND);
             for (int n = 0; n < Math.min(3, cs.size()); n++) {
                 CompoundTag c = cs.getCompound(n);

@@ -71,6 +71,13 @@ public final class LockProtectionHandlers {
             return;
         }
         BlockPos pos = event.getPos();
+        if (dev.otectus.mcacrime.facility.PrisonKeys.useDoor(player, event.getItemStack(), pos)
+                || LockInteractions.isLockpick(event.getItemStack())
+                && dev.otectus.mcacrime.lockpick.LockpickService.beginCell(player, pos)) {
+            event.setCanceled(true);
+            event.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
+            return;
+        }
         if (LockInteractions.holderAt(level, pos) != null) {
             return; // one of ours; it handles its own lock
         }

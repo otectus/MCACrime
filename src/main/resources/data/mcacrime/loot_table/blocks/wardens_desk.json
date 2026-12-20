@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:block",
+  "random_sequence": "mcacrime:blocks/wardens_desk",
+  "pools": [
+    {
+      "rolls": 1,
+      "bonus_rolls": 0,
+      "entries": [ { "type": "minecraft:item", "name": "mcacrime:wardens_desk" } ],
+      "conditions": [ { "condition": "minecraft:survives_explosion" } ]
+    }
+  ]
+}

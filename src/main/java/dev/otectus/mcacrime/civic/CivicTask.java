@@ -17,24 +17,13 @@ import java.util.stream.Collectors;
  * watching the world, because a contract that polled for progress would be a scan per contract per
  * tick and would credit work nobody can point at afterwards.
  *
- * <p>So every constant below names the event that credits it, and there are three of them rather than
- * the longer list the design sketch imagined. Two plausible-sounding kinds were left out on purpose
- * and are worth naming so nobody re-invents them without the missing half:
- *
- * <ul>
- *   <li><b>Facility upkeep.</b> Restocking a jail's care container or repairing a workstation is a
- *       block change or a container deposit into a place MCA: Crime does not watch. The container
- *       half only becomes observable with {@code townstead.propertyLaw} on, and the block half is not
- *       observed at all — there is no block-place handler in this mod.</li>
- *   <li><b>Public notice posting.</b> Reports are filed by villager witnesses
- *       ({@code memory/ReportService}); an offender has no way to file one, so nothing would ever
- *       credit it.</li>
- * </ul>
- *
- * <p>Both are additive later, behind a real signal. Shipping them inert would be a task board of
- * contracts that can only ever fail.
+ * <p>Desk deliveries are counted only on explicit hand-in to the Warden's Desk, never by watching
+ * ordinary inventory changes or unverified container deposits.
  */
 public enum CivicTask {
+
+    /** A single delivery of eight plain iron bars at a desk serving this settlement. */
+    PRISON_REPAIR("prison_repair", 8, "deliver eight iron bars to the Warden's Desk"),
 
     /**
      * Bring in an outlaw the law is already after.

@@ -46,6 +46,7 @@ public final class LockpickSession extends Session {
     }
 
     private final LockpickTarget target;
+    @Nullable dev.otectus.mcacrime.facility.PrisonKeys.Cell prisonCell;
     private final LockpickProfile.Pick pick;
     private int meter = LockpickProfile.START_METER * SCALE;
     private int phase;

@@ -33,31 +33,31 @@ dev.otectus.mcacrime.api.jurisdiction                3 files
 dev.otectus.mcacrime.api.model                       23 files
 dev.otectus.mcacrime.api.result                      1 file
 dev.otectus.mcacrime.audio                           2 files
-dev.otectus.mcacrime.block                           11 files
+dev.otectus.mcacrime.block                           12 files
 dev.otectus.mcacrime.block.entity                    10 files
 dev.otectus.mcacrime.block.prison                    11 files
 dev.otectus.mcacrime.bounty                          9 files
 dev.otectus.mcacrime.captivity                       10 files
-dev.otectus.mcacrime.civic                           10 files
+dev.otectus.mcacrime.civic                           11 files
 dev.otectus.mcacrime.client                          28 files
-dev.otectus.mcacrime.client.compat                   1 file
+dev.otectus.mcacrime.client.compat                   2 files
 dev.otectus.mcacrime.client.gui.cinematic            10 files
 dev.otectus.mcacrime.client.hud                      6 files
 dev.otectus.mcacrime.client.network                  1 file
-dev.otectus.mcacrime.client.render                   6 files
+dev.otectus.mcacrime.client.render                   7 files
 dev.otectus.mcacrime.client.render.mask              4 files
 dev.otectus.mcacrime.client.render.restraint         4 files
-dev.otectus.mcacrime.client.screen                   20 files
+dev.otectus.mcacrime.client.screen                   21 files
 dev.otectus.mcacrime.client.screen.widget            3 files
 dev.otectus.mcacrime.command                         15 files
-dev.otectus.mcacrime.compat                          67 files
+dev.otectus.mcacrime.compat                          68 files
 dev.otectus.mcacrime.compat.capitals                 2 files
 dev.otectus.mcacrime.compat.inventory                1 file
 dev.otectus.mcacrime.compat.locksreforged            1 file
 dev.otectus.mcacrime.compat.mana                     1 file
-dev.otectus.mcacrime.compat.mca                      4 files
+dev.otectus.mcacrime.compat.mca                      5 files
 dev.otectus.mcacrime.compat.mca.client               1 file
-dev.otectus.mcacrime.compat.mcaquests                2 files
+dev.otectus.mcacrime.compat.mcaquests                3 files
 dev.otectus.mcacrime.compat.numismatic               1 file
 dev.otectus.mcacrime.compat.reputation               1 file
 dev.otectus.mcacrime.compat.revive                   1 file
@@ -70,7 +70,7 @@ dev.otectus.mcacrime.decree                          13 files
 dev.otectus.mcacrime.detect                          19 files
 dev.otectus.mcacrime.detention                       8 files
 dev.otectus.mcacrime.dialogue                        7 files
-dev.otectus.mcacrime.economy                         17 files
+dev.otectus.mcacrime.economy                         19 files
 dev.otectus.mcacrime.economy.account                 6 files
 dev.otectus.mcacrime.economy.fence                   12 files
 dev.otectus.mcacrime.effect                          11 files
@@ -80,14 +80,14 @@ dev.otectus.mcacrime.engine                          3 files
 dev.otectus.mcacrime.entity                          5 files
 dev.otectus.mcacrime.event                           3 files
 dev.otectus.mcacrime.evidence                        5 files
-dev.otectus.mcacrime.facility                        26 files
+dev.otectus.mcacrime.facility                        52 files
 dev.otectus.mcacrime.frisk                           18 files
-dev.otectus.mcacrime.gametest                        29 files
+dev.otectus.mcacrime.gametest                        30 files
 dev.otectus.mcacrime.guard                           9 files
 dev.otectus.mcacrime.help                            7 files
 dev.otectus.mcacrime.incident                        4 files
 dev.otectus.mcacrime.integration                     10 files
-dev.otectus.mcacrime.item                            14 files
+dev.otectus.mcacrime.item                            15 files
 dev.otectus.mcacrime.item.contraband                 4 files
 dev.otectus.mcacrime.item.creative                   4 files
 dev.otectus.mcacrime.item.lock                       6 files
@@ -97,7 +97,7 @@ dev.otectus.mcacrime.item.weapon                     7 files
 dev.otectus.mcacrime.jail                            20 files
 dev.otectus.mcacrime.job                             27 files
 dev.otectus.mcacrime.justice                         6 files
-dev.otectus.mcacrime.ledger                          25 files
+dev.otectus.mcacrime.ledger                          27 files
 dev.otectus.mcacrime.lockpick                        6 files
 dev.otectus.mcacrime.locks                           18 files
 dev.otectus.mcacrime.loot                            3 files
@@ -107,13 +107,13 @@ dev.otectus.mcacrime.menu                            10 files
 dev.otectus.mcacrime.mixin                           14 files
 dev.otectus.mcacrime.mixin.client                    2 files
 dev.otectus.mcacrime.mixin.locks                     2 files
-dev.otectus.mcacrime.mixin.mca                       4 files
+dev.otectus.mcacrime.mixin.mca                       5 files
 dev.otectus.mcacrime.mixin.neoforge                  1 file
 dev.otectus.mcacrime.mixin.townstead                 5 files
 dev.otectus.mcacrime.mixin.townstead.client          1 file
 dev.otectus.mcacrime.mug                             1 file
 dev.otectus.mcacrime.mug.npc                         13 files
-dev.otectus.mcacrime.network                         61 files
+dev.otectus.mcacrime.network                         63 files
 dev.otectus.mcacrime.news                            2 files
 dev.otectus.mcacrime.npccrime                        5 files
 dev.otectus.mcacrime.property                        15 files
@@ -130,9 +130,9 @@ dev.otectus.mcacrime.tether                          11 files
 dev.otectus.mcacrime.util                            5 files
 ```
 
-## Registered content (84 entries)
+## Registered content (88 entries)
 
-### Blocks (16)
+### Blocks (17)
 
 | id | field | type | declared in |
 |---|---|---|---|
@@ -152,8 +152,9 @@ dev.otectus.mcacrime.util                            5 files
 | `reinforced_stone_slab` | `REINFORCED_STONE_SLAB` | `ReinforcedSlabBlock` | src/main/java/dev/otectus/mcacrime/block/CrimeBlocks.java |
 | `reinforced_stone_stairs` | `REINFORCED_STONE_STAIRS` | `ReinforcedStairBlock` | src/main/java/dev/otectus/mcacrime/block/CrimeBlocks.java |
 | `safe` | `SAFE` | `SafeBlock` | src/main/java/dev/otectus/mcacrime/block/CrimeBlocks.java |
+| `wardens_desk` | `WARDENS_DESK` | `WardensDeskBlock` | src/main/java/dev/otectus/mcacrime/block/CrimeBlocks.java |
 
-### Items (34)
+### Items (35)
 
 | id | field | type | declared in |
 |---|---|---|---|
@@ -191,6 +192,7 @@ dev.otectus.mcacrime.util                            5 files
 | `safe` | `SAFE` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
 | `sand_bottle` | `SAND_BOTTLE` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
 | `shackles_key` | `SHACKLES_KEY` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
+| `wardens_desk` | `WARDENS_DESK` | `Item` | src/main/java/dev/otectus/mcacrime/item/CrimeItems.java |
 
 ### Block entities (7)
 
@@ -268,18 +270,20 @@ dev.otectus.mcacrime.util                            5 files
 |---|---|---|---|
 | `player_crime` | `PLAYER_CRIME` | `AttachmentType<?>, AttachmentType<PlayerC...` | src/main/java/dev/otectus/mcacrime/state/CrimeAttachments.java |
 
-### Villager Profession (2)
+### Villager Profession (3)
 
 | id | field | type | declared in |
 |---|---|---|---|
 | `fence` | `FENCE` | `VillagerProfession, VillagerProfession` | src/main/java/dev/otectus/mcacrime/job/CriminalProfessions.java |
+| `jailer` | `JAILER` | `VillagerProfession, VillagerProfession` | src/main/java/dev/otectus/mcacrime/job/CriminalProfessions.java |
 | `thief` | `THIEF` | `VillagerProfession, VillagerProfession` | src/main/java/dev/otectus/mcacrime/job/CriminalProfessions.java |
 
-### Point Of Interest Type (1)
+### Point Of Interest Type (2)
 
 | id | field | type | declared in |
 |---|---|---|---|
 | `mask_station` | `MASK_STATION` | `PoiType, PoiType` | src/main/java/dev/otectus/mcacrime/job/CrimePoiTypes.java |
+| `wardens_desk` | `WARDENS_DESK` | `PoiType, PoiType` | src/main/java/dev/otectus/mcacrime/job/CrimePoiTypes.java |
 
 ## Data generation
 
@@ -289,14 +293,14 @@ _No datagen providers detected — assets and data JSON are hand-written._
 
 | kind | count |
 |---|---|
-| blockstates | 16 |
-| block models | 64 |
-| item models | 71 |
-| block textures | 24 |
+| blockstates | 17 |
+| block models | 65 |
+| item models | 72 |
+| block textures | 29 |
 | item textures | 72 |
-| recipes | 42 |
-| block loot tables | 16 |
-| block tags | 3 |
+| recipes | 43 |
+| block loot tables | 17 |
+| block tags | 5 |
 | item tags | 15 |
 | biome modifiers | 0 |
 | lang files | en_us.json, es_es.json, zh_cn.json |
@@ -306,6 +310,7 @@ Also: `sounds.json` present.
 Run `check_mod.py` for a full consistency check (missing models, lang keys, textures).
 
 <!-- MODMAP:AUTO:END — everything below is hand-maintained and preserved -->
+
 
 
 

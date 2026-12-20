@@ -27,5 +27,10 @@ public enum ReleaseReason {
      * (0.8.0 review R07). An administrative release, not an escape: nothing is served and nothing is
      * forgiven, so the cases leave the sentence with their Heat and a later valid arrest assesses them again.
      */
-    CELL_RECLAIMED
+    CELL_RECLAIMED,
+    /**
+     * Let out on a returnable deposit until a hearing (1.0.1). Nothing is served and nothing is forgiven: the
+     * charges leave the sentence with their Heat, and {@code facility/PrisonBail} keeps the time still to serve.
+     */
+    BAIL_HEARING
 }

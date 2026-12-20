@@ -539,6 +539,11 @@ public final class CustodyTransitionService {
         if (data.getCustody(subjectId) != null) {
             CustodyService.release(server, subjectId, CustodyReleaseReason.CAPTIVE_DIED);
         }
+        // The device must be empty before another activation in this tick.
+        DetentionService.forSubject(data, subjectId).ifPresent(record ->
+                DetentionService.release(server, data, record.id(), DetentionService.ReleaseReason.OCCUPANT_DIED)
+                        .ifPresent(ended -> onDetentionEnded(server, ended,
+                                DetentionService.ReleaseReason.OCCUPANT_DIED, null)));
         // The walk is over, whatever state it was in.
         dev.otectus.mcacrime.enforcement.CondemnedEscortService.cancel(server, subjectId,
                 "the sentence was carried out");

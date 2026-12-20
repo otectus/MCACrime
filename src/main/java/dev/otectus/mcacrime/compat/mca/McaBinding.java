@@ -262,6 +262,7 @@ public final class McaBinding {
     //
     // The return type is erased to Object rather than String so that an MCA that starts returning a
     // Component still binds; McaHandles type-checks what actually comes back.
+    public static final Member TASKS_RANK = optionalStatik("resources.Tasks", "getRank", Object.class, 2);
     public static final Member VILLAGE_GET_NAME = optionalVirtual(C_VILLAGE, "getName", Object.class, 0);
     public static final Member VILLAGE_MANAGER_GET =
             optionalStatik(C_VILLAGE_MANAGER, "get", Object.class, 1);
@@ -335,6 +336,8 @@ public final class McaBinding {
     public static final Member BUILDING_GET_POS0 = optionalVirtual(C_BUILDING, "getPos0", Object.class, 0);
     public static final Member BUILDING_GET_POS1 = optionalVirtual(C_BUILDING, "getPos1", Object.class, 0);
     public static final Member BUILDING_GET_TYPE = optionalVirtual(C_BUILDING, "getType", Object.class, 0);
+    /** Rooms of one structure share this since MCA 7.8. Earlier builds have no structures. */
+    public static final Member BUILDING_GET_STRUCTURE = optionalVirtual(C_BUILDING, "getStructureId", int.class, 0);
 
     // EntityRelationship / FamilyTreeNode — the ransom payer graph -----------------------------------
     // Every EntityRelationship member below is an abstract or default interface method; getMethods() on
@@ -361,7 +364,7 @@ public final class McaBinding {
             GET_VILLAGER_BRAIN, GET_RESIDENCY, GET_PROFESSION_ID, GET_AGE_STATE,
             GET_MEMORIES_FOR_PLAYER, REWARD_HEARTS, GET_HEARTS, GET_PERSONALITY,
             GET_HOME_VILLAGE, VILLAGE_GET_ID,
-            VILLAGE_GET_NAME, VILLAGE_MANAGER_GET, VILLAGE_MANAGER_GET_OR_EMPTY, VILLAGE_MANAGER_AT_POSITION,
+            TASKS_RANK, VILLAGE_GET_NAME, VILLAGE_MANAGER_GET, VILLAGE_MANAGER_GET_OR_EMPTY, VILLAGE_MANAGER_AT_POSITION,
             VILLAGE_GET_RESIDENTS, VILLAGE_GET_POPULATION, VILLAGE_IS_VILLAGE,
             VILLAGER_IS_GUARD, VILLAGER_IS_PROFESSION_IMPORTANT, VILLAGER_SET_PROFESSION,
             VILLAGER_GET_CLOTHES, VILLAGER_SET_CLOTHES, VILLAGER_GET_DESPAWN_DELAY,
@@ -369,7 +372,7 @@ public final class McaBinding {
             RELATIONSHIP_OF, GET_PARTNER_UUID, GET_FAMILY_ENTRY,
             NODE_STREAM_PARENTS, NODE_CHILDREN, NODE_SIBLINGS, NODE_ALL_RELATIVES,
             VILLAGE_GET_CENTER, VILLAGE_GET_BUILDINGS, BUILDING_GET_POS0, BUILDING_GET_POS1, BUILDING_GET_TYPE,
-            FAMILY_TREE_GET, FAMILY_TREE_GET_OR_EMPTY,
+            BUILDING_GET_STRUCTURE, FAMILY_TREE_GET, FAMILY_TREE_GET_OR_EMPTY,
             NODE_IS_DECEASED, NODE_IS_PLAYER, NODE_GET_NAME, NODE_PARTNER,
             RELATIONSHIP_IS_MARRIED, RELATIONSHIP_GET_STATE);
 

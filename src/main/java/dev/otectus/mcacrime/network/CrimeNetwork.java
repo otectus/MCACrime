@@ -50,7 +50,7 @@ public final class CrimeNetwork {
     // 23 (0.8.1) adds guard commission and patrol waypoint sync; 24 (0.9.0) adds server-formatted currency
     // text to ledger & bail packets; 25 (0.9.7) adds Case Registry pagination, detail, news preferences,
     // and live invalidation. Update clients and server together.
-    private static final String PROTOCOL_VERSION = "27";
+    private static final String PROTOCOL_VERSION = "30";
 
     private CrimeNetwork() {
     }
@@ -181,6 +181,14 @@ public final class CrimeNetwork {
                 UpdateNewsPreferenceC2SPacket::handle);
         registrar.playToClient(CaseViewInvalidatedS2CPacket.TYPE, CaseViewInvalidatedS2CPacket.STREAM_CODEC,
                 CrimeClientPayloadRouter::handleCaseViewInvalidated);
+        registrar.playToServer(PrisonRequestC2SPacket.TYPE, PrisonRequestC2SPacket.STREAM_CODEC,
+                PrisonRequestC2SPacket::handle);
+        registrar.playToClient(PrisonPageS2CPacket.TYPE, PrisonPageS2CPacket.STREAM_CODEC,
+                CrimeClientPayloadRouter::handlePrisonPage);
+    }
+
+    public static void sendPrisonPage(ServerPlayer player, PrisonPageS2CPacket packet) {
+        PacketDistributor.sendToPlayer(player, packet);
     }
 
     public static void sendCaseRegistryPage(ServerPlayer player, CaseRegistryPageS2CPacket packet) {

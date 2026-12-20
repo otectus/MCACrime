@@ -252,6 +252,7 @@ public final class NpcCustodyService {
         }
         BlockPos target = anchor.pos();
         if (thief.distanceToSqr(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D) <= ARRIVAL_REACH_SQR) {
+            if (dev.otectus.mcacrime.facility.JailerDuty.receiving(level, thief)) return;
             commit(server, data, level, record, thief, guard, target, "prisoner reached the cell");
             return;
         }
@@ -318,7 +319,8 @@ public final class NpcCustodyService {
             CrimeDebug.crime("the facility {} was being escorted to no longer validates; "
                     + "falling back to a valid cell if permitted", captiveId);
         }
-        boolean manualAnchor = arrival == CrimeFacilityService.Arrival.NONE && isManualJailAnchor(data, level, near);
+        boolean manualAnchor = arrival == CrimeFacilityService.Arrival.NONE && isManualJailAnchor(data, level, near)
+                && !dev.otectus.mcacrime.facility.PermanentJails.blocksFallback(server, level.dimension().location(), near);
         boolean skipCellProvisioning = arrival == CrimeFacilityService.Arrival.CONSUMED
                 || (careRoomArrival && arrival != CrimeFacilityService.Arrival.INVALID)
                 || manualAnchor;
@@ -412,7 +414,8 @@ public final class NpcCustodyService {
             considerCareHandover(server, data, level, record);
             return;
         }
-        if (confine(server, data, level, record) == Confinement.ESCAPED) {
+        if (!dev.otectus.mcacrime.facility.PrisonTransfers.walking(server, record.getCaptive())
+                && confine(server, data, level, record) == Confinement.ESCAPED) {
             return; // the cell is gone and so is the custody; there is no clock left to run
         }
         long remaining = record.getRemainingJailTicks() - elapsedTicks;
@@ -528,7 +531,7 @@ public final class NpcCustodyService {
     // ------------------------------------------------------------------ helpers
 
     /**
-     * Where this captive is being walked, facility first.
+     * Keep an existing assignment lease, otherwise apply permanent intake policy before fallback.
      *
      * <p>An assigned {@code JAIL_CELL} outranks a manual anchor for the same reason it does on the
      * player side: it carries a capacity that can be reserved and a building that can be revalidated on
@@ -546,6 +549,12 @@ public final class NpcCustodyService {
             if (reserved != null) {
                 return facilityAnchor(reserved);
             }
+            CustodyRecord record = data.getCustody(captive);
+            var permanent = dev.otectus.mcacrime.facility.PermanentJails.reserve(level, captive,
+                    record == null ? null : record.getSentenceId(), from);
+            if (permanent.isPresent()) return permanent.get().anchor();
+            if (dev.otectus.mcacrime.facility.PermanentJails.policy(level.getServer())
+                    == dev.otectus.mcacrime.facility.JailProvisioning.PERMANENT_ONLY) return null;
             FacilityAssignment chosen = CrimeFacilityService
                     .selectDestination(level, FacilityRole.JAIL_CELL, from).orElse(null);
             if (chosen != null && CrimeFacilityService.reserve(data, chosen, captive, now,
@@ -557,14 +566,6 @@ public final class NpcCustodyService {
         JailAnchor manual = nearestAnchor(data, level, from);
         if (manual != null) {
             return manual;
-        }
-        if (captive != null) {
-            CustodyRecord record = data.getCustody(captive);
-            var permanent = dev.otectus.mcacrime.facility.PermanentJails.reserve(level, captive,
-                    record == null ? null : record.getSentenceId(), from);
-            if (permanent.isPresent()) {
-                return permanent.get().anchor();
-            }
         }
         return null;
     }
@@ -665,6 +666,8 @@ public final class NpcCustodyService {
             if (!anchor.dim().equals(level.dimension().location())) {
                 continue;
             }
+            if (dev.otectus.mcacrime.facility.PermanentJails.blocksFallback(level.getServer(),
+                    anchor.dim(), anchor.pos())) continue;
             double distance = anchor.pos().distSqr(from);
             if (distance <= ceilingSqr && distance < bestDistance) {
                 bestDistance = distance;

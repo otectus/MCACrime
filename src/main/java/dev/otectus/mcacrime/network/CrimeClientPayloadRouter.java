@@ -140,6 +140,10 @@ public final class CrimeClientPayloadRouter {
         handler.onGuardStatus(payload);
     }
 
+    public static void handlePrisonPage(PrisonPageS2CPacket payload, IPayloadContext context) {
+        handler.onPrisonPage(payload);
+    }
+
     public static void handleCaseRegistryPage(CaseRegistryPageS2CPacket payload, IPayloadContext context) {
         handler.onCaseRegistryPage(payload);
     }
@@ -240,6 +244,8 @@ public final class CrimeClientPayloadRouter {
 
         default void onGuardStatus(GuardStatusS2CPacket payload) {
         }
+
+        default void onPrisonPage(PrisonPageS2CPacket payload) {}
 
         default void onCaseRegistryPage(CaseRegistryPageS2CPacket payload) {
         }

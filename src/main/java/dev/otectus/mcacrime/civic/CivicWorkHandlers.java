@@ -104,7 +104,7 @@ public final class CivicWorkHandlers {
      */
     @SubscribeEvent
     public static void onServerTick(ServerTickEvent.Post event) {
-        if (!CivicWorkService.enabled()) {
+        if (!CivicWorkService.enabled(CivicTask.PRISON_REPAIR)) {
             return;
         }
         MinecraftServer server = event.getServer();

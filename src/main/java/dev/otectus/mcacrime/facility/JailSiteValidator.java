@@ -244,9 +244,10 @@ public final class JailSiteValidator {
                 return new ValidationResult(RejectReason.OVERLAPS_BUILDING_OR_PIECE, null);
             }
         }
+        if (store.excluded(level.dimension().location(), min, max, false))
+            return new ValidationResult(RejectReason.OVERLAPS_EXISTING_JAIL, null);
         for (PermanentJail other : store.jailsIn(level.dimension().location())) {
-            if (other.state() != PermanentJail.State.RETIRED
-                    && PermanentJails.overlaps(other.min().offset(-1, -1, -1), other.max().offset(1, 1, 1), min, max)) {
+            if (PermanentJails.overlaps(other.min().offset(-1, -1, -1), other.max().offset(1, 1, 1), min, max)) {
                 return new ValidationResult(RejectReason.OVERLAPS_EXISTING_JAIL, null);
             }
         }
@@ -660,6 +661,14 @@ public final class JailSiteValidator {
     }
 
     static RejectReason townstead(ServerLevel level, BlockPos min, BlockPos max) {
+        return townstead(level, min, max, false);
+    }
+
+    /**
+     * @param standing the site is a building that already stands. Townstead reads the same MCA buildings, so a prison
+     *                 there is this one, and a neighbour may share its wall. New construction may touch neither.
+     */
+    static RejectReason townstead(ServerLevel level, BlockPos min, BlockPos max, boolean standing) {
         if (!TownsteadBridge.installed()) {
             return RejectReason.NONE;
         }
@@ -678,7 +687,7 @@ public final class JailSiteValidator {
                 }
                 for (TownsteadBuildingView building : here) {
                     if (building != null && building.intersects(min.getX(), min.getY(), min.getZ(),
-                            max.getX(), max.getY(), max.getZ())) {
+                            max.getX(), max.getY(), max.getZ()) && !(standing && compatible(building, min, max))) {
                         return RejectReason.OVERLAPS_BUILDING_OR_PIECE;
                     }
                 }
@@ -688,10 +697,16 @@ public final class JailSiteValidator {
             if (single.isFailed()) {
                 return RejectReason.UNANSWERABLE;
             }
-            if (single.isAvailable()) {
+            if (single.isAvailable() && !(standing && compatible(single.orElse(null), min, max))) {
                 return RejectReason.OVERLAPS_BUILDING_OR_PIECE;
             }
         }
         return RejectReason.NONE;
+    }
+
+    static boolean compatible(TownsteadBuildingView building, BlockPos min, BlockPos max) {
+        return building != null && ("prison".equals(building.type()) || !JailBounds.conflicts(min, max,
+                new BlockPos(building.minX(), building.minY(), building.minZ()),
+                new BlockPos(building.maxX(), building.maxY(), building.maxZ())));
     }
 }

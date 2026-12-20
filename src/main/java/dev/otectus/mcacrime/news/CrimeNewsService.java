@@ -583,6 +583,32 @@ public final class CrimeNewsService {
                 fact.metric(), fact.detail(), urgent);
     }
 
+    private static void staffBulletin(ServerPlayer player, CrimeNewsData news,
+                                      CrimeNewsData.Subscription sub, long now) {
+        if (!sub.allowsCategory("staff")) return;
+        var report = dev.otectus.mcacrime.facility.PrisonBoard.bulletin(player, now);
+        if (report.pages().isEmpty()) {
+            sub.lastStaffDigest = null;
+            return;
+        }
+        var digest = UUID.nameUUIDFromBytes(report.identity().getBytes(StandardCharsets.UTF_8));
+        if (digest.equals(sub.lastStaffDigest)) return;
+        UUID edition = UUID.nameUUIDFromBytes((news.worldId + "/staff/" + player.getUUID() + "/"
+                + sub.staffRevision + "/" + digest).getBytes(StandardCharsets.UTF_8));
+        var pages = new ListTag();
+        for (var line : report.pages()) {
+            var page = Component.translatable("mcacrime.mail.staff", line);
+            pages.add(StringTag.valueOf(Component.Serializer.toJson(page, player.registryAccess())));
+        }
+        var letter = new CompoundTag();
+        letter.put("pages", pages);
+        var result = McaMailBridge.enqueue(player, edition, letter, now);
+        if (result == McaMailBridge.Outcome.ENQUEUED || result == McaMailBridge.Outcome.ALREADY_DELIVERED) {
+            sub.lastStaffDigest = digest;
+            sub.staffRevision++;
+        }
+    }
+
     private static void process(ServerPlayer player, long now) {
         var data = CrimeWorldData.get(player.getServer());
         var news = data.news();
@@ -610,6 +636,11 @@ public final class CrimeNewsService {
                 .filter(e -> e.recipient().equals(player.getUUID()))
                 .limit(8)
                 .forEach(e -> {
+                    if (e.expires() <= now || (!e.caseIds().isEmpty() && LETTERS.contains(e.primaryKind())
+                            && !sub.allowsCategory(e.primaryKind()))) {
+                        completedEnvelopes.add(e.id());
+                        return;
+                    }
                     McaMailBridge.Outcome outcome = McaMailBridge.enqueue(player, e.id(), e.letter(), now);
                     if (outcome == McaMailBridge.Outcome.ENQUEUED || outcome == McaMailBridge.Outcome.ALREADY_DELIVERED) {
                         completedEnvelopes.add(e.id());
@@ -636,6 +667,7 @@ public final class CrimeNewsService {
             urgentDue = true;
         } else {
             sub.next = now + interval;
+            staffBulletin(player, news, sub, now);
             selected = select(news, player.getUUID(), sub, now, settings.newsMaxStories());
             if (selected.isEmpty()) {
                 sub.cursor = news.sequence;
@@ -724,6 +756,46 @@ public final class CrimeNewsService {
 
     private static boolean publicWarning(CrimeNewsData.Fact fact) {
         return fact.recipient() == null && "reported".equals(fact.kind());
+    }
+
+    /** Personal correspondence never participates in public fact selection or witness knowledge. */
+    /** Letters about one person's own matter. Turning their category off drops the ones still waiting. */
+    private static final java.util.Set<String> LETTERS = java.util.Set.of("visit", "petition", "bail", "transfer", "exchange", "staff", "release", "helpfine");
+
+    public static void justiceNotice(MinecraftServer server, UUID recipient, UUID operation, String event,
+                                     long deadline, boolean visit) {
+        justiceNotice(server, recipient, operation, visit ? "visit" : "petition", event, deadline, visit);
+    }
+
+    /**
+     * One letter to one person about one matter. {@code kind} and {@code event} name the translation keys
+     * {@code mcacrime.mail.<kind>} and {@code mcacrime.<kind>.<event>}.
+     *
+     * @param operation the matter. The same event about it is never sent twice
+     * @param replace   drop this person's older undelivered letters about the same matter
+     */
+    public static void justiceNotice(MinecraftServer server, UUID recipient, UUID operation, String kind, String event,
+                                     long deadline, boolean replace, Object... args) {
+        if (!newsActive(server)) return;
+        var data = CrimeWorldData.get(server);
+        var news = data.news();
+        long now = server.overworld().getGameTime();
+        var sub = news.subscribe(recipient, now);
+        if (replace && news.envelopes.values().removeIf(e -> e.primaryKind().equals(kind)
+                && e.recipient().equals(recipient) && e.caseIds().contains(operation))) data.setDirty();
+        if (sub == null || !sub.enabled || !sub.allowsCategory(kind) || deadline <= now
+                || news.envelopes.size() >= CrimeNewsData.MAX_ENVELOPES
+                || news.envelopes.values().stream().filter(e -> e.recipient().equals(recipient)).count() >= 8) return;
+        UUID edition = UUID.nameUUIDFromBytes((news.worldId + "/" + recipient + "/" + operation + "/" + kind + "/" + event)
+                .getBytes(StandardCharsets.UTF_8));
+        var page = Component.translatable("mcacrime.mail." + kind, Component.translatable("mcacrime." + kind + "." + event, args));
+        var pages = new ListTag();
+        pages.add(StringTag.valueOf(Component.Serializer.toJson(page, server.registryAccess())));
+        var letter = new CompoundTag();
+        letter.put("pages", pages);
+        news.envelopes.putIfAbsent(edition, new CrimeNewsData.Envelope(edition, recipient, letter, now,
+                Math.min(deadline, now + CrimeNewsData.RETENTION), List.of(operation), kind, false));
+        data.setDirty();
     }
 
     static UUID editionId(UUID world, UUID recipient, List<CrimeNewsData.Fact> selected) {
