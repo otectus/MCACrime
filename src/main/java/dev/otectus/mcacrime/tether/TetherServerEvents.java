@@ -159,9 +159,40 @@ public final class TetherServerEvents {
         if (!(event.getEntity() instanceof net.minecraft.server.level.ServerPlayer player)) {
             return;
         }
-        MinecraftServer server = player.getServer();
-        TetherService.detachHeldBy(server, player.getUUID(), TetherService.DetachReason.HOLDER_LOST);
-        TetherService.detachAll(server, player.getUUID(), TetherService.DetachReason.HOLDER_LOST);
+        cleanupDimensionTransition(player.getServer(), player);
+    }
+
+    /** Detach tethers, escorts, and physical device occupancy when any living entity travels across dimensions. */
+    @SubscribeEvent(priority = net.neoforged.bus.api.EventPriority.LOWEST)
+    public static void onEntityTravelToDimension(
+            net.neoforged.neoforge.event.entity.EntityTravelToDimensionEvent event) {
+        if (event.isCanceled()) {
+            return;
+        }
+        Entity entity = event.getEntity();
+        if (entity == null || entity.level().isClientSide()) {
+            return;
+        }
+        cleanupDimensionTransition(entity.getServer(), entity);
+    }
+
+    private static void cleanupDimensionTransition(@Nullable MinecraftServer server, Entity subject) {
+        if (server == null || subject == null) {
+            return;
+        }
+        TetherService.detachHeldBy(server, subject.getUUID(), TetherService.DetachReason.HOLDER_LOST);
+        TetherService.detachAll(server, subject.getUUID(), TetherService.DetachReason.HOLDER_LOST);
+        dev.otectus.mcacrime.enforcement.CondemnedEscortService.cancel(server, subject.getUUID(),
+                "the prisoner changed dimension");
+        dev.otectus.mcacrime.enforcement.CondemnedEscortService.cancelByGuard(server, subject.getUUID(),
+                "the guard changed dimension");
+        CrimeWorldData data = CrimeWorldData.get(server);
+        DetentionService.forSubject(data, subject.getUUID()).ifPresent(record ->
+                DetentionService.release(server, data, record.id(),
+                                DetentionService.ReleaseReason.ADMINISTRATIVE)
+                        .ifPresent(ended -> CustodyTransitionService.onDetentionEnded(server, ended,
+                                DetentionService.ReleaseReason.ADMINISTRATIVE,
+                                subject instanceof net.minecraft.world.entity.player.Player player ? player : null)));
     }
 
     // --- getting out of vehicles ------------------------------------------------------------------------

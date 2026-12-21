@@ -2667,6 +2667,7 @@
   "mcacrime.bounty.escort.guards_lost": "Your bounty escorts lost hold of you. Your warrant remains active.",
   "mcacrime.bounty.escort.hint_struggle": "Alternate attack and use to break free.",
   "mcacrime.bounty.escort.holder_transferred": "Another bounty guard seized your escort tether!",
+  "mcacrime.bounty.escort.hostile_breakout": "You tore free from your cuffs in the chaos of the attack! Defend yourself—your warrant remains active.",
   "mcacrime.bounty.escort.rescued_captive": "Someone freed you from the bounty escort! Your warrant remains active.",
   "mcacrime.bounty.escort.warrant_cleared": "Your warrant was cleared; the bounty guards have released you.",
   "mcacrime.bounty.hud.distracted_hint": "Guards distracted! Alternate attack and use to break free faster!",

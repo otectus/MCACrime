@@ -117,6 +117,14 @@ class McaBindingProbeTest {
                         resolution.capabilityMissing(McaBinding.FAMILY_RANSOM_CAPABILITY),
                         jar.getFileName() + " cannot resolve MCA family relationships: the members listed are missing.");
 
+                // 1.0.1+: elite bounty guard armor wear, panic state, and left-handed dominant slot.
+                assertTrue(resolution.has(McaBinding.VILLAGER_BRAIN_SET_ARMOR_WEAR),
+                        jar.getFileName() + " missing VillagerBrain#setArmorWear(boolean)");
+                assertTrue(resolution.has(McaBinding.VILLAGER_BRAIN_IS_PANICKING),
+                        jar.getFileName() + " missing VillagerBrain#isPanicking()");
+                assertTrue(resolution.has(McaBinding.VILLAGER_LIKE_GET_DOMINANT_SLOT),
+                        jar.getFileName() + " missing VillagerLike#getDominantSlot()");
+
                 // The vanilla supertype every occupational write goes through. MCA's villager extends
                 // net.minecraft.world.entity.npc.Villager in all supported builds, which is why
                 // OccupationCompat can reach villager data, trading XP, brain memories, offers and POI

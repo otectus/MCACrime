@@ -768,7 +768,13 @@ final class V101GameplayChecks {
 
     private void buildMpOutlaw() {
         run("wait for CrimeBystander and verify en_us locale on Client 1", () -> {
-            home = mc.player.blockPosition();
+            BlockPos raw = mc.player.blockPosition();
+            BlockPos surface = mc.level.getHeightmapPos(
+                    net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, raw);
+            home = new BlockPos(raw.getX(), Math.max(raw.getY(), surface.getY()), raw.getZ());
+            if (raw.getY() < home.getY()) {
+                command("tp @s " + home.getX() + " " + home.getY() + " " + home.getZ());
+            }
             String enSight = Component.translatable("mcacrime.bounty.pursuit.lost_sight").getString();
             require(enSight.contains("The guards lost sight of you"),
                     "Expected English locale on CrimeQa client, got: " + enSight);

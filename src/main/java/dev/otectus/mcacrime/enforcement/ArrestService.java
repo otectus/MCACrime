@@ -472,6 +472,12 @@ public final class ArrestService {
         if (server == null) {
             return;
         }
+        if (dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService
+                .isActiveEscortCaptive(server, player.getUUID())) {
+            // Pre-intake bounty escorts own their GUARD custody while ArrestPhase is NONE;
+            // BountyPursuitService.onPlayerLogin reconciles them without prematurely releasing custody.
+            return;
+        }
         ArrestState state = ArrestStates.of(player);
         ArrestPhase stored = state == null ? ArrestPhase.NONE : state.getPhase();
         boolean pausedEscape = JailService.sentencePaused(player);

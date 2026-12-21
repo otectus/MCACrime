@@ -78,7 +78,19 @@ public final class LockProtectionHandlers {
             event.setCancellationResult(net.minecraft.world.InteractionResult.SUCCESS);
             return;
         }
-        if (LockInteractions.holderAt(level, pos) != null) {
+        LockHolder holder = LockInteractions.holderAt(level, pos);
+        if (dev.otectus.mcacrime.compat.LocksReforgedBridge.refusalForNewLockPolicyActive()
+                && isForeignLockItem(event.getItemStack())) {
+            boolean alreadyNative = (holder != null && holder.lockId().isPresent())
+                    || LockProtection.lockAt(level, pos).isPresent();
+            if (alreadyNative) {
+                event.setCanceled(true);
+                event.setCancellationResult(net.minecraft.world.InteractionResult.FAIL);
+                player.displayClientMessage(Component.translatable("mcacrime.lock.already_locked"), true);
+                return;
+            }
+        }
+        if (holder != null) {
             return; // one of ours; it handles its own lock
         }
         Optional<LockRecord> lock = LockProtection.lockAt(level, pos);
@@ -125,8 +137,20 @@ public final class LockProtectionHandlers {
             return;
         }
         CrimeWorldData data = LockService.data(level);
-        if (LockService.atBlockMembers(data, level.dimension().location(), event.getPos(), partner)
-                .size() <= 1) {
+        var members = LockService.atBlockMembers(data, level.dimension().location(), event.getPos(), partner);
+        if (members.size() <= 1) {
+            if (members.size() == 1) {
+                BlockPos other = LockService.at(data, LockTarget.block(level.dimension().location(), partner))
+                        .isPresent() ? event.getPos() : partner;
+                String foreign = dev.otectus.mcacrime.compat.LocksReforgedBridge.refusalForNewLock(
+                        level, LockTarget.block(level.dimension().location(), other));
+                if (foreign != null) {
+                    event.setCanceled(true);
+                    if (event.getEntity() instanceof ServerPlayer player) {
+                        player.displayClientMessage(Component.translatable(foreign), true);
+                    }
+                }
+            }
             return;
         }
         event.setCanceled(true);
@@ -185,9 +209,21 @@ public final class LockProtectionHandlers {
         for (BlockPos pos : event.getAffectedBlocks()) {
             if (LockProtection.locked(level, pos)) {
                 spared.add(pos);
+                if (level.getBlockState(pos).getBlock() instanceof net.minecraft.world.level.block.DoorBlock) {
+                    spared.add(pos.below());
+                }
             }
         }
         event.getAffectedBlocks().removeAll(spared);
+    }
+
+    private static boolean isForeignLockItem(net.minecraft.world.item.ItemStack stack) {
+        if (stack.isEmpty()) {
+            return false;
+        }
+        net.minecraft.resources.ResourceLocation id = net.minecraft.core.registries.BuiltInRegistries.ITEM
+                .getKey(stack.getItem());
+        return id != null && "locks".equals(id.getNamespace()) && id.getPath().endsWith("_lock");
     }
 
     /**

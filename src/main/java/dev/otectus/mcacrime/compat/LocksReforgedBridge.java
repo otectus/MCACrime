@@ -126,6 +126,13 @@ public final class LocksReforgedBridge {
         }
     }
 
+    /** True when configured foreign-lock policy actively refuses co-locking. */
+    public static boolean refusalForNewLockPolicyActive() {
+        return installed()
+                && dev.otectus.mcacrime.locks.ForeignLockPolicy.configured()
+                        == dev.otectus.mcacrime.locks.ForeignLockPolicy.REFUSE;
+    }
+
     private static ForeignLockAnswer unavailable(String reason) {
         lastUnavailable = reason == null ? "" : reason;
         return ForeignLockAnswer.unavailable(lastUnavailable);

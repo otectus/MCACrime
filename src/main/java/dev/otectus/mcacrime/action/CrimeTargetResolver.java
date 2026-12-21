@@ -287,26 +287,33 @@ public final class CrimeTargetResolver {
     public static Resolution resolve(ServerPlayer player, Request request) {
         boolean recognition = recognitionMatters(request.need()) ? McaCompat.villagerRecognitionAvailable() : true;
         Policy policy = request.policy();
-        Entity aimed = crosshair(player, policy.range() + AIM_MARGIN);
-        Candidate aimedFacts = aimed == null ? null : facts(player, aimed, request.need());
-        if (aimed == null && recognition) {
-            // The crosshair stopped at a block. If a supported entity stands on the same line behind it,
-            // the player is aiming at them through the wall: that is "move where you can see them", and
-            // never a cue to pick some other villager beside them.
-            Entity hidden = crosshairThroughBlocks(player, policy.range() + AIM_MARGIN, request.need());
-            if (hidden != null) {
-                aimed = hidden;
-                aimedFacts = new Candidate(true, kindOf(hidden), player.distanceToSqr(hidden), false,
-                        hidden.isAlive() && !hidden.isRemoved());
-            }
-        }
+        boolean allowGlassAndBars = policy.soleCandidateFallback();
+        Entity aimed = crosshair(player, policy.range() + AIM_MARGIN, request.need());
+        Candidate aimedFacts = aimed == null ? null : facts(player, aimed, request.need(), allowGlassAndBars, true);
         List<Entity> nearby = List.of();
         List<Candidate> nearbyFacts = List.of();
         if (aimed == null && policy.soleCandidateFallback() && recognition) {
             nearby = broadPhase(player, policy.range(), request.need());
             nearbyFacts = new ArrayList<>(nearby.size());
             for (Entity entity : nearby) {
-                nearbyFacts.add(facts(player, entity, request.need()));
+                nearbyFacts.add(facts(player, entity, request.need(), true, false));
+            }
+        }
+        int visibleNearby = 0;
+        for (Candidate c : nearbyFacts) {
+            if (c.supported() && c.alive() && c.visible()) {
+                visibleNearby++;
+            }
+        }
+        if (aimed == null && recognition && (!policy.soleCandidateFallback() || visibleNearby != 1)) {
+            // The crosshair stopped at a block. If a supported entity stands on the same line behind it,
+            // the player is aiming at them through the wall: that is "move where you can see them", and
+            // never a cue to pick some other villager beside them.
+            Entity hidden = crosshairThroughBlocks(player, policy.range() + AIM_MARGIN, request.need());
+            if (hidden != null) {
+                aimed = hidden;
+                aimedFacts = new Candidate(true, kindOf(hidden), distanceSqr(player, hidden), false,
+                        hidden.isAlive() && !hidden.isRemoved());
             }
         }
         Decision decision = decide(policy, recognition, aimedFacts, nearbyFacts);
@@ -324,7 +331,7 @@ public final class CrimeTargetResolver {
         }
         return new Resolution(outcome, decision.mode(), entity,
                 entity == null ? Kind.OTHER : kindOf(entity),
-                entity == null ? -1.0D : Math.sqrt(player.distanceToSqr(entity)),
+                entity == null ? -1.0D : Math.sqrt(distanceSqr(player, entity)),
                 decision.candidates(), request);
     }
 
@@ -360,20 +367,82 @@ public final class CrimeTargetResolver {
         };
     }
 
-    private static Candidate facts(ServerPlayer player, Entity entity, Need need) {
-        return new Candidate(supports(need, entity), kindOf(entity), player.distanceToSqr(entity),
-                player.hasLineOfSight(entity), entity.isAlive() && !entity.isRemoved());
+    private static Candidate facts(ServerPlayer player, Entity entity, Need need,
+                                   boolean allowBarsAndGlass, boolean directCrosshairHit) {
+        boolean visible = directCrosshairHit || hasDirectLineOfSight(player, entity, allowBarsAndGlass);
+        return new Candidate(supports(need, entity), kindOf(entity), distanceSqr(player, entity),
+                visible, entity.isAlive() && !entity.isRemoved());
+    }
+
+    /** Minimum squared distance using either feet-to-feet or eye-to-body-center so tall/elevated targets match expectations. */
+    private static double distanceSqr(ServerPlayer player, Entity entity) {
+        Vec3 center = entity.position().add(0.0D, entity.getBbHeight() * 0.5D, 0.0D);
+        return Math.min(player.distanceToSqr(entity), player.getEyePosition().distanceToSqr(center));
+    }
+
+    /** Multi-point line-of-sight check across eye, torso, and lower body. */
+    public static boolean hasDirectLineOfSight(ServerPlayer actor, Entity target, boolean allowBarsAndGlass) {
+        if (actor == null || target == null || actor.level() != target.level()) {
+            return false;
+        }
+        if (actor.hasLineOfSight(target)) {
+            return true;
+        }
+        Vec3 eye = actor.getEyePosition();
+        Vec3 targetEye = target.getEyePosition();
+        Vec3 torso = target.position().add(0.0D, target.getBbHeight() * 0.55D, 0.0D);
+        Vec3 lower = target.position().add(0.0D, Math.max(0.2D, target.getBbHeight() * 0.25D), 0.0D);
+        return rayClear(actor, eye, targetEye, allowBarsAndGlass)
+                || rayClear(actor, eye, torso, allowBarsAndGlass)
+                || rayClear(actor, eye, lower, allowBarsAndGlass);
+    }
+
+    private static boolean rayClear(ServerPlayer actor, Vec3 from, Vec3 to, boolean allowBarsAndGlass) {
+        Vec3 start = from;
+        for (int step = 0; step < 4; step++) {
+            BlockHitResult hit = actor.level().clip(new ClipContext(start, to, ClipContext.Block.COLLIDER,
+                    ClipContext.Fluid.NONE, actor));
+            if (hit.getType() == HitResult.Type.MISS) {
+                return true;
+            }
+            if (!allowBarsAndGlass) {
+                return false;
+            }
+            net.minecraft.world.level.block.state.BlockState state = actor.level().getBlockState(hit.getBlockPos());
+            if (state.isSolidRender(actor.level(), hit.getBlockPos())
+                    || !(state.getBlock() instanceof net.minecraft.world.level.block.IronBarsBlock
+                    || state.getBlock() instanceof net.minecraft.world.level.block.TransparentBlock
+                    || state.getBlock() instanceof net.minecraft.world.level.block.StainedGlassPaneBlock
+                    || state.is(net.neoforged.neoforge.common.Tags.Blocks.GLASS_PANES)
+                    || state.is(net.neoforged.neoforge.common.Tags.Blocks.GLASS_BLOCKS))) {
+                return false;
+            }
+            Vec3 remaining = to.subtract(start);
+            double len = remaining.length();
+            if (len < 1.0E-4D) {
+                return true;
+            }
+            start = hit.getLocation().add(remaining.scale(0.06D / len));
+            if (start.distanceToSqr(to) < 1.0E-4D) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Nullable
+    public static Entity crosshair(ServerPlayer player, double length) {
+        return crosshair(player, length, null);
     }
 
     /**
      * The entity under the player's crosshair within {@code length} of their eyes, or null.
      *
-     * <p>Blocks are clipped first, so an entity behind a wall is never "aimed at"; then every pickable
-     * entity's hitbox, inflated by its own pick radius, is tested against what is left of the ray --
-     * vanilla's {@code GameRenderer#pick} order. Riders and the ridden are skipped, as vanilla skips them.
+     * <p>Two passes: pass 1 uses exact vanilla hitboxes; if nothing was hit and {@code need != null}, pass 2
+     * tests supported entities with modest padding (+0.25xz, +0.35y) to tolerate MCA villager model scaling.
      */
     @Nullable
-    public static Entity crosshair(ServerPlayer player, double length) {
+    public static Entity crosshair(ServerPlayer player, double length, @Nullable Need need) {
         Vec3 eye = player.getEyePosition();
         Vec3 look = player.getViewVector(1.0F);
         Vec3 end = eye.add(look.scale(length));
@@ -384,11 +453,57 @@ public final class CrimeTargetResolver {
         }
         double reachSqr = eye.distanceToSqr(end);
         AABB search = player.getBoundingBox().expandTowards(look.scale(length)).inflate(1.0D);
-        EntityHitResult hit = ProjectileUtil.getEntityHitResult(player, eye, end, search,
-                entity -> entity != player && !entity.isSpectator() && entity.isPickable()
-                        && entity.getRootVehicle() != player.getRootVehicle(),
-                reachSqr);
-        return hit == null ? null : hit.getEntity();
+        Predicate<Entity> baseFilter = entity -> entity != player
+                && !entity.isSpectator()
+                && entity.isAlive()
+                && !entity.isRemoved()
+                && !entity.isInvisibleTo(player)
+                && !(entity instanceof net.minecraft.world.entity.decoration.HangingEntity)
+                && entity.isPickable()
+                && entity.getRootVehicle() != player.getRootVehicle()
+                && !(entity.isVehicle() && hasSupportedPassenger(entity, need));
+        EntityHitResult hit = ProjectileUtil.getEntityHitResult(player, eye, end, search, baseFilter, reachSqr);
+        if (hit != null) {
+            return hit.getEntity();
+        }
+        if (need != null) {
+            return nearestForgivingHit(player, eye, end, search, reachSqr,
+                    entity -> baseFilter.test(entity) && supports(need, entity));
+        }
+        return null;
+    }
+
+    private static boolean hasSupportedPassenger(Entity vehicle, @Nullable Need need) {
+        for (Entity passenger : vehicle.getPassengers()) {
+            if (need == null ? passenger.isPickable() : supports(need, passenger)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Nullable
+    private static Entity nearestForgivingHit(ServerPlayer player, Vec3 eye, Vec3 end, AABB search,
+                                              double reachSqr, Predicate<Entity> filter) {
+        Entity best = null;
+        double bestDist = reachSqr;
+        for (Entity candidate : player.level().getEntities(player, search, filter)) {
+            AABB expanded = candidate.getBoundingBox().inflate(0.25D, 0.35D, 0.25D);
+            java.util.Optional<Vec3> clipped = expanded.clip(eye, end);
+            if (expanded.contains(eye)) {
+                if (0.0D < bestDist) {
+                    best = candidate;
+                    bestDist = 0.0D;
+                }
+            } else if (clipped.isPresent()) {
+                double dist = eye.distanceToSqr(clipped.get());
+                if (dist < bestDist) {
+                    best = candidate;
+                    bestDist = dist;
+                }
+            }
+        }
+        return best;
     }
 
     /**
@@ -402,19 +517,33 @@ public final class CrimeTargetResolver {
         Vec3 look = player.getViewVector(1.0F);
         Vec3 end = eye.add(look.scale(length));
         AABB search = player.getBoundingBox().expandTowards(look.scale(length)).inflate(1.0D);
-        EntityHitResult hit = ProjectileUtil.getEntityHitResult(player, eye, end, search,
-                entity -> entity != player && !entity.isSpectator() && entity.isPickable()
-                        && supports(need, entity),
-                length * length);
-        return hit == null ? null : hit.getEntity();
+        Predicate<Entity> filter = entity -> entity != player
+                && !entity.isSpectator()
+                && entity.isAlive()
+                && !entity.isRemoved()
+                && !entity.isInvisibleTo(player)
+                && entity.isPickable()
+                && entity.getRootVehicle() != player.getRootVehicle()
+                && supports(need, entity);
+        EntityHitResult hit = ProjectileUtil.getEntityHitResult(player, eye, end, search, filter, length * length);
+        if (hit != null) {
+            return hit.getEntity();
+        }
+        return nearestForgivingHit(player, eye, end, search, length * length, filter);
     }
 
     /** Supported candidates in the inflated box, nearest first. The box is broad phase only. */
     private static List<Entity> broadPhase(ServerPlayer player, double range, Need need) {
         AABB box = player.getBoundingBox().inflate(range);
-        Predicate<Entity> wanted = entity -> entity != player && supports(need, entity);
+        Predicate<Entity> wanted = entity -> entity != player
+                && !entity.isSpectator()
+                && entity.isAlive()
+                && !entity.isRemoved()
+                && !entity.isInvisibleTo(player)
+                && entity.getRootVehicle() != player.getRootVehicle()
+                && supports(need, entity);
         List<Entity> found = new ArrayList<>(player.level().getEntities(player, box, wanted));
-        found.sort(Comparator.comparingDouble(player::distanceToSqr));
+        found.sort(Comparator.comparingDouble(entity -> distanceSqr(player, entity)));
         return found;
     }
 
@@ -502,8 +631,8 @@ public final class CrimeTargetResolver {
                 break;
             }
             lines.add(Component.translatable("mcacrime.target.debug.candidate", entity.getDisplayName(),
-                    String.format(Locale.ROOT, "%.1f", Math.sqrt(player.distanceToSqr(entity))),
-                    Component.translatable(player.hasLineOfSight(entity)
+                    String.format(Locale.ROOT, "%.1f", Math.sqrt(distanceSqr(player, entity))),
+                    Component.translatable(hasDirectLineOfSight(player, entity, request.policy().soleCandidateFallback())
                             ? "mcacrime.target.debug.visible" : "mcacrime.target.debug.hidden"))
                     .withStyle(ChatFormatting.DARK_GRAY));
         }

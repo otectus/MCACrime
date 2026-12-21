@@ -26,6 +26,8 @@ import java.util.*;
 public final class McaJusticeMixinPlugin implements IMixinConfigPlugin, Opcodes {
     private static final String CONTEXT = "dev/otectus/mcacrime/compat/mca/NativeCombatContext";
     private static final String SCOPE = "L" + CONTEXT + "$Scope;";
+    private static final String BRAIN_SCOPE = "L" + CONTEXT + "$BrainRefreshScope;";
+    private static final String SERVER_LEVEL = "Lnet/minecraft/server/level/ServerLevel;";
     private static final String MAIL = "dev/otectus/mcacrime/compat/McaMailBridge";
     private static final String DAMAGE = "Lnet/minecraft/world/damagesource/DamageSource;";
     private static final String TAG = "Lnet/minecraft/nbt/CompoundTag;";
@@ -43,6 +45,10 @@ public final class McaJusticeMixinPlugin implements IMixinConfigPlugin, Opcodes 
     static final String VILLAGE_FRIENDLY_DESC = "(Lnet/minecraft/world/entity/Entity;)Z";
     /** Marker added to {@link #APPLIED} when the guard-alert hook was applied. */
     public static final String GUARD_ALERT = "VillagerEntityMCA#guard_alert";
+    /** Marker added to {@link #APPLIED} when the bounty-guard refreshBrain guard was applied. */
+    public static final String BOUNTY_BRAIN_GUARD = "VillagerEntityMCA#refreshBrain";
+    /** Marker added to {@link #APPLIED} when the bounty-guard pardon suppression was applied. */
+    public static final String BOUNTY_PARDON_GUARD = "VillagerEntityMCA#pardonPlayers";
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("mcacrime-native-justice");
     public static final Set<String> DEGRADED = Collections.synchronizedSet(new HashSet<>());
     public static final Set<String> APPLIED = Collections.synchronizedSet(new HashSet<>());
@@ -135,6 +141,16 @@ public final class McaJusticeMixinPlugin implements IMixinConfigPlugin, Opcodes 
                 && method.desc.equals("(" + DAMAGE + ")V") && count(method, "onDeath", "(" + DAMAGE + ")V") == 1
                 && count(method, "pushHearts", "(Ljava/util/UUID;I)V") <= 1;
     }
+    private static boolean refreshBrainSite(MethodNode method) {
+        return (method.access & (ACC_STATIC | ACC_ABSTRACT | ACC_SYNTHETIC)) == 0
+                && method.name.equals("refreshBrain")
+                && method.desc.equals("(" + SERVER_LEVEL + ")V");
+    }
+    private static boolean pardonSite(MethodNode method) {
+        return (method.access & (ACC_STATIC | ACC_ABSTRACT | ACC_SYNTHETIC)) == 0
+                && method.name.equals("pardonPlayers")
+                && (method.desc.equals("(I)V") || method.desc.equals("(Lnet/minecraft/world/entity/player/Player;)V"));
+    }
     private static boolean tragedy(ClassNode owner, MethodNode method) {
         String root = owner.name.substring(0, owner.name.length() - "entity/ai/Relationship".length());
         return (method.access & ACC_STATIC) == 0 && method.name.equals("onTragedy")
@@ -151,8 +167,14 @@ public final class McaJusticeMixinPlugin implements IMixinConfigPlugin, Opcodes 
             return;
         }
         boolean guardAlert = guardAlertSite(node);
+        boolean brainGuard = node.name.endsWith("/VillagerEntityMCA")
+                && node.methods.stream().anyMatch(McaJusticeMixinPlugin::refreshBrainSite);
+        boolean pardonGuard = node.name.endsWith("/VillagerEntityMCA")
+                && node.methods.stream().anyMatch(McaJusticeMixinPlugin::pardonSite);
         transform(node); APPLIED.add(target.substring(target.lastIndexOf('.') + 1));
         if (guardAlert) APPLIED.add(GUARD_ALERT);
+        if (brainGuard) APPLIED.add(BOUNTY_BRAIN_GUARD);
+        if (pardonGuard) APPLIED.add(BOUNTY_PARDON_GUARD);
     }
     /** Whether this villager class has the friend test the guard-alert hook needs (0.7.7 legacy or 7.8.0+). */
     public static boolean guardAlertSite(ClassNode node) {
@@ -192,6 +214,10 @@ public final class McaJusticeMixinPlugin implements IMixinConfigPlugin, Opcodes 
                         method.instructions.insertBefore(insn, code);
                     }
                     wrap(node, method, true);
+                } else if (refreshBrainSite(method)) {
+                    wrapRefreshBrain(node, method);
+                } else if (pardonSite(method)) {
+                    wrapPardon(node, method);
                 }
             } else if (node.name.endsWith("/PlayerSaveData")) {
                 if (mailSave(method)) {
@@ -257,6 +283,62 @@ public final class McaJusticeMixinPlugin implements IMixinConfigPlugin, Opcodes 
         c.add(new InsnNode(ATHROW));
         wrapper.tryCatchBlocks.add(new TryCatchBlockNode(start, end, handler, null));
         wrapper.maxLocals = scope + 1; wrapper.maxStack = 4;
+        node.methods.add(wrapper);
+    }
+    /** Wraps {@code refreshBrain(ServerLevel)} with a catch-all finally so temporary bounty guards always rebuild as guards. */
+    private static void wrapRefreshBrain(ClassNode node, MethodNode original) {
+        String name = original.name;
+        MethodNode wrapper = new MethodNode(ASM9, original.access, name, original.desc, original.signature,
+                original.exceptions.toArray(String[]::new));
+        original.name = "mcacrime$native$" + name;
+        original.access = (original.access & ~(ACC_PUBLIC | ACC_PROTECTED)) | ACC_PRIVATE;
+        var c = wrapper.instructions;
+        c.add(new VarInsnNode(ALOAD, 0));
+        c.add(new MethodInsnNode(INVOKESTATIC, CONTEXT, "enterBrainRefresh",
+                "(Lnet/minecraft/world/entity/LivingEntity;)" + BRAIN_SCOPE, false));
+        int scope = 2;
+        c.add(new VarInsnNode(ASTORE, scope));
+        LabelNode start = new LabelNode(), end = new LabelNode(), handler = new LabelNode();
+        c.add(start);
+        c.add(new VarInsnNode(ALOAD, 0));
+        c.add(new VarInsnNode(ALOAD, 1));
+        c.add(new MethodInsnNode(INVOKESPECIAL, node.name, original.name, original.desc, false));
+        c.add(end);
+        c.add(new VarInsnNode(ALOAD, scope));
+        c.add(new MethodInsnNode(INVOKESTATIC, CONTEXT, "exitBrainRefresh", "(" + BRAIN_SCOPE + ")V", false));
+        c.add(new InsnNode(RETURN));
+        c.add(handler);
+        Object[] locals = new Object[]{node.name, "net/minecraft/server/level/ServerLevel", CONTEXT + "$BrainRefreshScope"};
+        c.add(new FrameNode(F_FULL, locals.length, locals, 1, new Object[]{"java/lang/Throwable"}));
+        c.add(new VarInsnNode(ALOAD, scope));
+        c.add(new MethodInsnNode(INVOKESTATIC, CONTEXT, "exitBrainRefresh", "(" + BRAIN_SCOPE + ")V", false));
+        c.add(new InsnNode(ATHROW));
+        wrapper.tryCatchBlocks.add(new TryCatchBlockNode(start, end, handler, null));
+        wrapper.maxLocals = 3; wrapper.maxStack = 2;
+        node.methods.add(wrapper);
+    }
+    /** Wraps {@code pardonPlayers(int|Player)} so MCA's small-bounty pardon cannot erase a temporary bounty guard's target. */
+    private static void wrapPardon(ClassNode node, MethodNode original) {
+        boolean intArg = original.desc.equals("(I)V");
+        String name = original.name;
+        MethodNode wrapper = new MethodNode(ASM9, original.access, name, original.desc, original.signature,
+                original.exceptions.toArray(String[]::new));
+        original.name = "mcacrime$native$" + name + (intArg ? "$int" : "$player");
+        original.access = (original.access & ~(ACC_PUBLIC | ACC_PROTECTED)) | ACC_PRIVATE;
+        var c = wrapper.instructions;
+        LabelNode cont = new LabelNode();
+        c.add(new VarInsnNode(ALOAD, 0));
+        c.add(new MethodInsnNode(INVOKESTATIC, CONTEXT, "suppressesMcaPardon",
+                "(Lnet/minecraft/world/entity/LivingEntity;)Z", false));
+        c.add(new JumpInsnNode(IFEQ, cont));
+        c.add(new InsnNode(RETURN));
+        c.add(cont);
+        c.add(new FrameNode(F_SAME, 0, null, 0, null));
+        c.add(new VarInsnNode(ALOAD, 0));
+        c.add(new VarInsnNode(intArg ? ILOAD : ALOAD, 1));
+        c.add(new MethodInsnNode(INVOKESPECIAL, node.name, original.name, original.desc, false));
+        c.add(new InsnNode(RETURN));
+        wrapper.maxLocals = 2; wrapper.maxStack = 2;
         node.methods.add(wrapper);
     }
 }

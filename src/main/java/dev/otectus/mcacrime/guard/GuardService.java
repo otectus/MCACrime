@@ -201,10 +201,20 @@ public final class GuardService {
         if (dev.otectus.mcacrime.ledger.CapitalSentenceService.condemned(server, player.getUUID())) {
             return Result.no("mcacrime.guard.join.condemned");
         }
+        dev.otectus.mcacrime.ledger.CaseManagementStore cases =
+                data.store(dev.otectus.mcacrime.ledger.CaseManagementStore.class);
         for (CrimeRecord record : data.actionableFor(player.getUUID())) {
-            if (record.communityKey().filter(community::equals).isPresent()) {
-                return Result.no("mcacrime.guard.join.open_case");
+            if (record.communityKey().filter(community::equals).isEmpty()) {
+                continue;
             }
+            dev.otectus.mcacrime.ledger.CaseMetadata meta = cases.metadata(record.id());
+            boolean maskedConcealed = "true".equalsIgnoreCase(record.context().get(
+                    dev.otectus.mcacrime.ledger.CrimeContext.MASKED))
+                    && (meta == null || !meta.internalLeadKnown());
+            if (maskedConcealed) {
+                continue;
+            }
+            return Result.no("mcacrime.guard.join.open_case");
         }
         Band band = CrimeState.getBand(player);
         boolean lawfulRequired = "LAWFUL".equalsIgnoreCase(requiredStanding());

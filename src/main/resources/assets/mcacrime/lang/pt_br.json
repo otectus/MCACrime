@@ -2667,6 +2667,7 @@
   "mcacrime.bounty.escort.guards_lost": "Os guardas da escolta perderam você. Seu mandado de captura continua ativo.",
   "mcacrime.bounty.escort.hint_struggle": "Alterne entre atacar e usar para se soltar.",
   "mcacrime.bounty.escort.holder_transferred": "Outro guarda de recompensa assumiu sua guia de escolta!",
+  "mcacrime.bounty.escort.hostile_breakout": "Você se soltou das algemas no caos do ataque! Defenda-se — seu mandado de captura continua ativo.",
   "mcacrime.bounty.escort.rescued_captive": "Alguém libertou você da escolta de recompensa! Seu mandado de captura continua ativo.",
   "mcacrime.bounty.escort.warrant_cleared": "Seu mandado de captura foi encerrado; os guardas de recompensa liberaram você.",
   "mcacrime.bounty.hud.distracted_hint": "Guardas distraídos! Alterne entre atacar e usar para se soltar mais rápido!",

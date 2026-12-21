@@ -4,6 +4,7 @@ import dev.otectus.mcacrime.McaCrime;
 import dev.otectus.mcacrime.McaCrimeConfig;
 import dev.otectus.mcacrime.captivity.CustodyOwnerType;
 import dev.otectus.mcacrime.captivity.CustodyRecord;
+import dev.otectus.mcacrime.captivity.CustodyReleaseReason;
 import dev.otectus.mcacrime.compat.McaCompat;
 import dev.otectus.mcacrime.enforcement.ArrestStates;
 import dev.otectus.mcacrime.enforcement.OutlawResolver;
@@ -15,12 +16,15 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -84,7 +88,8 @@ public final class BountyPursuitEvents {
             return;
         }
         BountyPursuitStore store = BountyPursuitService.store(level.getServer());
-        if (store == null || store.activeForGuard(entity.getUUID()) == null) {
+        BountyEncounter enc = store == null ? null : store.activeForGuard(entity.getUUID());
+        if (enc == null) {
             BountyGuardSpawner.withdrawGuard(entity);
             event.setCanceled(true);
             return;
@@ -92,7 +97,13 @@ public final class BountyPursuitEvents {
         if (entity instanceof LivingEntity living) {
             if (living instanceof Mob mob) {
                 BountyGuardSpawner.activateGuardBrain(mob, level);
-                BountyGuardSpawner.equipEliteLoadout(mob);
+                BountyGuardSpawner.ensureGuardReady(mob, level);
+                if (enc.isPursuit() && mob.getHealth() >= mob.getMaxHealth() * 0.25F) {
+                    ServerPlayer pursued = level.getServer().getPlayerList().getPlayer(enc.targetPlayerId());
+                    if (pursued != null && pursued.isAlive() && pursued.level() == level) {
+                        McaCompat.setGuardTarget(mob, pursued);
+                    }
+                }
             }
             BountyGuardSpawner.applyAttributes(living, BountyGuardSpawner.configuredGuardHealth(), false);
             BountyGuardSpawner.refreshTemporaryStatus(living);
@@ -105,9 +116,22 @@ public final class BountyPursuitEvents {
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onLivingDeathCleanup(net.neoforged.neoforge.event.entity.living.LivingDeathEvent event) {
-        if (!event.isCanceled() && (BountyGuardSpawner.isBountyGuard(event.getEntity())
-                || BountyGuardSpawner.isLegacyBountyRaider(event.getEntity()))) {
+        if (event.isCanceled()) {
+            return;
+        }
+        if (BountyGuardSpawner.isBountyGuard(event.getEntity())
+                || BountyGuardSpawner.isLegacyBountyRaider(event.getEntity())) {
             BountyGuardSpawner.clearBountyInventoryAndSlots(event.getEntity());
+            return;
+        }
+        if (event.getEntity() instanceof ServerPlayer deadPlayer) {
+            MinecraftServer server = deadPlayer.getServer();
+            BountyPursuitStore store = BountyPursuitService.store(server);
+            BountyEncounter enc = store == null ? null : store.activeForTarget(deadPlayer.getUUID());
+            if (server != null && enc != null && enc.isEscort()) {
+                BountyPursuitService.releaseFromEscort(server, store, enc, deadPlayer,
+                        CustodyReleaseReason.CAPTIVE_DIED, 0L, null);
+            }
         }
     }
 
@@ -195,25 +219,53 @@ public final class BountyPursuitEvents {
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onIncomingDamage(LivingIncomingDamageEvent event) {
-        Entity attacker = event.getSource().getEntity();
-        if (!BountyGuardSpawner.isBountyGuard(attacker)
-                || !(event.getEntity().level() instanceof ServerLevel level)) {
+        if (!(event.getEntity().level() instanceof ServerLevel level)) {
             return;
         }
-        if (!isPermittedBountyGuardTarget(level, attacker, event.getEntity())) {
-            event.setCanceled(true);
+        Entity attacker = event.getSource().getEntity();
+        if (BountyGuardSpawner.isBountyGuard(attacker)) {
+            if (!isPermittedBountyGuardTarget(level, attacker, event.getEntity())) {
+                event.setCanceled(true);
+            }
+            return;
         }
+        if (!event.isCanceled() && event.getEntity() instanceof Mob guard && BountyGuardSpawner.isBountyGuard(guard)) {
+            BountyPursuitService.onBountyGuardDamaged(guard, event.getSource());
+        } else if (!event.isCanceled() && event.getEntity() instanceof ServerPlayer captive
+                && !(captive instanceof FakePlayer)
+                && isHostileNonPlayerSource(event.getSource())
+                && BountyPursuitService.isActiveEscortCaptive(level.getServer(), captive.getUUID())) {
+            BountyPursuitService.onEscortCaptiveHostileDamage(captive, event.getSource());
+        }
+    }
+
+    private static boolean isHostileNonPlayerSource(@javax.annotation.Nullable DamageSource source) {
+        if (source == null) {
+            return false;
+        }
+        Entity owner = source.getEntity();
+        if (owner instanceof Player || BountyGuardSpawner.isBountyGuard(owner)) {
+            return false;
+        }
+        if (owner instanceof Mob) {
+            return true;
+        }
+        return owner == null && source.getDirectEntity() instanceof Projectile;
     }
 
     private static boolean isPermittedBountyGuardTarget(ServerLevel level, Entity guard, LivingEntity candidate) {
         if (candidate == null || candidate == guard || BountyGuardSpawner.isBountyGuard(candidate)) {
             return false;
         }
-        if (candidate instanceof Enemy) {
+        if (candidate instanceof Enemy || McaCompat.isOutlaw(candidate)) {
             return true;
         }
         if (McaCompat.isMcaVillager(candidate) || candidate instanceof Animal || candidate instanceof OwnableEntity) {
             return false;
+        }
+        if (candidate instanceof Mob && BountyPursuitService.isActiveThreatAttacker(
+                level.getServer(), guard.getUUID(), candidate.getUUID(), level.getGameTime())) {
+            return true;
         }
         BountyEncounter enc = BountyPursuitService.activeEncounterForGuard(level.getServer(), guard.getUUID());
         if (enc == null || !enc.isPursuit()) {
@@ -225,21 +277,52 @@ public final class BountyPursuitEvents {
     /**
      * Runs at {@code EventPriority.LOW} on {@code LivingDamageEvent.Pre} (post-armor & post-resistance,
      * immediately before NeoForge 1.21.1 {@code DamageContainer.Reduction.ABSORPTION}). Passing
-     * {@code absorptionAlreadyConsumed = false} into {@link BountyCaptureRules#evaluateHit} yields the
-     * exact same post-hit health & absorption outcome as Forge 1.20.1.
+     * {@code absorptionAlreadyConsumed = false} into {@link BountyCaptureRules#evaluateHit} and
+     * {@link BountyEscortDefense#evaluateEmergencyBreakout} yields the exact same post-hit health &
+     * absorption outcome as Forge 1.20.1.
      */
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void onLivingDamagePre(LivingDamageEvent.Pre event) {
-        if (!(event.getEntity() instanceof ServerPlayer victim)
-                || victim instanceof FakePlayer
-                || !(victim.level() instanceof ServerLevel level)) {
+        if (!(event.getEntity().level() instanceof ServerLevel level)) {
             return;
         }
-        Entity rawAttacker = event.getSource().getEntity();
-        if (!(rawAttacker instanceof Mob guard) || !BountyGuardSpawner.isBountyGuard(guard)) {
+        if (event.getEntity() instanceof Mob damagedGuard && BountyGuardSpawner.isBountyGuard(damagedGuard)) {
+            BountyPursuitService.onBountyGuardDamaged(damagedGuard, event.getSource());
+            return;
+        }
+        if (!(event.getEntity() instanceof ServerPlayer victim) || victim instanceof FakePlayer) {
             return;
         }
         MinecraftServer server = level.getServer();
+        Entity rawAttacker = event.getSource().getEntity();
+        if (!(rawAttacker instanceof Mob guard) || !BountyGuardSpawner.isBountyGuard(guard)) {
+            if (isHostileNonPlayerSource(event.getSource())
+                    && BountyPursuitService.isActiveEscortCaptive(server, victim.getUUID())) {
+                BountyPursuitService.onEscortCaptiveHostileDamage(victim, event.getSource());
+                BountyEscortDefense.EmergencyBreakoutDecision breakout =
+                        BountyEscortDefense.evaluateEmergencyBreakout(
+                                victim.getHealth(),
+                                victim.getAbsorptionAmount(),
+                                event.getNewDamage(),
+                                false, // NeoForge 1.21.1 LivingDamageEvent.Pre runs BEFORE absorption subtraction
+                                false,
+                                victim.isAlive(),
+                                true,
+                                true);
+                if (breakout.breakout()) {
+                    event.setNewDamage(Math.max(0.0F, breakout.adjustedDamage()));
+                    BountyPursuitStore store = BountyPursuitService.store(server);
+                    BountyEncounter active = store == null ? null : store.activeForTarget(victim.getUUID());
+                    if (store != null && active != null && active.isEscort()) {
+                        BountyPursuitService.releaseFromEscort(server, store, active, victim,
+                                CustodyReleaseReason.CAPTOR_GONE,
+                                McaCrimeConfig.COMMON.bountyEscapeGraceTicks.get(),
+                                "mcacrime.bounty.escort.hostile_breakout");
+                    }
+                }
+            }
+            return;
+        }
         BountyEncounter enc = BountyPursuitService.activeEncounterForGuard(server, guard.getUUID());
         if (enc == null || !enc.targetPlayerId().equals(victim.getUUID()) || !enc.isPursuit()) {
             event.setNewDamage(0.0F);

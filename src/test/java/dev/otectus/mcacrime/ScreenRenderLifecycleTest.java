@@ -54,6 +54,85 @@ class ScreenRenderLifecycleTest {
                 "The response timer starts only after the whole menu has rendered");
     }
 
+    @Test
+    void everyDirectScreenSubclassOverridesRenderBackgroundAndDrawsNoForegroundBeforeSuperRender() throws IOException {
+        Path directory = classesDirectory().resolve(SCREENS);
+        assertTrue(Files.isDirectory(directory), "Compiled screens must exist before this test runs");
+        int checked = 0;
+        try (var files = Files.list(directory)) {
+            for (Path file : files.filter(p -> p.getFileName().toString().endsWith("Screen.class")).toList()) {
+                byte[] bytes = Files.readAllBytes(file);
+                String[] superName = {null};
+                boolean[] hasRenderBackground = {false};
+                new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
+                    @Override
+                    public void visit(int version, int access, String name, String signature,
+                                      String superCls, String[] interfaces) {
+                        superName[0] = superCls;
+                    }
+
+                    @Override
+                    public MethodVisitor visitMethod(int access, String name, String descriptor,
+                                                     String signature, String[] exceptions) {
+                        if (name.equals("renderBackground")
+                                && descriptor.equals("(Lnet/minecraft/client/gui/GuiGraphics;IIF)V")) {
+                            hasRenderBackground[0] = true;
+                        }
+                        return null;
+                    }
+                }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+
+                String abstractContainer = "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen";
+                if (!SCREEN.equals(superName[0]) && !abstractContainer.equals(superName[0])) {
+                    continue;
+                }
+                if (SCREEN.equals(superName[0])) {
+                    checked++;
+                    assertTrue(hasRenderBackground[0], file.getFileName()
+                            + " extends Screen directly on 1.21.1 and MUST override renderBackground(GuiGraphics,int,int,float) "
+                            + "so menu blur runs before foreground panel/text rendering");
+                }
+
+                // Verify render() never draws foreground pixels/text before super.render() (which invokes renderBackground blur!)
+                List<Call> renderCalls = calls(file).stream().filter(c -> c.from().equals("render")).toList();
+                int superRenderIdx = -1;
+                for (int i = 0; i < renderCalls.size(); i++) {
+                    Call c = renderCalls.get(i);
+                    if ((c.owner().equals(SCREEN) || c.owner().equals(abstractContainer))
+                            && c.name().equals("render")) {
+                        superRenderIdx = i;
+                        break;
+                    }
+                }
+                if (superRenderIdx >= 0) {
+                    for (int i = 0; i < superRenderIdx; i++) {
+                        Call c = renderCalls.get(i);
+                        boolean draws = (c.owner().equals("net/minecraft/client/gui/GuiGraphics")
+                                && (c.name().startsWith("fill") || c.name().startsWith("blit")
+                                || c.name().startsWith("draw") || c.name().equals("renderOutline")))
+                                || c.owner().endsWith("CrimeCinematicChrome") && c.name().startsWith("draw")
+                                || c.owner().endsWith("ScreenText") && c.name().startsWith("draw");
+                        assertFalse(draws, file.getFileName()
+                                + " draws foreground before super.render() on 1.21.1 (would be blurred by menu blur): " + c);
+                    }
+                }
+            }
+        }
+        assertTrue(checked >= 14, "Expected to inspect all 14 direct Screen subclasses, checked " + checked);
+
+        // Explicit regression check for PrisonScreen (Warden's Desk) render order
+        List<Call> prisonBg = calls(directory.resolve("PrisonScreen.class")).stream()
+                .filter(c -> c.from().equals("renderBackground")).toList();
+        int superBg = -1, panelDraw = -1;
+        for (int i = 0; i < prisonBg.size(); i++) {
+            Call c = prisonBg.get(i);
+            if (c.owner().equals(SCREEN) && c.name().equals("renderBackground")) superBg = i;
+            if (c.owner().equals(SCREENS + "PrisonScreen") && c.name().equals("renderPanelContent")) panelDraw = i;
+        }
+        assertTrue(superBg >= 0, "PrisonScreen.renderBackground must call super.renderBackground in vanilla theme");
+        assertTrue(panelDraw > superBg, "PrisonScreen must draw panel content AFTER super.renderBackground blur pass");
+    }
+
     private static Path classesDirectory() {
         // NeoForge's runner changes its working directory; Forge runs from the project root.
         return Path.of(System.getProperty("mcacrime.projectRoot", "."), "build/classes/java/main");

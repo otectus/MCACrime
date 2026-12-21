@@ -199,5 +199,95 @@ class BountyPursuitAndCaptureTest {
         assertFalse(BountyGuardSpawner.isSpawningNow(null));
         assertFalse(BountyGuardSpawner.isBountyGuard(null));
         assertFalse(BountyGuardSpawner.isLegacyBountyRaider(null));
+        assertEquals(24_000, BountyGuardSpawner.TEMPORARY_DESPAWN_DELAY);
+        assertNull(dev.otectus.mcacrime.compat.mca.NativeCombatContext.enterBrainRefresh(null));
+        dev.otectus.mcacrime.compat.mca.NativeCombatContext.exitBrainRefresh(null);
+        assertFalse(dev.otectus.mcacrime.compat.mca.NativeCombatContext.suppressesMcaPardon(null));
+    }
+
+    @Test
+    void escortDefensePrioritizesPrisonerThreatsIncludingRangedAndBlockedSightAttackers() {
+        UUID pillagerHurtingPrisoner = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID pillagerAimingPrisoner = UUID.fromString("00000000-0000-0000-0000-000000000002");
+        UUID vindicatorHurtingGuard = UUID.fromString("00000000-0000-0000-0000-000000000003");
+        UUID zombieTargetingGuard = UUID.fromString("00000000-0000-0000-0000-000000000004");
+        UUID proximateNearPrisoner = UUID.fromString("00000000-0000-0000-0000-000000000005");
+        UUID walledCaveZombie = UUID.fromString("00000000-0000-0000-0000-000000000006");
+        UUID farIdleSkeleton = UUID.fromString("00000000-0000-0000-0000-000000000007");
+        UUID beyondLeashAttacker = UUID.fromString("00000000-0000-0000-0000-000000000008");
+
+        List<BountyEscortDefense.ThreatCandidate> ordered = BountyEscortDefense.prioritize(List.of(
+                // Walled-off cave mob 8 blocks away (not visible, not targeting/hurting anyone) -> ignored!
+                new BountyEscortDefense.ThreatCandidate(walledCaveZombie, true, false, false, false, false,
+                        64.0D, 64.0D, false, false),
+                // Idle skeleton 20 blocks away -> ignored!
+                new BountyEscortDefense.ThreatCandidate(farIdleSkeleton, true, false, false, false, false,
+                        400.0D, 400.0D, true, true),
+                // Attacker beyond 32-block leash -> dropped so escort resumes cleanly!
+                new BountyEscortDefense.ThreatCandidate(beyondLeashAttacker, true, true, true, false, false,
+                        35.0D * 35.0D, 34.0D * 34.0D, true, true),
+                // Proximate visible enemy 10 blocks from prisoner -> credible!
+                new BountyEscortDefense.ThreatCandidate(proximateNearPrisoner, true, false, false, false, false,
+                        100.0D, 144.0D, true, true),
+                // Zombie targeting guard at 8 blocks -> higher than passive proximity!
+                new BountyEscortDefense.ThreatCandidate(zombieTargetingGuard, true, false, false, false, true,
+                        144.0D, 64.0D, true, true),
+                // Vindicator actively hurting guard at 5 blocks -> higher than mere targeting!
+                new BountyEscortDefense.ThreatCandidate(vindicatorHurtingGuard, true, false, false, true, true,
+                        81.0D, 25.0D, true, true),
+                // Ranged Pillager 20 blocks away (> old 9-block radius!) targeting prisoner -> higher than guard threat!
+                new BountyEscortDefense.ThreatCandidate(pillagerAimingPrisoner, true, false, true, false, false,
+                        400.0D, 400.0D, true, true),
+                // Blocked-sight Pillager 22 blocks away that just shot the prisoner -> #1 priority!
+                new BountyEscortDefense.ThreatCandidate(pillagerHurtingPrisoner, true, true, false, false, false,
+                        484.0D, 484.0D, false, false)
+        ));
+
+        assertEquals(List.of(
+                pillagerHurtingPrisoner,
+                pillagerAimingPrisoner,
+                vindicatorHurtingGuard,
+                zombieTargetingGuard,
+                proximateNearPrisoner),
+                ordered.stream().map(BountyEscortDefense.ThreatCandidate::id).toList());
+    }
+
+    @Test
+    void emergencyBreakoutSavesHelplessCaptiveFromFatalMobBlowWithoutGrantingInvulnerability() {
+        // 1. Nonlethal mob hit on cuffed captive (5.0 HP - 3.0 = 2.0 > 1.0) -> passes through untouched!
+        BountyEscortDefense.EmergencyBreakoutDecision nonLethalForge = BountyEscortDefense.evaluateEmergencyBreakout(
+                5.0F, 0.0F, 3.0F, true, false, true, true, true);
+        assertFalse(nonLethalForge.breakout());
+        assertEquals(3.0F, nonLethalForge.adjustedDamage(), 1.0E-4F);
+
+        BountyEscortDefense.EmergencyBreakoutDecision nonLethalNeo = BountyEscortDefense.evaluateEmergencyBreakout(
+                5.0F, 0.0F, 3.0F, false, false, true, true, true);
+        assertFalse(nonLethalNeo.breakout());
+        assertEquals(3.0F, nonLethalNeo.adjustedDamage(), 1.0E-4F);
+
+        // 2. Fatal Vindicator hit on cuffed captive (5.0 HP hit for 12.0) -> clamps to 4.0 (survives at 1.0 HP) + breakout!
+        BountyEscortDefense.EmergencyBreakoutDecision fatalForge = BountyEscortDefense.evaluateEmergencyBreakout(
+                5.0F, 0.0F, 12.0F, true, false, true, true, true);
+        assertTrue(fatalForge.breakout());
+        assertEquals(4.0F, fatalForge.adjustedDamage(), 1.0E-4F);
+        assertEquals(1.0F, 5.0F - fatalForge.adjustedDamage(), 1.0E-4F);
+
+        // 3. Absorption parity across Forge (post-absorption) & NeoForge (pre-absorption): 5 HP + 4 absorption hit for 14
+        BountyEscortDefense.EmergencyBreakoutDecision absForge = BountyEscortDefense.evaluateEmergencyBreakout(
+                5.0F, 0.0F, 10.0F, true, false, true, true, true);
+        BountyEscortDefense.EmergencyBreakoutDecision absNeo = BountyEscortDefense.evaluateEmergencyBreakout(
+                5.0F, 4.0F, 14.0F, false, false, true, true, true);
+        assertTrue(absForge.breakout());
+        assertTrue(absNeo.breakout());
+        assertEquals(1.0F, 5.0F - absForge.adjustedDamage(), 1.0E-4F);
+        assertEquals(1.0F, 5.0F - (absNeo.adjustedDamage() - 4.0F), 1.0E-4F);
+
+        // 4. Player-sourced hit or non-escort player NEVER triggers breakout!
+        assertFalse(BountyEscortDefense.evaluateEmergencyBreakout(
+                5.0F, 0.0F, 12.0F, true, false, true, true, false).breakout());
+        assertFalse(BountyEscortDefense.evaluateEmergencyBreakout(
+                5.0F, 0.0F, 12.0F, true, false, true, false, true).breakout());
+        assertFalse(BountyEscortDefense.evaluateEmergencyBreakout(
+                5.0F, 0.0F, 12.0F, true, true, true, true, true).breakout());
     }
 }

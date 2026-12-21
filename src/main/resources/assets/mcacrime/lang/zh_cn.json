@@ -2667,6 +2667,7 @@
   "mcacrime.bounty.escort.guards_lost": "赏金卫兵失去了对你的控制。你的通缉令仍然有效。",
   "mcacrime.bounty.escort.hint_struggle": "交替按下攻击与使用键以挣脱束缚。",
   "mcacrime.bounty.escort.holder_transferred": "另一名赏金卫兵接过了你的押送锁链！",
+  "mcacrime.bounty.escort.hostile_breakout": "你在混乱的袭击中挣脱了手铐！快自卫——你的通缉令仍然有效。",
   "mcacrime.bounty.escort.rescued_captive": "有人将你从赏金押送中救出！你的通缉令仍然有效。",
   "mcacrime.bounty.escort.warrant_cleared": "你的通缉令已撤销，赏金卫兵释放了你。",
   "mcacrime.bounty.hud.distracted_hint": "卫兵分心中！交替按下攻击与使用键可更快挣脱！",

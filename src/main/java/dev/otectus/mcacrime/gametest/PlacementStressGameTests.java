@@ -119,17 +119,17 @@ public final class PlacementStressGameTests {
             store.setPolicy(JailProvisioning.PREFER_PERMANENT);
             store.setAutoCommission(false);
 
-            // Build tall uneven cobblestone piers (h=0..3 every other column) in r>=5 outside the outer-ring plot at (+31..+42,+3..+15)
+            // Build tall uneven cobblestone piers (h=0..3 every other column) in r>=5 outside the outer-ring plot at (+29..+45,+3..+19)
             int cy = center.getY();
-            for (int dx = -46; dx <= 46; dx++) {
-                for (int dz = -46; dz <= 46; dz++) {
+            for (int dx = -48; dx <= 48; dx++) {
+                for (int dz = -48; dz <= 48; dz++) {
                     BlockPos floor = center.offset(dx, -1, dz);
                     level.setBlock(floor, Blocks.GRASS_BLOCK.defaultBlockState(), 2 | 16);
                     level.setBlock(floor.below(), Blocks.DIRT.defaultBlockState(), 2 | 16);
-                    boolean inOuterPlot = dx >= 29 && dx <= 43 && dz >= 3 && dz <= 15;
+                    boolean inOuterPlot = dx >= 29 && dx <= 45 && dz >= 3 && dz <= 19;
                     boolean obstacleCol = !inOuterPlot && Math.max(Math.abs(dx), Math.abs(dz)) >= 5;
                     int wallHeight = obstacleCol ? 3 : 0;
-                    for (int h = 0; h <= 7; h++) {
+                    for (int h = 0; h <= 12; h++) {
                         BlockState fill = (h < wallHeight)
                                 ? Blocks.OAK_PLANKS.defaultBlockState()
                                 : Blocks.AIR.defaultBlockState();
@@ -216,10 +216,11 @@ public final class PlacementStressGameTests {
 
             // Elevation modes: SKY island keeps high Y; CAVE validates cavern; neighboring settlements stay distinct
             BlockPos skyCenter = center.offset(36, 16, -24);
-            for (int dx = -4; dx <= 8; dx++) {
-                for (int dz = -4; dz <= 8; dz++) {
+            for (int dx = -10; dx <= 16; dx++) {
+                for (int dz = -10; dz <= 10; dz++) {
+                    level.setBlock(skyCenter.offset(dx, -2, dz), Blocks.STONE.defaultBlockState(), 2 | 16);
                     level.setBlock(skyCenter.offset(dx, -1, dz), Blocks.STONE.defaultBlockState(), 2 | 16);
-                    for (int h = 0; h <= 6; h++) {
+                    for (int h = 0; h <= 12; h++) {
                         level.setBlock(skyCenter.offset(dx, h, dz), Blocks.AIR.defaultBlockState(), 2 | 16);
                     }
                 }

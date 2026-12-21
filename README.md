@@ -7,10 +7,10 @@ that gives a village law. Hurt someone where a guard can see it and you are purs
 jailed. Do it where nobody is looking and the world still records what happened — the law simply
 never hears about it.
 
-- **Minecraft** 1.21.1 · **NeoForge** 21.1.248+ · **Java** 21 (`1.0.1`)
-- **Requires** MCA Reborn `[7.7,8)` — tested across `7.7.0` through `7.8.0-beta.1+1.21.1`
+- **Minecraft** 1.21.1 · **NeoForge** 21.1.248+ · **Java** 21 (`1.0.2`)
+- **Requires** MCA Reborn `[7.7,8)` — tested across `7.7.0` through `7.8.4+1.21.1`
 - **Requires** GeckoLib (compatible version declared in `gradle.properties`) for the shaped mask models
-- **Optional companion** MCA: Reputation 0.2.0+ · Townstead 0.7.6–0.8.1 · MCA: Quests · MCA: Conversations · MCA: Kingdoms · MCA Capitals · Locks Reforged 1.7.5–1.8.3 · Numismatic Overhaul 2.0.2+ · Iron's Spells 'n Spellbooks · Curios · Cosmetic Armor Reworked · Sophisticated Storage · PlayerRevive · Epic Fight
+- **Optional companion** MCA: Reputation 0.2.0+ · Townstead 0.7.6–0.8.2 · MCA: Quests · MCA: Conversations · MCA: Kingdoms · MCA Capitals · Locks Reforged 1.7.5–1.8.3 · Numismatic Overhaul 2.0.2+ · Iron's Spells 'n Spellbooks · Curios · Cosmetic Armor Reworked · Sophisticated Storage · PlayerRevive · Epic Fight
 - **Not required** the Cuffed mod, whose feature set 0.7.5 absorbs natively, and Locks Reforged
 - **Licence** GPL-3.0-only
 

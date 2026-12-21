@@ -5,6 +5,28 @@ All notable changes to MCA: Crime.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); this project uses
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.2] - 2026-12-20
+
+**World schema 20** (unchanged) · **Network protocol 31** (unchanged) · **Minecraft 1.21.1 / NeoForge** (full behavioral and functional parity with **1.20.1 / Forge**). Existing `1.0.1` worlds, configurations, and APIs upgrade cleanly without migration.
+
+### Fixed
+- **Blurry Warden's Desk (`client/screen/PrisonScreen`) & GUI audit (`client/screen/CaseRegistryScreen`, `ScreenRenderLifecycleTest`):**
+  - Overrode `renderBackground(GuiGraphics, int, int, float)` in `PrisonScreen` so Minecraft 1.21.1's menu background blur runs *before* foreground panel/text drawing (vanilla theme blurs only the 3D world backdrop behind crisp foreground UI; cinematic theme draws its backdrop dim + sharp panel directly). Fixed screen-edge clamping, title centering, delete-confirmation spacing (`112/123/134`), null `minecraft.level` guards, and vanilla-theme scrollbar rendering in `CaseRegistryScreen`, locked in by bytecode assertions across all 14 direct `Screen` subclasses and container screens.
+- **Elite bounty hunter AI persistence, zero-drop equipment & panic prevention (`bounty/pursuit/BountyGuardSpawner`, `mixin/mca/McaJusticeMixinPlugin`, `compat/mca/NativeCombatContext`, `detect/DamageIncidentService`):**
+  - Wrapped `VillagerEntityMCA.refreshBrain` (clearing `DespawnDelay` across brain rebuilds and restoring `>= 24,000` afterward so MCA installs `getGuardCorePackage()` instead of civilian panic goals), blocked MCA's small-bounty `pardonPlayers` overloads for dispatched bounty guards, installed a 24/7 active-duty `WORK` schedule (respecting legitimate `< 25%` HP low-health retreat), and enabled `setArmorWear(true)` + `friendlyToMca` guard exemption so elite hunters never revert to ordinary villagers, flee/panic on barehanded hits, or emit accidental-hit warnings.
+  - Seeded carrier inventories with the exact `ItemStack` instances handed to `setItemSlot` (using MCA's `getDominantSlot()`), eliminating equipment-overflow drops on spawn/reload while keeping zero residential POI claims, zero droppable loot/XP, and intact ordinary villager panic.
+- **Escort defense & prisoner safety (`bounty/pursuit/BountyEscortDefense`, `bounty/pursuit/BountyPursuitService`, `bounty/pursuit/BountyPursuitEvents`, `tether/EscortTransport`, `enforcement/ArrestService`):**
+  - Replaced narrow 9-block monster checks with a 28-block (32-block leash) lexicographic threat-prioritization coordinator defending restrained prisoners and escorts against Vindicators, ranged Pillagers, blocked-sight attackers, and multi-attacker ambushes; pauses lead escort tether pull (`Step.SLACK`) while defending so captives are never dragged into hostile fire, evicts stale targets to resume escort cleanly, and adds bounded single-blow fatal-hit emergency breakout (`1.0F` HP clamp with pre-absorption parity, zero blanket invulnerability, preserving open warrants and struggle/rescue/escape/intake mechanics).
+  - Prevented `ArrestService.reconcileOnLogin` from prematurely releasing lawful `GUARD` custody on active pre-intake bounty escorts across disconnects and restarts.
+- **Cross-system audit & Forge↔NeoForge parity fixes (`facility/JailSiteValidator`, `guard/GuardService`, `detect/DamageIncidentService`, `detect/CrimeDetectionHandlers`, `detect/CombatExemptions`, `tether/TetherServerEvents`, `engine/CrimeReconciler`, `compat/LocksReforgedBridge`, `locks/LockProtectionHandlers`, `action/CrimeTargetResolver`):**
+  - Changed `JailSiteValidator` build-height pre-check from `min.below(MAX_WATERFRONT_PILING)` to `min.below(1)` (with per-column depth checks preserved in `measureDropToBearingGround`) so superflat worlds (`Y = -60`) and deep subterranean villages (`Y < -48`) commission permanent jails properly.
+  - Updated `GuardService.eligibility` to ignore concealed masked open cases whose attribution remains `UNIDENTIFIED`, preventing identity leaks and matching `GuardEvents.onCrime`.
+  - Ported Forge 1.20.1 parity improvements to NeoForge 1.21.1: `AttackEntityEvent` swing-coalescing & melee sweep-clip bystander forgiveness, `NativeCombatContext.friendlyToMca` responsible-actor/provider-exemption/minor-harm alignment & `CombatExemptions.exempts` lethal-coverage fix, dimension-transfer tether cleanup + respawn restraint sync + login stale-detention release, Locks Reforged foreign-lock/double-chest/door-base explosion protection, and multi-point `CrimeTargetResolver` line-of-sight & forgiving crosshair targeting.
+
+### Compatibility & Localization
+- Extended probe fleet and verified live integrated-client, dedicated-server, and `runGameTestServer` compatibility with MCA Reborn `7.8.4+1.21.1`, Townstead `0.8.2+1.21.1`, MCA: Quests `2.0.3`, MCA: Reputation `0.7.2`, and MCA: Mob Compatibility `0.4.3+1.21.1`.
+- Added `mcacrime.bounty.escort.hostile_breakout` across all four locales (`2,707` keys in `en_us`, `pt_br`, `es_es`, and `zh_cn`).
+
 ## [1.0.1] - 2026-12-19
 
 - Added player-aware lock, automation-lock, and property-law query methods to `McaCrimeApi` (`isLockedAgainst`, `blocksAutomatedTransfer`, `isPropertyAccessDenied`) so companion workstation and storage bridges respect lock ownership, operator exemptions, and carried keys/key rings without linking internal classes.

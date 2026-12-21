@@ -59,6 +59,8 @@ public final class CrimeReconciler {
     public static void onPlayerRespawn(PlayerEvent.PlayerRespawnEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             CrimeState.recomputeDerived(player);
+            dev.otectus.mcacrime.restraint.RestraintSyncService.sendFullState(player,
+                    dev.otectus.mcacrime.restraint.RestraintService.data(player));
             CrimeNetwork.sendSelfStatus(player);
             CrimeNetwork.sendCaptiveStatus(player);
         }
@@ -78,6 +80,25 @@ public final class CrimeReconciler {
         dev.otectus.mcacrime.facility.PrisonTransfers.reconcileOnLogin(player);
         JailService.reconcileOnLogin(player); // free a player whose jail became unusable (§7.4 no softlock)
         CustodyService.reconcileOnLogin(player); // free a kidnapping captive whose captor is gone (§8.4)
+        if (server != null) {
+            CrimeWorldData loginData = CrimeWorldData.get(server);
+            dev.otectus.mcacrime.detention.DetentionService.forSubject(loginData, player.getUUID())
+                    .ifPresent(record -> {
+                        boolean sameDim = record.dimension() != null
+                                && record.dimension().equals(player.level().dimension().location());
+                        boolean nearDevice = record.devicePos() != null
+                                && player.blockPosition().distSqr(record.devicePos()) <= 256.0D;
+                        if (!sameDim || !nearDevice) {
+                            dev.otectus.mcacrime.detention.DetentionService.release(server, loginData,
+                                            record.id(),
+                                            dev.otectus.mcacrime.detention.DetentionService.ReleaseReason.ADMINISTRATIVE)
+                                    .ifPresent(ended -> dev.otectus.mcacrime.restraint.CustodyTransitionService
+                                            .onDetentionEnded(server, ended,
+                                                    dev.otectus.mcacrime.detention.DetentionService.ReleaseReason.ADMINISTRATIVE,
+                                                    player));
+                        }
+                    });
+        }
         // Finish an arrest whose escort was interrupted by the logout, a restart, or a death. The walk
         // is not replayed -- the sentence is what matters, and nobody was there to watch the walk.
         dev.otectus.mcacrime.enforcement.ArrestService.reconcileOnLogin(player);

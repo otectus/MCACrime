@@ -16,6 +16,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
+import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.bus.api.EventPriority;
@@ -65,6 +66,14 @@ public final class CrimeDetectionHandlers {
         if (event.getEntity().level() instanceof ServerLevel hurtLevel) {
             ActionSessionManager.clearFor(event.getEntity().getUUID(), CancelReason.DAMAGED);
             CustodyService.interruptEscape(event.getEntity().getUUID(), hurtLevel.getServer());
+        }
+    }
+
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onAttackEntity(AttackEntityEvent event) {
+        if (event.getEntity() instanceof ServerPlayer player && !player.level().isClientSide()
+                && event.getTarget() != null) {
+            guarded("attack swing tracking", () -> DamageIncidentService.onAttackEntity(player, event.getTarget()));
         }
     }
 
