@@ -145,6 +145,23 @@ public final class McaCompat {
         return villager != null && McaHandles.setDespawnDelay(villager, ticks);
     }
 
+    /** Keeps MCA armor equipped across schedule transitions (prevents EquipmentTask stripping active guards). */
+    public static boolean setArmorWear(@Nullable Entity villager, boolean wear) {
+        return villager != null && McaHandles.setArmorWear(villager, wear);
+    }
+
+    /** True when MCA's {@code VillagerBrain} is currently panicking. */
+    public static boolean isPanicking(@Nullable Entity villager) {
+        return villager != null && McaHandles.isPanicking(villager);
+    }
+
+    /** Returns the villager's dominant weapon slot (respecting MCA left-handed traits). */
+    public static net.minecraft.world.entity.EquipmentSlot dominantSlot(@Nullable Entity villager) {
+        return villager == null
+                ? net.minecraft.world.entity.EquipmentSlot.MAINHAND
+                : McaHandles.dominantSlot(villager);
+    }
+
     /** Turns an MCA villager into a guard through MCA's own setter. Best-effort; false on any failure. */
     public static boolean makeGuard(Entity villager) {
         VillagerProfession profession = guardProfession().orElse(null);
@@ -278,6 +295,36 @@ public final class McaCompat {
             } catch (Throwable t) {
                 McaCrime.LOGGER.debug("MCA getMcaTarget failed; defaulting empty", t);
             }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Reads a responder's live attack target across both {@link MemoryModuleType#ATTACK_TARGET}
+     * (which MCA's guard brain reads) and {@link Mob#getTarget()} (used by vanilla/custom goal mobs).
+     */
+    public static Optional<LivingEntity> getActiveAttackTarget(@Nullable Entity entity) {
+        if (!(entity instanceof Mob mob)) {
+            return Optional.empty();
+        }
+        try {
+            if (mob.getBrain().checkMemory(MemoryModuleType.ATTACK_TARGET, MemoryStatus.REGISTERED)) {
+                Optional<LivingEntity> brainTarget = mob.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET)
+                        .filter(LivingEntity::isAlive);
+                if (brainTarget.isPresent()) {
+                    return brainTarget;
+                }
+            }
+        } catch (Throwable t) {
+            McaCrime.LOGGER.debug("MCA getActiveAttackTarget brain read failed; falling back", t);
+        }
+        try {
+            LivingEntity direct = mob.getTarget();
+            if (direct != null && direct.isAlive()) {
+                return Optional.of(direct);
+            }
+        } catch (Throwable t) {
+            McaCrime.LOGGER.debug("MCA getActiveAttackTarget mob read failed; ignoring", t);
         }
         return Optional.empty();
     }

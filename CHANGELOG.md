@@ -14,6 +14,27 @@ Townstead, reached only by reflection and a plugin-gated mixin config, and silen
 install that does not have it. MCA Capitals is optional the same way: bound by name, verified against
 1.3.5, 1.3.6 and 1.3.7, and silently absent without it.
 
+## [1.0.2] - 2026-12-20
+
+**World schema 20** (unchanged) · **Network protocol 31** (unchanged) · **Minecraft 1.20.1 / Forge** (full behavioral and functional parity with **1.21.1 / NeoForge**). Existing `1.0.1` worlds, configurations, and APIs upgrade cleanly without migration.
+
+### Fixed
+- **Elite bounty hunter AI persistence, zero-drop equipment & panic prevention (`bounty/pursuit/BountyGuardSpawner`, `mixin/mca/McaJusticeMixinPlugin`, `compat/mca/NativeCombatContext`, `detect/DamageIncidentService`):**
+  - Wrapped `VillagerEntityMCA.refreshBrain` (clearing `DespawnDelay` across brain rebuilds and restoring `>= 24,000` afterward so MCA installs `getGuardCorePackage()` instead of civilian panic goals), blocked MCA's small-bounty `pardonPlayers` overloads for dispatched bounty guards, installed a 24/7 active-duty `WORK` schedule (respecting legitimate `< 25%` HP low-health retreat), and enabled `setArmorWear(true)` + `friendlyToMca` guard exemption so elite hunters never revert to ordinary villagers, flee/panic on barehanded hits, or emit accidental-hit warnings.
+  - Seeded carrier inventories with the exact `ItemStack` instances handed to `setItemSlot` (using MCA's `getDominantSlot()`), eliminating equipment-overflow drops on spawn/reload while keeping zero residential POI claims, zero droppable loot/XP, and intact ordinary villager panic.
+- **Escort defense & prisoner safety (`bounty/pursuit/BountyEscortDefense`, `bounty/pursuit/BountyPursuitService`, `bounty/pursuit/BountyPursuitEvents`, `tether/EscortTransport`, `enforcement/ArrestService`):**
+  - Replaced narrow 9-block monster checks with a 28-block (32-block leash) lexicographic threat-prioritization coordinator defending restrained prisoners and escorts against Vindicators, ranged Pillagers, blocked-sight attackers, and multi-attacker ambushes; pauses lead escort tether pull (`Step.SLACK`) while defending so captives are never dragged into hostile fire, evicts stale targets to resume escort cleanly, and adds bounded single-blow fatal-hit emergency breakout (`1.0F` HP clamp without blanket invulnerability, preserving open warrants and struggle/rescue/escape/intake mechanics).
+  - Prevented `ArrestService.reconcileOnLogin` from prematurely releasing lawful `GUARD` custody on active pre-intake bounty escorts across disconnects and restarts.
+- **Warden's Desk & GUI rendering parity (`client/screen/PrisonScreen`, `client/screen/CaseRegistryScreen`):**
+  - Fixed screen-edge clamping, title centering, delete-confirmation line spacing (`112/123/134`), null `minecraft.level` guards, vanilla backdrop rendering in `PrisonScreen`, and vanilla-theme scrollbar track/thumb rendering in `CaseRegistryScreen`, maintaining full behavioral and layout parity with the NeoForge 1.21.1 `renderBackground` menu-blur fix.
+- **Cross-system audit fixes (`facility/JailSiteValidator`, `guard/GuardService`):**
+  - Changed `JailSiteValidator` build-height pre-check from `min.below(MAX_WATERFRONT_PILING)` to `min.below(1)` (with per-column depth checks preserved in `measureDropToBearingGround`) so superflat worlds (`Y = -60`) and deep subterranean villages (`Y < -48`) commission permanent jails properly.
+  - Updated `GuardService.eligibility` to ignore concealed masked open cases whose attribution remains `UNIDENTIFIED`, preventing identity leaks and matching `GuardEvents.onCrime`.
+
+### Compatibility & Localization
+- Extended probe fleet and verified live integrated-client and dedicated-server compatibility with MCA Reborn `7.7.5+1.20.1`, Townstead `0.8.2+1.20.1`, MCA: Quests `2.0.3`, MCA: Reputation `0.7.2`, and MCA: Mob Compatibility `0.4.3+1.20.1`.
+- Added `mcacrime.bounty.escort.hostile_breakout` across all four locales (`2,707` keys in `en_us`, `pt_br`, `es_es`, and `zh_cn`).
+
 ## [1.0.1] - 2026-12-19
 
 - Added player-aware lock, automation-lock, and property-law query methods to `McaCrimeApi` (`isLockedAgainst`, `blocksAutomatedTransfer`, `isPropertyAccessDenied`) so companion workstation and storage bridges respect lock ownership, operator exemptions, and carried keys/key rings without linking internal classes.

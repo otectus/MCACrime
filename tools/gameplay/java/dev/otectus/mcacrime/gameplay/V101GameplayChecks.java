@@ -140,6 +140,7 @@ final class V101GameplayChecks {
             case "v101-mp-outlaw" -> buildMpOutlaw();
             case "v101-mp-ally" -> buildMpAlly();
             case "v101-mp-resume" -> buildMpResume();
+            case "v101-bounty-defense" -> buildBountyDefense();
             default -> throw new AssertionError("Unknown 1.0.1 role: " + role);
         }
     }
@@ -1056,6 +1057,222 @@ final class V101GameplayChecks {
             require(!ClientBountyEscortData.active(), "Stale Bounty Escort HUD active after restart");
             require(!ClientPhysicalRestraintData.restrained(mc.player.getUUID()), "Stale escort restraint persisted after restart");
             record("PASS reconnect after server restart preserved outlaw state with zero stale escort HUD or cuffs");
+            finish.run();
+        });
+    }
+
+    // =========================================================================
+    // 3. LIVE FORGE 1.20.1 ELITE BOUNTY AI, CHUNK RELOAD, ESCORT DEFENSE & BREAKOUT QA
+    // =========================================================================
+
+    private void buildBountyDefense() {
+        final List<UUID> partyIds = new ArrayList<>();
+        final BlockPos[] originHolder = { null };
+        run("prepare nighttime arena and verify elite bounty guard spawn, refreshBrain, barehanded hits, zero drops", () -> {
+            commands("difficulty normal",
+                    "gamerule doDaylightCycle false",
+                    "gamerule doMobSpawning false",
+                    "gamerule naturalRegeneration false",
+                    "time set 18000",
+                    "crime set karma @s -250",
+                    "crime set heat @s 95");
+        });
+        delay("run server-side elite bounty guard AI checks (night, refreshBrain, barehanded punches)", 15, () -> {
+            MinecraftServer srv = mc.getSingleplayerServer();
+            require(srv != null, "v101-bounty-defense requires integrated server");
+            try {
+                srv.submit(() -> {
+                    ServerPlayer actor = srv.getPlayerList().getPlayers().get(0);
+                    ServerLevel lvl = actor.serverLevel();
+                    BlockPos center = actor.blockPosition();
+                    originHolder[0] = center;
+                    CrimeWorldData data = CrimeWorldData.get(srv);
+                    BountyPursuitStore store = BountyPursuitService.store(srv);
+
+                    for (var item : lvl.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                            new net.minecraft.world.phys.AABB(center).inflate(40.0D))) {
+                        item.discard();
+                    }
+                    List<Mob> spawned = BountyGuardSpawner.spawnParty(lvl, center, 2, 40.0D);
+                    require(spawned.size() >= 2, "Expected 2 spawned elite bounty guards, got " + spawned.size());
+                    var droppedOnSpawn = lvl.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                            new net.minecraft.world.phys.AABB(center).inflate(40.0D));
+                    require(droppedOnSpawn.isEmpty(),
+                            "Elite bounty guard spawn dropped " + droppedOnSpawn.size() + " item(s) on ground");
+
+                    Mob lead = spawned.get(0);
+                    Mob wing = spawned.get(1);
+                    lead.setPos(center.getX() + 2.5D, center.getY(), center.getZ() + 0.5D);
+                    wing.setPos(center.getX() + 3.5D, center.getY(), center.getZ() + 1.5D);
+                    partyIds.add(lead.getUUID());
+                    partyIds.add(wing.getUUID());
+
+                    require(BountyGuardSpawner.isBountyGuard(lead) && McaCompat.isGuard(lead),
+                            "Spawned bounty hunter must be mca:guard");
+                    require(dev.otectus.mcacrime.compat.mca.McaHandles.despawnDelay(lead)
+                                    >= BountyGuardSpawner.TEMPORARY_DESPAWN_DELAY,
+                            "Elite bounty guard must keep positive DespawnDelay");
+                    require(!McaCompat.isPanicking(lead), "Healthy elite bounty guard must not panic at night");
+                    require(lead.getItemBySlot(EquipmentSlot.HEAD).is(net.minecraft.world.item.Items.NETHERITE_HELMET)
+                                    && lead.getItemBySlot(EquipmentSlot.CHEST).is(net.minecraft.world.item.Items.NETHERITE_CHESTPLATE),
+                            "Elite bounty guard must wear full Netherite armor");
+
+                    var warrant = dev.otectus.mcacrime.ledger.Warrant.open(
+                            UUID.randomUUID(), actor.getUUID(), CrimeIds.HARM_VILLAGER, UUID.randomUUID(), lvl.getGameTime());
+                    data.putWarrant(warrant);
+                    BountyEncounter pursuit = new BountyEncounter(
+                            UUID.randomUUID(), actor.getUUID(), warrant.id(), warrant.revision(),
+                            new CrimeCommunityKey(lvl.dimension().location(), 1), "ForgeHold", center,
+                            BountyEncounter.State.PURSUIT, List.of(lead.getUUID(), wing.getUUID()),
+                            lead.getUUID(), false, lvl.getGameTime(), lvl.getGameTime(),
+                            center, 0, 0, 0, 76, 0, false);
+                    store.put(pursuit);
+                    McaCompat.setGuardTarget(lead, actor);
+
+                    if (lead instanceof Villager v) {
+                        v.refreshBrain(lvl);
+                    }
+                    require(McaCompat.isGuard(lead), "Elite guard must remain mca:guard across refreshBrain");
+                    require(dev.otectus.mcacrime.compat.mca.McaHandles.despawnDelay(lead)
+                                    >= BountyGuardSpawner.TEMPORARY_DESPAWN_DELAY,
+                            "DespawnDelay must survive refreshBrain");
+                    chatMark = MSGS.size();
+                    for (int i = 0; i < 3; i++) {
+                        lead.invulnerableTime = 0;
+                        lead.hurt(lvl.damageSources().playerAttack(actor), 1.0F);
+                        BountyPursuitService.onBountyGuardDamaged(lead, lvl.damageSources().playerAttack(actor));
+                    }
+                    require(McaCompat.isGuard(lead), "Elite guard must stay mca:guard after barehanded punches");
+                    require(!McaCompat.isPanicking(lead), "Healthy elite guard must NOT panic on barehanded punch");
+                    var tgt = McaCompat.getActiveAttackTarget(lead).orElse(null);
+                    require(tgt != null && tgt.getUUID().equals(actor.getUUID()),
+                            "Elite guard must keep targeting outlaw after barehanded punches, got " + tgt);
+                    require(lvl.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                                    new net.minecraft.world.phys.AABB(center).inflate(40.0D)).isEmpty(),
+                            "Combat with elite guards must not drop bounty gear");
+                }).get();
+            } catch (Exception ex) {
+                throw new AssertionError(ex);
+            }
+            require(!recentKeysContain("mcacrime.minor_harm.warned"),
+                    "Punching an elite bounty guard must never trigger minor-harm accidental-hit warning: " + recentText());
+            record("PASS Forge 1.20.1 nighttime elite bounty guard survived refreshBrain + 3 barehanded punches with 0 drops and 0 panic");
+            // Move 256 blocks away to unload the guards' chunk, then return to verify chunk reload persistence!
+            BlockPos c = originHolder[0];
+            command("tp @s " + (c.getX() + 256) + " " + c.getY() + " " + c.getZ());
+        });
+        delay("wait for chunk unload, then return to reload guards", 50, () -> {
+            BlockPos c = originHolder[0];
+            command("tp @s " + c.getX() + " " + c.getY() + " " + c.getZ());
+        });
+        delay("verify chunk reload persistence, escort defense vs Vindicator+Pillager, relog preservation & emergency breakout", 25, () -> {
+            MinecraftServer srv = mc.getSingleplayerServer();
+            require(srv != null, "missing server");
+            try {
+                srv.submit(() -> {
+                    ServerPlayer actor = srv.getPlayerList().getPlayers().get(0);
+                    ServerLevel lvl = actor.serverLevel();
+                    BlockPos center = originHolder[0];
+                    CrimeWorldData data = CrimeWorldData.get(srv);
+                    BountyPursuitStore store = BountyPursuitService.store(srv);
+
+                    Entity eLead = lvl.getEntity(partyIds.get(0));
+                    Entity eWing = lvl.getEntity(partyIds.get(1));
+                    require(eLead instanceof Mob && eLead.isAlive() && eWing instanceof Mob && eWing.isAlive(),
+                            "Elite bounty guards must survive chunk unload/reload");
+                    Mob lead = (Mob) eLead;
+                    Mob wing = (Mob) eWing;
+                    BountyGuardSpawner.ensureGuardReady(lead, lvl);
+                    BountyGuardSpawner.ensureGuardReady(wing, lvl);
+                    require(McaCompat.isGuard(lead) && !McaCompat.isPanicking(lead),
+                            "Reloaded elite bounty guard must keep guard role & composure");
+                    require(lead.getItemBySlot(EquipmentSlot.CHEST).is(net.minecraft.world.item.Items.NETHERITE_CHESTPLATE),
+                            "Reloaded elite bounty guard must keep Netherite armor");
+                    require(lvl.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                                    new net.minecraft.world.phys.AABB(center).inflate(40.0D)).isEmpty(),
+                            "Chunk reload of elite bounty guards must drop 0 items");
+
+                    // Enter escort & test Vindicator (5 blocks) + ranged Pillager (16 blocks)
+                    lead.setPos(center.getX() + 2.0D, center.getY(), center.getZ());
+                    wing.setPos(center.getX() + 3.0D, center.getY(), center.getZ() + 1.0D);
+                    require(BountyPursuitService.beginEscortFromCapture(actor, lead),
+                            "beginEscortFromCapture must establish active escort");
+
+                    var vindicator = net.minecraft.world.entity.EntityType.VINDICATOR.create(lvl);
+                    var pillager = net.minecraft.world.entity.EntityType.PILLAGER.create(lvl);
+                    require(vindicator != null && pillager != null, "Failed to create illagers");
+                    vindicator.setPos(center.getX() - 5.0D, center.getY(), center.getZ());
+                    pillager.setPos(center.getX() + 16.0D, center.getY(), center.getZ());
+                    vindicator.setTarget(actor);
+                    pillager.setTarget(actor);
+                    lvl.addFreshEntity(vindicator);
+                    lvl.addFreshEntity(pillager);
+
+                    BountyPursuitService.onEscortCaptiveHostileDamage(actor, lvl.damageSources().mobAttack(pillager));
+                    BountyPursuitService.tickServer(srv);
+                    long now = lvl.getGameTime();
+                    var leadT = McaCompat.getActiveAttackTarget(lead).orElse(null);
+                    var wingT = McaCompat.getActiveAttackTarget(wing).orElse(null);
+                    require(leadT != null && (leadT.getUUID().equals(pillager.getUUID()) || leadT.getUUID().equals(vindicator.getUUID())),
+                            "Lead guard must engage illager threats, got " + leadT);
+                    require(wingT != null && (wingT.getUUID().equals(pillager.getUUID()) || wingT.getUUID().equals(vindicator.getUUID())),
+                            "Wingman guard must engage illager threats (incl 16-block Pillager), got " + wingT);
+                    require(BountyPursuitService.isGuardDefendingEscort(lead.getUUID(), now),
+                            "Lead must be marked defending escort");
+
+                    var tethers = dev.otectus.mcacrime.tether.TetherService.forSubject(data, actor.getUUID());
+                    require(!tethers.isEmpty(), "Escort tether missing");
+                    lead.setPos(center.getX() + 8.0D, center.getY(), center.getZ());
+                    var step = dev.otectus.mcacrime.tether.EscortTransport.tick(srv, data, actor, tethers.get(0));
+                    require(step == dev.otectus.mcacrime.tether.EscortTransport.Step.SLACK,
+                            "Escort tether must go SLACK while defending, got " + step);
+
+                    vindicator.discard();
+                    pillager.discard();
+                    BountyPursuitService.tickServer(srv);
+                    require(!BountyPursuitService.isGuardDefendingEscort(lead.getUUID(), lvl.getGameTime()),
+                            "Defending flag must clear after threats die");
+                    require(McaCompat.getActiveAttackTarget(lead).isEmpty() && McaCompat.getActiveAttackTarget(wing).isEmpty(),
+                            "Guards must clear stale targets and resume escort");
+
+                    // Relog reconciliation preserves bounty escort custody
+                    dev.otectus.mcacrime.enforcement.ArrestService.reconcileOnLogin(actor);
+                    BountyPursuitService.onPlayerLogin(actor);
+                    var custodyAfterRelog = data.getCustody(actor.getUUID());
+                    require(custodyAfterRelog != null && custodyAfterRelog.isLawful()
+                                    && dev.otectus.mcacrime.restraint.RestraintService.state(actor).restrained(),
+                            "ArrestService.reconcileOnLogin must preserve bounty escort custody & cuffs");
+
+                    // Nonlethal vs fatal Vindicator blow on cuffed captive
+                    var vind2 = net.minecraft.world.entity.EntityType.VINDICATOR.create(lvl);
+                    vind2.setPos(center.getX() - 2.0D, center.getY(), center.getZ());
+                    lvl.addFreshEntity(vind2);
+                    actor.setHealth(6.0F);
+                    actor.invulnerableTime = 0;
+                    actor.hurt(lvl.damageSources().mobAttack(vind2), 2.0F);
+                    require(actor.getHealth() < 6.0F && actor.getHealth() > 1.0F
+                                    && BountyPursuitService.isActiveEscortCaptive(srv, actor.getUUID()),
+                            "Nonlethal hostile hit must damage captive normally without breaking escort, HP=" + actor.getHealth());
+
+                    actor.setHealth(4.0F);
+                    actor.invulnerableTime = 0;
+                    actor.hurt(lvl.damageSources().mobAttack(vind2), 18.0F);
+                    require(actor.isAlive() && actor.getHealth() >= 0.99F && actor.getHealth() <= 1.01F,
+                            "Fatal hostile blow must clamp helpless cuffed captive to 1.0F HP, got " + actor.getHealth());
+                    require(!BountyPursuitService.isActiveEscortCaptive(srv, actor.getUUID())
+                                    && !dev.otectus.mcacrime.restraint.RestraintService.state(actor).restrained(),
+                            "Emergency breakout must release escort & restraints");
+                    require(WarrantService.open(srv, actor.getUUID()).isPresent(),
+                            "Emergency breakout must preserve open warrant");
+
+                    vind2.discard();
+                    BountyGuardSpawner.withdrawGuard(lead);
+                    BountyGuardSpawner.withdrawGuard(wing);
+                }).get();
+            } catch (Exception ex) {
+                throw new AssertionError(ex);
+            }
+            record("PASS Forge 1.20.1 chunk reload, Vindicator+16-block Pillager escort defense, tether SLACK, resume, relog custody preservation, and bounded fatal-blow breakout");
             finish.run();
         });
     }

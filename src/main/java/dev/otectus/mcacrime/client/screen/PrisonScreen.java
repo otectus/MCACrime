@@ -53,8 +53,8 @@ public final class PrisonScreen extends Screen {
 
     @Override protected void init() {
         clearWidgets();
-        x = width / 2 - 144;
-        y = height / 2 - 104;
+        x = Math.max(4, width / 2 - 144);
+        y = Math.max(4, height / 2 - 104);
         add("back", 198, 178, 78, -1);
         if (page == null) {
             if (!denied) send(0);
@@ -171,7 +171,7 @@ public final class PrisonScreen extends Screen {
     }
 
     @Override public void tick() {
-        if (page != null && (minecraft.level == null || age >= 1190)) {
+        if (page != null && (minecraft == null || minecraft.level == null || age >= 1190)) {
             page = null;
             confirmation = wait = 0;
             denied = true;
@@ -189,15 +189,19 @@ public final class PrisonScreen extends Screen {
     }
 
     @Override public void render(GuiGraphics g, int mx, int my, float partial) {
-        CrimeCinematicChrome.drawBackdropDim(g, width, height, 1);
-        if (CrimeGuiTheme.isCinematic()) CrimeCinematicChrome.drawPanelFrame(g, x, y, 288, 208, 1);
-        else g.fill(x, y, x + 288, y + 208, 0xff252322);
+        if (CrimeGuiTheme.isCinematic()) {
+            CrimeCinematicChrome.drawBackdropDim(g, width, height, 1);
+            CrimeCinematicChrome.drawPanelFrame(g, x, y, 288, 208, 1);
+        } else {
+            renderBackground(g);
+            g.fill(x, y, x + 288, y + 208, 0xff252322);
+        }
         if (CrimeGuiTheme.isCinematic() && page != null) {
             int top = page.cell() != null ? 26 : 48;
             int bottom = page.cell() != null ? 137 : page.detail() != null ? 127 : 109;
             CrimeCinematicChrome.drawSectionWell(g, x + 8, y + top, 272, bottom - top, 1);
         }
-        ScreenText.drawFittedCentered(g, font, title, width / 2, y + 12, 128, 0xffecc781, true);
+        ScreenText.drawFittedCentered(g, font, title, x + 144, y + 12, 128, 0xffecc781, true);
         if (page == null) line(g, 70, label(denied ? "denied" : "loading"));
         else if (page.detail() != null) {
             var d = page.detail();
@@ -247,11 +251,13 @@ public final class PrisonScreen extends Screen {
                 var values = page.feedback().split("/");
                 if (values.length == 5) {
                     line(g, 27, Component.literal(values[1]));
-                    line(g, 40, Component.literal(minecraft.level.dimension().location().toString()));
-                    line(g, 108, label("impact", values[2], values[3]));
-                    line(g, 120, label(values[4].toLowerCase(java.util.Locale.ROOT)));
+                    if (minecraft != null && minecraft.level != null) {
+                        line(g, 40, Component.literal(minecraft.level.dimension().location().toString()));
+                    }
+                    line(g, 112, label("impact", values[2], values[3]));
+                    line(g, 123, label(values[4].toLowerCase(java.util.Locale.ROOT)));
                 }
-                line(g, 132, label("irreversible"));
+                line(g, 134, label("irreversible"));
             } else if (confirmation != 0) line(g, 119, label("check", label(new String[]{"primary", "secondary", "overflow",
                     "inactive", (page.actions() & 8) == 0 ? "drain" : "stop", (page.actions() & 1) != 0
                     ? "retire" : "restore"}[confirmation - 6])));
@@ -296,7 +302,7 @@ public final class PrisonScreen extends Screen {
 
     @Override public void onClose() {
         if (page != null && (page.actions() & 112) != 0) send(15);
-        minecraft.setScreen(parent);
+        if (minecraft != null) minecraft.setScreen(parent);
     }
     @Override public boolean isPauseScreen() { return false; }
 }

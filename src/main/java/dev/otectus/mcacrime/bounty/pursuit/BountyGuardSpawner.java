@@ -20,7 +20,11 @@ import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.npc.VillagerProfession;
+import net.minecraft.world.entity.schedule.Activity;
+import net.minecraft.world.entity.schedule.Schedule;
+import net.minecraft.world.entity.schedule.ScheduleBuilder;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -48,7 +52,9 @@ public final class BountyGuardSpawner {
     public static final String LEGACY_BOUNTY_RAIDER_TAG = "mcacrime_bounty_raider";
     public static final String BOUNTY_GEAR_NBT = "mcacrime_bounty_gear";
 
-    private static final int TEMPORARY_DESPAWN_DELAY = 24_000;
+    public static final int TEMPORARY_DESPAWN_DELAY = 24_000;
+    private static final float LOW_HEALTH_RETREAT_FRACTION = 0.25F;
+    private static volatile Schedule activeDutySchedule;
     private static final UUID HEALTH_MOD_ID = UUID.fromString("b47c101a-6a21-4f9e-9c12-40d8b1010001");
     private static final UUID KNOCKBACK_MOD_ID = UUID.fromString("b47c101a-6a21-4f9e-9c12-40d8b1010002");
 
@@ -96,10 +102,12 @@ public final class BountyGuardSpawner {
 
     /**
      * Equips full Netherite armor + sword with zero drop chance and no loot pickup, seeding the
-     * villager's carrier inventory so MCA's {@code EquipmentTask} maintains the enchanted Netherite
-     * loadout across both right- and left-handed dominant slots instead of falling back to iron gear.
+     * villager's carrier inventory with the exact same {@link ItemStack} instances passed to
+     * {@code setItemSlot} so MCA's {@code VillagerEntityMCA.setItemSlot} recognizes them as borrowed
+     * equipment instead of overflowing and dropping items onto the ground.
      */
     public static void equipEliteLoadout(Mob guard) {
+        clearBountyInventoryAndSlots(guard);
         ItemStack head = createBountyGear(Items.NETHERITE_HELMET, false);
         ItemStack chest = createBountyGear(Items.NETHERITE_CHESTPLATE, false);
         ItemStack legs = createBountyGear(Items.NETHERITE_LEGGINGS, false);
@@ -107,23 +115,35 @@ public final class BountyGuardSpawner {
         ItemStack sword = createBountyGear(Items.NETHERITE_SWORD, true);
         if (guard instanceof net.minecraft.world.entity.npc.InventoryCarrier carrier
                 && carrier.getInventory() != null) {
-            carrier.getInventory().clearContent();
-            carrier.getInventory().addItem(head.copy());
-            carrier.getInventory().addItem(chest.copy());
-            carrier.getInventory().addItem(legs.copy());
-            carrier.getInventory().addItem(feet.copy());
-            carrier.getInventory().addItem(sword.copy());
+            carrier.getInventory().addItem(head);
+            carrier.getInventory().addItem(chest);
+            carrier.getInventory().addItem(legs);
+            carrier.getInventory().addItem(feet);
+            carrier.getInventory().addItem(sword);
         }
+        EquipmentSlot dominant = McaCompat.dominantSlot(guard);
+        EquipmentSlot opposing = dominant == EquipmentSlot.OFFHAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
         guard.setItemSlot(EquipmentSlot.HEAD, head);
         guard.setItemSlot(EquipmentSlot.CHEST, chest);
         guard.setItemSlot(EquipmentSlot.LEGS, legs);
         guard.setItemSlot(EquipmentSlot.FEET, feet);
-        guard.setItemSlot(EquipmentSlot.MAINHAND, sword);
-        guard.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
+        guard.setItemSlot(dominant, sword);
+        guard.setItemSlot(opposing, ItemStack.EMPTY);
+        McaCompat.setArmorWear(guard, true);
         for (EquipmentSlot slot : EquipmentSlot.values()) {
             guard.setDropChance(slot, 0.0F);
         }
         guard.setCanPickUpLoot(false);
+    }
+
+    /** True when the guard is currently wearing full bounty-stamped armor and holding a bounty weapon. */
+    public static boolean hasCompleteBountyLoadout(Mob guard) {
+        EquipmentSlot dominant = McaCompat.dominantSlot(guard);
+        return isBountyGear(guard.getItemBySlot(EquipmentSlot.HEAD))
+                && isBountyGear(guard.getItemBySlot(EquipmentSlot.CHEST))
+                && isBountyGear(guard.getItemBySlot(EquipmentSlot.LEGS))
+                && isBountyGear(guard.getItemBySlot(EquipmentSlot.FEET))
+                && isBountyGear(guard.getItemBySlot(dominant));
     }
 
     /** Idempotently applies configured max health (~40 HP default) and knockback resistance. */
@@ -161,6 +181,47 @@ public final class BountyGuardSpawner {
         }
     }
 
+    /** Pure-vanilla 24/7 WORK schedule so active temporary bounty guards stay on duty day and night. */
+    public static Schedule activeDutySchedule() {
+        Schedule s = activeDutySchedule;
+        if (s == null) {
+            s = new ScheduleBuilder(new Schedule()).changeActivityAt(0, Activity.WORK).build();
+            activeDutySchedule = s;
+        }
+        return s;
+    }
+
+    /** Installs the 24/7 active-duty WORK schedule on a temporary bounty guard without suppressing low-HP retreat. */
+    public static void installActiveDutySchedule(@Nullable LivingEntity entity) {
+        if (entity == null || !isBountyGuard(entity)) {
+            return;
+        }
+        try {
+            var brain = entity.getBrain();
+            Schedule duty = activeDutySchedule();
+            if (brain.getSchedule() != duty) {
+                brain.setSchedule(duty);
+            }
+            if (entity.getHealth() >= entity.getMaxHealth() * LOW_HEALTH_RETREAT_FRACTION
+                    && !brain.isActive(Activity.WORK)) {
+                brain.setActiveActivityIfPossible(Activity.WORK);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** Erases residential/worksite POI memories so temporary bounty guards never claim beds or village slots. */
+    private static void eraseResidentialMemories(LivingEntity entity) {
+        try {
+            var brain = entity.getBrain();
+            brain.eraseMemory(MemoryModuleType.HOME);
+            brain.eraseMemory(MemoryModuleType.JOB_SITE);
+            brain.eraseMemory(MemoryModuleType.POTENTIAL_JOB_SITE);
+            brain.eraseMemory(MemoryModuleType.MEETING_POINT);
+        } catch (Throwable ignored) {
+        }
+    }
+
     /**
      * Activates MCA's {@code getGuardCorePackage()} combat brain while keeping {@code DespawnDelay > 0}
      * afterward so temporary bounty guards never claim beds or drift village population.
@@ -172,12 +233,39 @@ public final class BountyGuardSpawner {
      */
     public static void activateGuardBrain(Mob mob, ServerLevel level) {
         VillagerProfession guardProf = McaCompat.guardProfession().orElse(null);
+        eraseResidentialMemories(mob);
         McaCompat.setDespawnDelay(mob, 0);
         if (guardProf != null) {
             McaHandles.setProfession(mob, guardProf);
         }
         dev.otectus.mcacrime.compat.OccupationCompat.refreshBrain(mob, level);
         McaCompat.setDespawnDelay(mob, TEMPORARY_DESPAWN_DELAY);
+        installActiveDutySchedule(mob);
+        McaCompat.setArmorWear(mob, true);
+        eraseResidentialMemories(mob);
+    }
+
+    /**
+     * Cheap drift-only readiness guard called during active pursuit/escort ticks. Repairs profession,
+     * schedule, bogus healthy-HP panic, or stripped bounty gear ONLY when drift is actually detected;
+     * never heals HP and preserves MCA's legitimate low-health ({@code < 25%} HP) tactical retreat.
+     */
+    public static void ensureGuardReady(Mob mob, ServerLevel level) {
+        if (mob == null || !mob.isAlive() || !isBountyGuard(mob)) {
+            return;
+        }
+        boolean healthy = mob.getHealth() >= mob.getMaxHealth() * LOW_HEALTH_RETREAT_FRACTION;
+        boolean lostGuardRole = !McaCompat.isGuard(mob);
+        boolean bogusPanic = healthy && McaCompat.isPanicking(mob);
+        if (lostGuardRole || bogusPanic) {
+            activateGuardBrain(mob, level);
+        } else {
+            installActiveDutySchedule(mob);
+            McaCompat.setArmorWear(mob, true);
+        }
+        if (!hasCompleteBountyLoadout(mob)) {
+            equipEliteLoadout(mob);
+        }
     }
 
     /** Clears combat orders, carrier inventory, and equipment before discarding a temporary bounty guard cleanly. */
@@ -190,6 +278,10 @@ public final class BountyGuardSpawner {
             for (EquipmentSlot slot : EquipmentSlot.values()) {
                 living.setItemSlot(slot, ItemStack.EMPTY);
             }
+        }
+        if (guard instanceof net.minecraft.world.entity.npc.InventoryCarrier carrier
+                && carrier.getInventory() != null) {
+            carrier.getInventory().clearContent();
         }
     }
 
@@ -244,7 +336,6 @@ public final class BountyGuardSpawner {
             mob.addTag(BOUNTY_GUARD_TAG);
             mob.setPersistenceRequired();
             McaHandles.setProfession(mob, guardProf);
-            equipEliteLoadout(mob);
             applyAttributes(mob, configuredHealth, true);
             SPAWNING_NOW.add(mob.getUUID());
             final boolean added;

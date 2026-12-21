@@ -143,7 +143,7 @@ public final class JailSiteValidator {
         }
         BlockPos min = tpl.worldMin(origin, outwardFacing);
         BlockPos max = tpl.worldMax(origin, outwardFacing);
-        if (min.getY() - MAX_WATERFRONT_PILING < probe.minBuildHeight()
+        if (min.getY() - 1 < probe.minBuildHeight()
                 || max.getY() + 2 >= probe.maxBuildHeight()) {
             return new ValidationResult(RejectReason.BORDER_OR_HEIGHT, null);
         }
@@ -353,7 +353,7 @@ public final class JailSiteValidator {
         BlockPos origin = new BlockPos(candidateXZ.getX(), baseRes.baseY(), candidateXZ.getZ());
         BlockPos min = tpl.worldMin(origin, outwardFacing);
         BlockPos max = tpl.worldMax(origin, outwardFacing);
-        if (level.isOutsideBuildHeight(min.below(MAX_WATERFRONT_PILING))
+        if (level.isOutsideBuildHeight(min.below(1))
                 || level.isOutsideBuildHeight(max.above(2))) {
             return new ValidationResult(RejectReason.BORDER_OR_HEIGHT, null);
         }

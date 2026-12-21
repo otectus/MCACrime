@@ -2667,6 +2667,7 @@
   "mcacrime.bounty.escort.guards_lost": "Tus escoltas te perdieron. Tu orden de captura sigue activa.",
   "mcacrime.bounty.escort.hint_struggle": "Alterna atacar y usar para soltarte.",
   "mcacrime.bounty.escort.holder_transferred": "¡Otro guardia de recompensa tomó tu cadena de escolta!",
+  "mcacrime.bounty.escort.hostile_breakout": "¡Te libraste de las esposas en medio del ataque! Defiéndete: tu orden de captura sigue activa.",
   "mcacrime.bounty.escort.rescued_captive": "¡Alguien te liberó de la escolta! Tu orden de captura sigue activa.",
   "mcacrime.bounty.escort.warrant_cleared": "Tu orden de captura fue cancelada; los guardias te han soltado.",
   "mcacrime.bounty.hud.distracted_hint": "¡Guardias distraídos! ¡Alterna atacar y usar para soltarte más rápido!",

@@ -54,6 +54,24 @@ class ScreenRenderLifecycleTest {
                 "The response timer starts only after the whole menu has rendered");
     }
 
+    @Test
+    void prisonScreenDrawsPanelBeforeWidgetsAndUsesBackdropInBothThemes() throws IOException {
+        List<Call> calls = calls(classesDirectory().resolve(SCREENS + "PrisonScreen.class"));
+        List<Call> renderCalls = calls.stream().filter(c -> c.from().equals("render")).toList();
+        int superRender = -1;
+        int backdropDim = -1;
+        int vanillaBg = -1;
+        for (int i = 0; i < renderCalls.size(); i++) {
+            Call c = renderCalls.get(i);
+            if (c.owner().equals(SCREEN) && c.name().equals("render")) superRender = i;
+            if (c.name().equals("drawBackdropDim")) backdropDim = i;
+            if (c.name().equals("renderBackground")) vanillaBg = i;
+        }
+        assertTrue(superRender > 0, "PrisonScreen.render must draw panel before widgets");
+        assertTrue(backdropDim >= 0 && backdropDim < superRender, "Cinematic backdrop must draw before super.render");
+        assertTrue(vanillaBg >= 0 && vanillaBg < superRender, "Vanilla background must draw before super.render");
+    }
+
     private static Path classesDirectory() {
         // NeoForge's runner changes its working directory; Forge runs from the project root.
         return Path.of(System.getProperty("mcacrime.projectRoot", "."), "build/classes/java/main");

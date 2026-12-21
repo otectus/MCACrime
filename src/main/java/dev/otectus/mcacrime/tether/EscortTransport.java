@@ -111,6 +111,13 @@ public final class EscortTransport {
         }
 
         if (escort && holder != null) {
+            if (tether.kind() == TetherKind.ESCORT
+                    && dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService
+                            .isGuardDefendingEscort(holder.getUUID(), subject.level().getGameTime())) {
+                // Lead bounty escort is actively intercepting a hostile mob: pause inward pull so the
+                // restrained captive is not yanked directly into melee or crossbow fire.
+                return Step.SLACK;
+            }
             navigate(subject, holder);
         }
         Vec3 correction = TetherPhysics.correction(subject.position(), anchorPoint, maxLength,

@@ -70,6 +70,7 @@ class McaJusticeTargetTest {
                     if (name.endsWith("/Relationship.class")) assertMournerPassed(path, node);
                     if (villager) assertRawAmountPassed(path, node);
                     if (villager) assertGuardAlertHooked(path, node);
+                    if (villager) assertBountyGuardHooksApplied(path, node);
                     ClassWriter writer = new ClassWriter(0); node.accept(writer);
                     assertTrue(writer.toByteArray().length > 0); targets++;
                 }
@@ -152,5 +153,22 @@ class McaJusticeTargetTest {
             }
         }
         assertEquals(2, wrappers, path + ": one hurt and one death wrapper");
+    }
+
+    /** Temporary bounty guards keep guard brains across refreshBrain and resist MCA small-bounty pardons. */
+    private static void assertBountyGuardHooksApplied(String path, ClassNode node) {
+        int brainEnters = 0, brainExits = 0, pardonGuards = 0;
+        for (MethodNode method : node.methods) {
+            for (var insn : method.instructions.toArray()) {
+                if (insn instanceof MethodInsnNode call) {
+                    if (call.name.equals("enterBrainRefresh")) brainEnters++;
+                    if (call.name.equals("exitBrainRefresh")) brainExits++;
+                    if (call.name.equals("suppressesMcaPardon")) pardonGuards++;
+                }
+            }
+        }
+        assertEquals(1, brainEnters, path + ": expected refreshBrain enter hook");
+        assertEquals(2, brainExits, path + ": expected normal + exception refreshBrain exit hooks");
+        assertEquals(2, pardonGuards, path + ": expected pardonPlayers(int) and pardonPlayers(Player) guards");
     }
 }

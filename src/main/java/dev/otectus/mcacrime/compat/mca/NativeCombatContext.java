@@ -52,6 +52,8 @@ public final class NativeCombatContext {
      */
     public record Scope(LivingEntity target, DamageSource source, ThiefCombatDecision decision, float amount,
                         boolean death, Map<UUID, Boolean> identities) {}
+    /** Invocation token preserving temporary bounty-guard status across any MCA {@code refreshBrain} call. */
+    public record BrainRefreshScope(LivingEntity entity, int savedDespawnDelay) {}
     /** One native hurt charge in flight between the hit and the end-of-tick decision. */
     private record HurtHearts(LivingEntity victim, DamageSource source, ServerPlayer attacker, int delta,
                               boolean withheld) {}
@@ -75,6 +77,45 @@ public final class NativeCombatContext {
         var stack = STACK.get();
         if (stack.peek() == scope) stack.pop(); else stack.remove(scope);
         if (stack.isEmpty()) STACK.remove();
+    }
+
+    /**
+     * Wraps {@code VillagerEntityMCA#refreshBrain(ServerLevel)} for temporary bounty guards.
+     *
+     * <p>In MCA Reborn, {@code VillagerTasksMCA.initializeTasks} checks {@code !villager.requiresHome()}
+     * (which is true whenever {@code DespawnDelay > 0}) <em>before</em> {@code villager.isGuard()}, so
+     * any vanilla or add-on brain refresh would otherwise demote a temporary bounty guard into a
+     * civilian guest brain with unconditional panic triggers. Temporarily clearing {@code DespawnDelay}
+     * solely across the refresh ensures MCA always installs {@code getGuardCorePackage()}, then
+     * {@link #exitBrainRefresh} restores the temporary non-resident delay and active-duty schedule.
+     */
+    @javax.annotation.Nullable
+    public static BrainRefreshScope enterBrainRefresh(LivingEntity entity) {
+        if (!dev.otectus.mcacrime.bounty.pursuit.BountyGuardSpawner.isBountyGuard(entity)) {
+            return null;
+        }
+        int prev = McaHandles.despawnDelay(entity);
+        McaHandles.setDespawnDelay(entity, 0);
+        return new BrainRefreshScope(entity, prev);
+    }
+
+    public static void exitBrainRefresh(@javax.annotation.Nullable BrainRefreshScope scope) {
+        if (scope == null || scope.entity() == null) {
+            return;
+        }
+        int restored = Math.max(scope.savedDespawnDelay(),
+                dev.otectus.mcacrime.bounty.pursuit.BountyGuardSpawner.TEMPORARY_DESPAWN_DELAY);
+        McaHandles.setDespawnDelay(scope.entity(), restored);
+        dev.otectus.mcacrime.bounty.pursuit.BountyGuardSpawner.installActiveDutySchedule(scope.entity());
+        McaCompat.setArmorWear(scope.entity(), true);
+    }
+
+    /**
+     * Suppresses MCA's {@code pardonPlayers} on temporary bounty guards so a single hit or MCA's
+     * periodic {@code pardonPlayerTicks} countdown never erases the hunter's lawful pursuit target.
+     */
+    public static boolean suppressesMcaPardon(LivingEntity entity) {
+        return dev.otectus.mcacrime.bounty.pursuit.BountyGuardSpawner.isBountyGuard(entity);
     }
     public static ThiefCombatDecision decision(LivingEntity target, DamageSource source) {
         Scope scope = STACK.get().peek();
@@ -183,6 +224,11 @@ public final class NativeCombatContext {
             Scope scope = STACK.get().peek();
             if (scope == null || scope.death) {
                 return false;
+            }
+            if (dev.otectus.mcacrime.bounty.pursuit.BountyGuardSpawner.isBountyGuard(scope.target)) {
+                // Dispatched bounty hunters are governed by BountyPursuitService rather than MCA's
+                // civilian warning/small-bounty loop (which erases ATTACK_TARGET on the first punch).
+                return true;
             }
             Entity responsible = CrimeGate.responsibleActor(scope.source);
             if (responsible == null) {

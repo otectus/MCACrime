@@ -604,8 +604,18 @@ public final class CaseRegistryScreen extends Screen {
             ScreenText.drawFitted(graphics, font, badge, listLeft + rowW - 50, ry + 3, 47, badgeCol, cinematic);
         }
 
-        if (sb != null && cinematic) {
-            CrimeCinematicChrome.drawScrollbar(graphics, sb, mouseX, mouseY, draggingListScrollbar, alpha);
+        if (sb != null) {
+            if (cinematic) {
+                CrimeCinematicChrome.drawScrollbar(graphics, sb, mouseX, mouseY, draggingListScrollbar, alpha);
+            } else {
+                graphics.fill(sb.trackX() - 1, sb.trackY() - 1, sb.trackX() + sb.trackW() + 1,
+                        sb.trackY() + sb.trackH() + 1, 0xFF1A1A1A);
+                graphics.fill(sb.trackX(), sb.trackY(), sb.trackX() + sb.trackW(),
+                        sb.trackY() + sb.trackH(), 0xFF3A3A3A);
+                int thumbCol = (draggingListScrollbar || sb.hitsThumb(mouseX, mouseY)) ? 0xFFC6C6C6 : 0xFF8B8B8B;
+                graphics.fill(sb.trackX(), sb.thumbY(), sb.trackX() + sb.trackW(),
+                        sb.thumbY() + sb.thumbH(), thumbCol);
+            }
         }
 
         ScreenText.drawFitted(graphics, font,

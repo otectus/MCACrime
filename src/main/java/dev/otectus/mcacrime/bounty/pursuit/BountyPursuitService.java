@@ -1,6 +1,7 @@
 package dev.otectus.mcacrime.bounty.pursuit;
 
 import dev.otectus.mcacrime.McaCrimeConfig;
+import dev.otectus.mcacrime.activity.CrimeActivityView;
 import dev.otectus.mcacrime.api.model.CrimeCommunityKey;
 import dev.otectus.mcacrime.captivity.CaptureCommitResult;
 import dev.otectus.mcacrime.captivity.CustodyOwner;
@@ -19,6 +20,7 @@ import dev.otectus.mcacrime.economy.SentenceCalculator;
 import dev.otectus.mcacrime.engine.CrimeState;
 import dev.otectus.mcacrime.enforcement.ArrestStates;
 import dev.otectus.mcacrime.enforcement.ContrabandSearchService;
+import dev.otectus.mcacrime.enforcement.LawHold;
 import dev.otectus.mcacrime.enforcement.OutlawResolver;
 import dev.otectus.mcacrime.facility.JailProvisioning;
 import dev.otectus.mcacrime.facility.PermanentJail;
@@ -57,10 +59,14 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.OwnableEntity;
+import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -89,6 +95,10 @@ public final class BountyPursuitService {
     private static final int UNLOADED_GUARD_GRACE_TICKS = 100;
     /** Minimum server ticks between accepted alternating struggle inputs (~2.5 inputs/sec max). */
     private static final int STRUGGLE_MIN_INTERVAL_TICKS = 8;
+    /** Brief sight-loss grace (2s) during pursuit so tree trunks/knockback do not flicker combat targets. */
+    private static final long PURSUIT_SIGHT_GRACE_TICKS = 40L;
+    /** Health threshold below which MCA's legitimate low-health tactical retreat is respected. */
+    private static final float GUARD_LOW_HEALTH_FRACTION = 0.25F;
     /** Default player Heat and adverse Karma for recognized unlawful bounty-escort rescue. */
     public static final long PLAYER_AIDING_HEAT = 30L;
     public static final long PLAYER_AIDING_KARMA = -25L;
@@ -104,6 +114,12 @@ public final class BountyPursuitService {
 
     private static final Map<UUID, StruggleCadence> STRUGGLE_STATE = new ConcurrentHashMap<>();
     private static final Map<UUID, RescueStageTracker> RESCUE_STAGES = new ConcurrentHashMap<>();
+    /** prisonerId -> (hostileMobId -> expiryTick) for instant escort threat response across cover/reloads. */
+    private static final Map<UUID, Map<UUID, Long>> RECENT_PRISONER_ATTACKERS = new ConcurrentHashMap<>();
+    /** guardId -> (hostileMobId -> expiryTick) for instant self-defense threat memory. */
+    private static final Map<UUID, Map<UUID, Long>> RECENT_GUARD_ATTACKERS = new ConcurrentHashMap<>();
+    /** leadGuardId -> expiryTick while actively defending an escort so EscortTransport pauses tether pull. */
+    private static final Map<UUID, Long> DEFENDING_LEAD_GUARDS = new ConcurrentHashMap<>();
     private static long lastDispatchScanTick = Long.MIN_VALUE;
 
     private BountyPursuitService() {
@@ -112,7 +128,183 @@ public final class BountyPursuitService {
     public static void clearRuntimeCaches() {
         STRUGGLE_STATE.clear();
         RESCUE_STAGES.clear();
+        RECENT_PRISONER_ATTACKERS.clear();
+        RECENT_GUARD_ATTACKERS.clear();
+        DEFENDING_LEAD_GUARDS.clear();
         lastDispatchScanTick = Long.MIN_VALUE;
+    }
+
+    /** True while {@code leadGuardId} is actively intercepting/holding against a hostile threat during escort. */
+    public static boolean isGuardDefendingEscort(@Nullable UUID leadGuardId, long now) {
+        if (leadGuardId == null) {
+            return false;
+        }
+        Long until = DEFENDING_LEAD_GUARDS.get(leadGuardId);
+        if (until == null) {
+            return false;
+        }
+        if (now > until) {
+            DEFENDING_LEAD_GUARDS.remove(leadGuardId, until);
+            return false;
+        }
+        return true;
+    }
+
+    /** True when {@code candidateId} recently attacked this guard or the restrained prisoner it is escorting. */
+    public static boolean isActiveThreatAttacker(@Nullable MinecraftServer server, @Nullable UUID guardId,
+                                                 @Nullable UUID candidateId, long now) {
+        if (guardId == null || candidateId == null) {
+            return false;
+        }
+        if (hasRecentAttacker(RECENT_GUARD_ATTACKERS, guardId, candidateId, now)) {
+            return true;
+        }
+        BountyEncounter enc = activeEncounterForGuard(server, guardId);
+        return enc != null && enc.isEscort()
+                && hasRecentAttacker(RECENT_PRISONER_ATTACKERS, enc.targetPlayerId(), candidateId, now);
+    }
+
+    private static void recordRecentAttacker(Map<UUID, Map<UUID, Long>> table, UUID victimId,
+                                             UUID attackerId, long now) {
+        if (victimId == null || attackerId == null) {
+            return;
+        }
+        Map<UUID, Long> map = table.computeIfAbsent(victimId, unused -> new ConcurrentHashMap<>());
+        map.entrySet().removeIf(e -> e.getValue() < now);
+        map.put(attackerId, now + BountyEscortDefense.RECENT_ATTACKER_MEMORY_TICKS);
+    }
+
+    private static boolean hasRecentAttacker(Map<UUID, Map<UUID, Long>> table, @Nullable UUID victimId,
+                                             UUID attackerId, long now) {
+        if (victimId == null || attackerId == null) {
+            return false;
+        }
+        Map<UUID, Long> map = table.get(victimId);
+        if (map == null || map.isEmpty()) {
+            return false;
+        }
+        Long exp = map.get(attackerId);
+        if (exp == null) {
+            return false;
+        }
+        if (exp < now) {
+            map.remove(attackerId, exp);
+            return false;
+        }
+        return true;
+    }
+
+    private static boolean hasAnyRecentAttacker(Map<UUID, Map<UUID, Long>> table, @Nullable UUID victimId, long now) {
+        if (victimId == null) {
+            return false;
+        }
+        Map<UUID, Long> map = table.get(victimId);
+        if (map == null || map.isEmpty()) {
+            return false;
+        }
+        map.entrySet().removeIf(e -> e.getValue() < now);
+        return !map.isEmpty();
+    }
+
+    private static void claimEncounterHold(Mob guard, long now, boolean escort) {
+        LawHold.hold(guard, now + 60L, escort ? CrimeActivityView.Kind.ESCORT : CrimeActivityView.Kind.PURSUIT);
+    }
+
+    private static boolean guardHealthyEnoughToFight(Mob guard) {
+        return guard != null && guard.isAlive()
+                && guard.getHealth() >= guard.getMaxHealth() * GUARD_LOW_HEALTH_FRACTION;
+    }
+
+    /** Same-tick reaction when a dispatched bounty guard takes damage during PURSUIT or ESCORT. */
+    public static void onBountyGuardDamaged(Mob guard, DamageSource source) {
+        if (guard == null || !guard.isAlive() || !(guard.level() instanceof ServerLevel level)) {
+            return;
+        }
+        MinecraftServer server = level.getServer();
+        BountyPursuitStore store = store(server);
+        if (store == null) {
+            return;
+        }
+        BountyEncounter enc = store.activeForGuard(guard.getUUID());
+        if (enc == null || !enc.state().active()) {
+            return;
+        }
+        long now = level.getGameTime();
+        BountyGuardSpawner.ensureGuardReady(guard, level);
+        claimEncounterHold(guard, now, enc.isEscort());
+
+        Entity rawAttacker = source == null ? null : source.getEntity();
+        if (rawAttacker == null && source != null) {
+            rawAttacker = source.getDirectEntity();
+        }
+        if (enc.isPursuit() && rawAttacker instanceof ServerPlayer attackerPlayer
+                && attackerPlayer.getUUID().equals(enc.targetPlayerId())) {
+            BountyEncounter sighted = enc.withSight(now, attackerPlayer.blockPosition());
+            store.put(sighted);
+            if (guardHealthyEnoughToFight(guard)) {
+                McaCompat.setGuardTarget(guard, attackerPlayer);
+            }
+            return;
+        }
+        if (rawAttacker instanceof Mob hostile && isDefendableHostileMob(hostile, enc.targetPlayerId(), guard.getUUID(), now)) {
+            recordRecentAttacker(RECENT_GUARD_ATTACKERS, guard.getUUID(), hostile.getUUID(), now);
+            if (enc.isEscort()) {
+                alertEscortPartyToThreat(level, enc, hostile, now);
+            } else if (guardHealthyEnoughToFight(guard) && !isFightingCredibleHostile(guard, null, level, now)) {
+                McaCompat.setGuardTarget(guard, hostile);
+            }
+        }
+    }
+
+    /** Same-tick reaction when a restrained bounty-escort captive is damaged by a hostile non-player mob. */
+    public static void onEscortCaptiveHostileDamage(ServerPlayer captive, DamageSource source) {
+        if (captive == null || !(captive.level() instanceof ServerLevel level)) {
+            return;
+        }
+        MinecraftServer server = level.getServer();
+        BountyPursuitStore store = store(server);
+        if (store == null) {
+            return;
+        }
+        BountyEncounter enc = store.activeForTarget(captive.getUUID());
+        if (enc == null || !enc.isEscort()) {
+            return;
+        }
+        Entity rawAttacker = source == null ? null : source.getEntity();
+        if (rawAttacker == null && source != null) {
+            rawAttacker = source.getDirectEntity();
+        }
+        if (!(rawAttacker instanceof Mob hostile) || rawAttacker instanceof Player
+                || !isDefendableHostileMob(hostile, captive.getUUID(), null, level.getGameTime())) {
+            return;
+        }
+        long now = level.getGameTime();
+        recordRecentAttacker(RECENT_PRISONER_ATTACKERS, captive.getUUID(), hostile.getUUID(), now);
+        alertEscortPartyToThreat(level, enc, hostile, now);
+    }
+
+    private static void alertEscortPartyToThreat(ServerLevel level, BountyEncounter enc, Mob threat, long now) {
+        if (!threat.isAlive() || threat.level() != level) {
+            return;
+        }
+        if (enc.leadGuardId() != null) {
+            DEFENDING_LEAD_GUARDS.put(enc.leadGuardId(), now + 20L);
+        }
+        for (UUID gid : enc.guardIds()) {
+            Entity e = level.getEntity(gid);
+            if (!(e instanceof Mob guard) || !guard.isAlive()) {
+                continue;
+            }
+            BountyGuardSpawner.ensureGuardReady(guard, level);
+            claimEncounterHold(guard, now, true);
+            if (!guardHealthyEnoughToFight(guard)) {
+                continue;
+            }
+            boolean assigned = McaCompat.setGuardTarget(guard, threat);
+            if (assigned && (guard.distanceToSqr(threat) > 9.0D || !guard.hasLineOfSight(threat))) {
+                McaCompat.moveVillagerTo(guard, threat.getX(), threat.getY(), threat.getZ(), 0.78D);
+            }
+        }
     }
 
     @Nullable
@@ -351,6 +543,7 @@ public final class BountyPursuitService {
             return Optional.empty();
         }
         for (Mob guard : guards) {
+            claimEncounterHold(guard, now, false);
             McaCompat.setGuardTarget(guard, target);
         }
         target.sendSystemMessage(Component.translatable(
@@ -395,6 +588,8 @@ public final class BountyPursuitService {
             Entity e = level.getEntity(gid);
             if (e instanceof Mob mob && mob.isAlive()) {
                 loadedGuards.add(mob);
+                BountyGuardSpawner.ensureGuardReady(mob, level);
+                claimEncounterHold(mob, now, false);
                 if (now % 200L == 0L) {
                     BountyGuardSpawner.refreshTemporaryStatus(mob);
                 }
@@ -433,24 +628,27 @@ public final class BountyPursuitService {
             BountyEncounter sighted = enc.withSight(now, target.blockPosition());
             store.put(sighted);
             for (Mob guard : loadedGuards) {
-                if (!isFightingMonster(guard)) {
+                if (guardHealthyEnoughToFight(guard) && !isFightingCredibleHostile(guard, null, level, now)) {
                     McaCompat.setGuardTarget(guard, target);
                 }
             }
             return;
         }
 
-        // Sight lost: stop tracking through walls, search last known position for ~30s, then withdraw!
+        // Sight lost: brief grace prevents 1-tick cover flicker, then search last known position for ~30s and withdraw.
         long elapsedWithoutSight = Math.max(0L, now - enc.lastSightTick());
         if (elapsedWithoutSight >= c.bountySearchDurationTicks.get()) {
             target.sendSystemMessage(Component.translatable("mcacrime.bounty.pursuit.lost_sight"));
             withdrawAndClose(server, store, enc, c.bountyPursuitCooldownTicks.get(), now);
             return;
         }
+        if (elapsedWithoutSight < PURSUIT_SIGHT_GRACE_TICKS) {
+            return;
+        }
         BlockPos searchPos = enc.lastKnownTargetPos();
         for (Mob guard : loadedGuards) {
             McaCompat.clearGuardTarget(guard, target);
-            if (searchPos != null && !isFightingMonster(guard) && (now % 20L == 0L)) {
+            if (searchPos != null && !isFightingCredibleHostile(guard, null, level, now) && (now % 20L == 0L)) {
                 McaCompat.moveVillagerTo(guard,
                         searchPos.getX() + 0.5D, searchPos.getY(), searchPos.getZ() + 0.5D, 0.65D);
             }
@@ -578,6 +776,12 @@ public final class BountyPursuitService {
                 if (gid.equals(enc.leadGuardId())) {
                     leadMob = mob;
                 }
+                if (now % 20L == 0L) {
+                    BountyGuardSpawner.ensureGuardReady(mob, level);
+                }
+                if (now % 10L == 0L) {
+                    claimEncounterHold(mob, now, true);
+                }
                 if (now % 200L == 0L) {
                     BountyGuardSpawner.refreshTemporaryStatus(mob);
                 }
@@ -644,14 +848,11 @@ public final class BountyPursuitService {
             }
         }
 
-        // 3. Check distraction (hostile monsters engaging the escort) & visible local waypoint walking
-        boolean distracted = false;
+        // 3. Coordinated party defense against credible threats to prisoner & guards, then resume escort walking
         for (Mob guard : livingLoaded) {
             McaCompat.clearGuardTarget(guard, target);
-            if (engageNearbyMonsterThreat(level, guard)) {
-                distracted = true;
-            }
         }
+        boolean distracted = coordinateEscortDefense(level, enc, leadMob, livingLoaded, target, now);
         if (!distracted && (now % 25L == 0L)) {
             walkEscortTowardSettlement(level, leadMob, livingLoaded, target, enc.targetWaypoint());
         }
@@ -678,28 +879,238 @@ public final class BountyPursuitService {
         commitDeliveryAtExpiry(server, level, store, delivering, target, leadMob, now);
     }
 
-    private static boolean isFightingMonster(Mob guard) {
-        LivingEntity cur = guard.getTarget();
-        return cur != null && cur.isAlive() && cur instanceof Enemy;
+    private static boolean isDefendableHostileMob(@Nullable LivingEntity candidate, @Nullable UUID prisonerId,
+                                                  @Nullable UUID guardId, long now) {
+        if (!(candidate instanceof Mob mob) || !mob.isAlive() || mob.isRemoved()
+                || BountyGuardSpawner.isBountyGuard(mob)
+                || mob instanceof Animal || mob instanceof OwnableEntity) {
+            return false;
+        }
+        if (McaCompat.isMcaVillager(mob)) {
+            return McaCompat.isOutlaw(mob);
+        }
+        if (mob instanceof Enemy) {
+            return true;
+        }
+        return hasRecentAttacker(RECENT_PRISONER_ATTACKERS, prisonerId, mob.getUUID(), now)
+                || hasRecentAttacker(RECENT_GUARD_ATTACKERS, guardId, mob.getUUID(), now);
     }
 
-    private static boolean engageNearbyMonsterThreat(ServerLevel level, Mob guard) {
-        LivingEntity lastHurtBy = guard.getLastHurtByMob();
-        if (lastHurtBy != null && lastHurtBy.isAlive() && lastHurtBy instanceof Enemy
-                && guard.distanceToSqr(lastHurtBy) <= 16.0D * 16.0D) {
-            McaCompat.setGuardTarget(guard, lastHurtBy);
-            return true;
+    private static boolean isFightingCredibleHostile(Mob guard, @Nullable ServerPlayer prisoner,
+                                                     ServerLevel level, long now) {
+        LivingEntity cur = McaCompat.getActiveAttackTarget(guard).orElse(null);
+        if (cur == null) {
+            return false;
         }
-        if (isFightingMonster(guard)) {
-            return true;
+        UUID prisonerId = prisoner == null ? null : prisoner.getUUID();
+        double leashSqr = BountyEscortDefense.THREAT_LEASH_RADIUS * BountyEscortDefense.THREAT_LEASH_RADIUS;
+        boolean valid = cur.isAlive() && !cur.isRemoved() && cur.level() == level
+                && isDefendableHostileMob(cur, prisonerId, guard.getUUID(), now)
+                && (guard.distanceToSqr(cur) <= leashSqr
+                        || (prisoner != null && prisoner.distanceToSqr(cur) <= leashSqr));
+        if (!valid && cur != prisoner) {
+            McaCompat.clearGuardTarget(guard, cur);
+            return false;
         }
-        List<Mob> monsters = level.getEntitiesOfClass(Mob.class, guard.getBoundingBox().inflate(9.0D),
-                m -> m.isAlive() && m instanceof Enemy && (m.getTarget() == guard || guard.distanceToSqr(m) <= 36.0D));
-        if (!monsters.isEmpty()) {
-            McaCompat.setGuardTarget(guard, monsters.get(0));
-            return true;
+        return valid;
+    }
+
+    private static boolean isFightingHostile(@Nullable Entity entity) {
+        if (!(entity instanceof Mob guard)) {
+            return false;
         }
-        return false;
+        LivingEntity cur = McaCompat.getActiveAttackTarget(guard).orElse(null);
+        return cur != null && cur.isAlive() && (cur instanceof Enemy || McaCompat.isOutlaw(cur));
+    }
+
+    private static boolean coordinateEscortDefense(ServerLevel level, BountyEncounter enc, Mob leadMob,
+                                                   List<Mob> party, ServerPlayer prisoner, long now) {
+        // Evict stale/dead/out-of-leash targets first so guards never stay stuck fighting ghosts.
+        boolean anyActiveFight = false;
+        boolean anyRecentAttack = hasAnyRecentAttacker(RECENT_PRISONER_ATTACKERS, prisoner.getUUID(), now);
+        for (Mob guard : party) {
+            if (isFightingCredibleHostile(guard, prisoner, level, now)) {
+                anyActiveFight = true;
+            }
+            if (hasAnyRecentAttacker(RECENT_GUARD_ATTACKERS, guard.getUUID(), now)) {
+                anyRecentAttack = true;
+            }
+        }
+        // Check lastHurtByMob directly as well in case an attack happened via non-standard source
+        LivingEntity prisonerAttacker = prisoner.getLastHurtByMob();
+        if (prisonerAttacker instanceof Mob hostile && prisoner.tickCount - prisoner.getLastHurtByMobTimestamp() <= 100
+                && isDefendableHostileMob(hostile, prisoner.getUUID(), null, now)) {
+            recordRecentAttacker(RECENT_PRISONER_ATTACKERS, prisoner.getUUID(), hostile.getUUID(), now);
+            anyRecentAttack = true;
+        }
+        for (Mob guard : party) {
+            LivingEntity guardAttacker = guard.getLastHurtByMob();
+            if (guardAttacker instanceof Mob hostile && guard.tickCount - guard.getLastHurtByMobTimestamp() <= 100
+                    && isDefendableHostileMob(hostile, prisoner.getUUID(), guard.getUUID(), now)) {
+                recordRecentAttacker(RECENT_GUARD_ATTACKERS, guard.getUUID(), hostile.getUUID(), now);
+                anyRecentAttack = true;
+            }
+        }
+
+        // Throttle full area scans to every 4 ticks when calm; scan every tick when under active attack.
+        if (!anyActiveFight && !anyRecentAttack && (now % 4L != 0L)) {
+            return enc.distracted();
+        }
+
+        AABB scanBox = prisoner.getBoundingBox();
+        for (Mob guard : party) {
+            scanBox = scanBox.minmax(guard.getBoundingBox());
+        }
+        scanBox = scanBox.inflate(BountyEscortDefense.THREAT_SCAN_RADIUS);
+
+        Map<UUID, Mob> mobById = new LinkedHashMap<>();
+        List<BountyEscortDefense.ThreatCandidate> candidates = new ArrayList<>();
+        Set<UUID> guardUuidSet = new LinkedHashSet<>();
+        for (Mob guard : party) {
+            guardUuidSet.add(guard.getUUID());
+        }
+
+        for (Mob mob : level.getEntitiesOfClass(Mob.class, scanBox,
+                m -> m.isAlive() && !m.isRemoved() && !BountyGuardSpawner.isBountyGuard(m))) {
+            boolean hurtPrisoner = hasRecentAttacker(RECENT_PRISONER_ATTACKERS, prisoner.getUUID(), mob.getUUID(), now);
+            boolean hurtGuard = false;
+            boolean targetingGuard = false;
+            double nearestGuardSqr = Double.MAX_VALUE;
+            boolean visibleToAnyGuard = false;
+            LivingEntity mobTarget = McaCompat.getActiveAttackTarget(mob).orElse(mob.getTarget());
+            boolean targetingPrisoner = mobTarget == prisoner;
+
+            for (Mob guard : party) {
+                if (hasRecentAttacker(RECENT_GUARD_ATTACKERS, guard.getUUID(), mob.getUUID(), now)) {
+                    hurtGuard = true;
+                }
+                if (mobTarget == guard || (mobTarget != null && guardUuidSet.contains(mobTarget.getUUID()))) {
+                    targetingGuard = true;
+                }
+                double d = guard.distanceToSqr(mob);
+                if (d < nearestGuardSqr) {
+                    nearestGuardSqr = d;
+                }
+                if (!visibleToAnyGuard && guard.hasLineOfSight(mob)) {
+                    visibleToAnyGuard = true;
+                }
+            }
+
+            boolean hostile = mob instanceof Enemy || McaCompat.isOutlaw(mob);
+            if (!hostile && !hurtPrisoner && !hurtGuard && !targetingPrisoner && !targetingGuard) {
+                continue;
+            }
+            if (mob instanceof Animal || mob instanceof OwnableEntity) {
+                continue;
+            }
+            if (McaCompat.isMcaVillager(mob) && !McaCompat.isOutlaw(mob)) {
+                continue;
+            }
+
+            mobById.put(mob.getUUID(), mob);
+            candidates.add(new BountyEscortDefense.ThreatCandidate(
+                    mob.getUUID(),
+                    hostile,
+                    hurtPrisoner,
+                    targetingPrisoner,
+                    hurtGuard,
+                    targetingGuard,
+                    prisoner.distanceToSqr(mob),
+                    nearestGuardSqr,
+                    visibleToAnyGuard,
+                    prisoner.hasLineOfSight(mob)));
+        }
+
+        List<BountyEscortDefense.ThreatCandidate> prioritized = BountyEscortDefense.prioritize(candidates);
+        if (prioritized.isEmpty()) {
+            DEFENDING_LEAD_GUARDS.remove(leadMob.getUUID());
+            for (Mob guard : party) {
+                LivingEntity residual = McaCompat.getActiveAttackTarget(guard).orElse(null);
+                if (residual != null && residual != prisoner) {
+                    McaCompat.clearGuardTarget(guard, residual);
+                }
+            }
+            return false;
+        }
+
+        // Partition party into wingmen and lead guard so wingmen intercept ranged/distant threats
+        // while the lead guard protects the prisoner without dragging them into hostile fire.
+        List<Mob> wingmen = new ArrayList<>();
+        for (Mob guard : party) {
+            if (guard != leadMob) {
+                wingmen.add(guard);
+            }
+        }
+
+        boolean anyEngaged = false;
+        Set<UUID> coveredThreats = new LinkedHashSet<>();
+
+        for (int i = 0; i < wingmen.size(); i++) {
+            Mob wing = wingmen.get(i);
+            BountyEscortDefense.ThreatCandidate pick = prioritized.get(i % prioritized.size());
+            Mob threat = mobById.get(pick.id());
+            if (threat != null && assignDefenseTarget(wing, threat, now)) {
+                anyEngaged = true;
+                coveredThreats.add(threat.getUUID());
+            }
+        }
+
+        // Decide lead guard's action: solo escorts always engage; with wingmen, lead engages any close
+        // or uncovered threat and otherwise holds protective stance near the prisoner (no tether drag).
+        BountyEscortDefense.ThreatCandidate topThreatCand = prioritized.get(0);
+        Mob topThreat = mobById.get(topThreatCand.id());
+        Mob leadThreat = null;
+        double closeSqr = BountyEscortDefense.LEAD_CLOSE_DEFENSE_RADIUS * BountyEscortDefense.LEAD_CLOSE_DEFENSE_RADIUS;
+        if (wingmen.isEmpty()) {
+            leadThreat = topThreat;
+        } else {
+            for (BountyEscortDefense.ThreatCandidate cand : prioritized) {
+                Mob t = mobById.get(cand.id());
+                if (t == null) {
+                    continue;
+                }
+                boolean closeToPrisonerOrLead = cand.distToPrisonerSqr() <= closeSqr
+                        || leadMob.distanceToSqr(t) <= closeSqr;
+                boolean uncoveredUrgent = !coveredThreats.contains(cand.id())
+                        && (cand.recentlyHurtPrisoner() || cand.targetingPrisoner() || cand.recentlyHurtGuard());
+                if (closeToPrisonerOrLead || uncoveredUrgent) {
+                    leadThreat = t;
+                    break;
+                }
+            }
+        }
+
+        if (leadThreat != null) {
+            if (assignDefenseTarget(leadMob, leadThreat, now)) {
+                anyEngaged = true;
+            }
+            DEFENDING_LEAD_GUARDS.put(leadMob.getUUID(), now + 10L);
+        } else if (anyEngaged && topThreat != null) {
+            // Wingmen are intercepting distant/ranged threats: hold near prisoner and stay alert.
+            DEFENDING_LEAD_GUARDS.put(leadMob.getUUID(), now + 10L);
+            if (now % 10L == 0L) {
+                McaCompat.holdPosition(leadMob);
+                McaCompat.faceEntity(leadMob, topThreat);
+            }
+        } else {
+            DEFENDING_LEAD_GUARDS.remove(leadMob.getUUID());
+        }
+
+        return anyEngaged;
+    }
+
+    private static boolean assignDefenseTarget(Mob guard, Mob threat, long now) {
+        if (!guardHealthyEnoughToFight(guard) || !threat.isAlive()) {
+            return false;
+        }
+        boolean assigned = McaCompat.setGuardTarget(guard, threat);
+        if (!assigned) {
+            return false;
+        }
+        if ((now % 10L == 0L) && (guard.distanceToSqr(threat) > 9.0D || !guard.hasLineOfSight(threat))) {
+            McaCompat.moveVillagerTo(guard, threat.getX(), threat.getY(), threat.getZ(), 0.78D);
+        }
+        return true;
     }
 
     private static void walkEscortTowardSettlement(ServerLevel level, Mob lead, List<Mob> party,
@@ -731,7 +1142,7 @@ public final class BountyPursuitService {
         if (Math.abs(localStep.getY() - lead.getBlockY()) <= 6) {
             McaCompat.moveVillagerTo(lead, localStep.getX() + 0.5D, localStep.getY(), localStep.getZ() + 0.5D, 0.52D);
             for (Mob wing : party) {
-                if (wing != lead && !isFightingMonster(wing)) {
+                if (wing != lead && !isFightingHostile(wing)) {
                     McaCompat.moveVillagerTo(wing,
                             localStep.getX() + 1.5D, localStep.getY(), localStep.getZ() + 1.5D, 0.54D);
                 }
@@ -1097,7 +1508,7 @@ public final class BountyPursuitService {
         for (UUID gid : enc.guardIds()) {
             Entity e = level.getEntity(gid);
             if (e instanceof LivingEntity guard && guard.isAlive()
-                    && !isFightingMonster((Mob) guard)
+                    && !isFightingHostile(guard)
                     && guard.distanceToSqr(rescuer) <= 28.0D * 28.0D
                     && (guard.hasLineOfSight(rescuer) || guard.hasLineOfSight(captive))) {
                 merged.add(gid);
@@ -1212,6 +1623,15 @@ public final class BountyPursuitService {
     }
 
     private static void withdrawPartyGuards(MinecraftServer server, BountyEncounter enc) {
+        RECENT_PRISONER_ATTACKERS.remove(enc.targetPlayerId());
+        if (enc.leadGuardId() != null) {
+            DEFENDING_LEAD_GUARDS.remove(enc.leadGuardId());
+        }
+        for (UUID gid : enc.guardIds()) {
+            LawHold.clear(gid);
+            DEFENDING_LEAD_GUARDS.remove(gid);
+            RECENT_GUARD_ATTACKERS.remove(gid);
+        }
         for (ServerLevel level : server.getAllLevels()) {
             for (UUID gid : enc.guardIds()) {
                 Entity e = level.getEntity(gid);

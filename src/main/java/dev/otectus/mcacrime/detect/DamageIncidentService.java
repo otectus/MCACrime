@@ -320,6 +320,7 @@ public final class DamageIncidentService {
      */
     public static boolean minorHarmCandidate(LivingEntity victim, DamageSource source, double amount) {
         if (victim == null || source == null || !(victim.level() instanceof ServerLevel level)) return false;
+        if (dev.otectus.mcacrime.bounty.pursuit.BountyGuardSpawner.isBountyGuard(victim)) return false;
         MinorHarmPolicy.Settings settings = minorHarmSettings();
         if (!settings.enabled()) return false;
         LivingEntity actor = actor(victim, source);
@@ -335,7 +336,9 @@ public final class DamageIncidentService {
     private static MinorHarmPolicy.Eligibility eligibility(ServerLevel level, LivingEntity victim, ServerPlayer attacker,
                                                            boolean ownHit, boolean mugging) {
         return new MinorHarmPolicy.Eligibility(
-                !(victim instanceof net.minecraft.world.entity.player.Player) && EntitySelectors.isProtected(victim),
+                !(victim instanceof net.minecraft.world.entity.player.Player)
+                        && EntitySelectors.isProtected(victim)
+                        && !dev.otectus.mcacrime.bounty.pursuit.BountyGuardSpawner.isBountyGuard(victim),
                 ownHit, mugging,
                 !dev.otectus.mcacrime.memory.VictimMemoryService.rawMemories(level.getServer(), victim.getUUID(),
                         attacker.getUUID()).isEmpty());

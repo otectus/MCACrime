@@ -68,6 +68,9 @@ public final class McaHandles {
     // --- handles -------------------------------------------------------------------------------
     private static final MethodHandle H_BRAIN = R.handle(McaBinding.GET_VILLAGER_BRAIN);
     private static final MethodHandle H_PERSONALITY = R.handle(McaBinding.GET_PERSONALITY);
+    private static final MethodHandle H_SET_ARMOR_WEAR = R.handle(McaBinding.VILLAGER_BRAIN_SET_ARMOR_WEAR);
+    private static final MethodHandle H_IS_PANICKING = R.handle(McaBinding.VILLAGER_BRAIN_IS_PANICKING);
+    private static final MethodHandle H_DOMINANT_SLOT = R.handle(McaBinding.VILLAGER_LIKE_GET_DOMINANT_SLOT);
 
     public static String personalityName(Object entity) {
         return isVillager(entity) ? personalityNameFromValue(ref(H_PERSONALITY, ref(H_BRAIN, entity))) : null;
@@ -682,6 +685,49 @@ public final class McaHandles {
         } catch (Throwable t) {
             return false;
         }
+    }
+
+    /** Instructs MCA's {@code VillagerBrain} whether this villager keeps armor equipped off-duty. */
+    public static boolean setArmorWear(Object villager, boolean wear) {
+        if (!isVillager(villager) || !R.has(McaBinding.VILLAGER_BRAIN_SET_ARMOR_WEAR)) {
+            return false;
+        }
+        Object brain = ref(H_BRAIN, villager);
+        if (brain == null) {
+            return false;
+        }
+        try {
+            H_SET_ARMOR_WEAR.invoke(brain, wear);
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** True when MCA's {@code VillagerBrain} currently reports panic activity. */
+    public static boolean isPanicking(Object villager) {
+        if (!isVillager(villager) || !R.has(McaBinding.VILLAGER_BRAIN_IS_PANICKING)) {
+            return false;
+        }
+        Object brain = ref(H_BRAIN, villager);
+        if (brain == null) {
+            return false;
+        }
+        try {
+            return (boolean) H_IS_PANICKING.invoke(brain);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** Returns MCA's dominant weapon slot (respecting left-handed traits), defaulting to MAINHAND. */
+    public static net.minecraft.world.entity.EquipmentSlot dominantSlot(Object villager) {
+        if (!isVillagerLike(villager) || !R.has(McaBinding.VILLAGER_LIKE_GET_DOMINANT_SLOT)) {
+            return net.minecraft.world.entity.EquipmentSlot.MAINHAND;
+        }
+        Object slot = ref(H_DOMINANT_SLOT, villager);
+        return slot instanceof net.minecraft.world.entity.EquipmentSlot eq
+                ? eq : net.minecraft.world.entity.EquipmentSlot.MAINHAND;
     }
 
     // --- relationship graph --------------------------------------------------------------------

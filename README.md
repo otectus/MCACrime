@@ -7,11 +7,11 @@ that gives a village law. Hurt someone where a guard can see it and you are purs
 jailed. Do it where nobody is looking and the world still records what happened — the law simply
 never hears about it.
 
-- **Minecraft** 1.20.1 · **Forge** 47.4.10+ · **Java** 17 (`1.0.1`)
+- **Minecraft** 1.20.1 · **Forge** 47.4.10+ · **Java** 17 (`1.0.2`)
 - **Requires** MCA Reborn `[7.6,8)` — one jar covers every build in that range, including the
   7.7.1 package rename
 - **Requires** GeckoLib (compatible version declared in `gradle.properties`) for the shaped mask models
-- **Optional companion** MCA: Reputation 0.2.0+ · Townstead 0.8.0/0.8.1 · MCA: Quests · MCA: Conversations · MCA: Kingdoms · MCA Capitals 1.3.5+ · Locks Reforged 1.7.3–1.8.3 · Numismatic Overhaul 2.0+ · Iron's Spells 'n Spellbooks · Curios · Cosmetic Armor Reworked · PlayerRevive · Exposure · Epic Fight
+- **Optional companion** MCA: Reputation 0.2.0+ · Townstead 0.8.0–0.8.2 · MCA: Quests · MCA: Conversations · MCA: Kingdoms · MCA Capitals 1.3.5+ · Locks Reforged 1.7.3–1.8.3 · Numismatic Overhaul 2.0+ · Iron's Spells 'n Spellbooks · Curios · Cosmetic Armor Reworked · PlayerRevive · Exposure · Epic Fight
 - **Not required** the Cuffed mod, whose feature set 0.7.5 absorbs natively, and Locks Reforged
 - **Licence** GPL-3.0-only
 
@@ -522,7 +522,7 @@ replays reflective & bytecode compatibility probes against real companion jars w
 linkage (`checkJarContents` fails if any companion or MCA class is ever shaded into the jar).
 
 The test suite includes probes that replay the entire MCA binding manifest against real MCA jars
-(`mca_probe_versions` in `gradle.properties`: 7.6.20 through 7.7.2), each in its own class loader, and
+(`mca_probe_versions` in `gradle.properties`: 7.6.20 through 7.7.5), each in its own class loader, and
 fails if anything the mod needs has been renamed or removed. Because no class names an MCA type, the
 compiler can no longer catch that; this is what replaces it. Add a version to `mca_probe_versions` in
 `gradle.properties` whenever MCA moves again.

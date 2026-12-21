@@ -229,6 +229,9 @@ public final class McaBinding {
     public static final Member REWARD_HEARTS = virtual(C_BRAIN, "rewardHearts", void.class, 2);
     public static final Member GET_HEARTS = virtual(C_MEMORIES, "getHearts", int.class, 0);
     public static final Member GET_PERSONALITY = optionalVirtual(C_BRAIN, "getPersonality", Object.class, 0);
+    public static final Member VILLAGER_BRAIN_SET_ARMOR_WEAR = optionalVirtual(C_BRAIN, "setArmorWear", void.class, 1);
+    public static final Member VILLAGER_BRAIN_IS_PANICKING = optionalVirtual(C_BRAIN, "isPanicking", boolean.class, 0);
+    public static final Member VILLAGER_LIKE_GET_DOMINANT_SLOT = optionalVirtual(C_VILLAGER_LIKE, "getDominantSlot", Object.class, 0);
 
     // Residency / Village — the per-village reputation key -------------------------------------------
     public static final Member GET_HOME_VILLAGE = virtual(C_RESIDENCY, "getHomeVillage", Object.class, 0);
@@ -351,6 +354,7 @@ public final class McaBinding {
             VILLAGER_CLASS, VILLAGER_LIKE_CLASS,
             GET_VILLAGER_BRAIN, GET_RESIDENCY, GET_PROFESSION_ID, GET_AGE_STATE,
             GET_MEMORIES_FOR_PLAYER, REWARD_HEARTS, GET_HEARTS, GET_PERSONALITY,
+            VILLAGER_BRAIN_SET_ARMOR_WEAR, VILLAGER_BRAIN_IS_PANICKING, VILLAGER_LIKE_GET_DOMINANT_SLOT,
             GET_HOME_VILLAGE, VILLAGE_GET_ID,
             TASKS_RANK, VILLAGE_GET_NAME, VILLAGE_MANAGER_GET, VILLAGE_MANAGER_GET_OR_EMPTY, VILLAGE_MANAGER_AT_POSITION,
             VILLAGE_GET_RESIDENTS, VILLAGE_GET_POPULATION, VILLAGE_IS_VILLAGE,

@@ -59,7 +59,7 @@ Using **Epic Fight** alongside MCA Reborn (typically paired with `efmca`, `mcea`
 
 ## Townstead Integration Matrix (`townstead`)
 
-MCA: Crime supports **legacy Townstead** (`<= 0.7.x`) and **Townstead `0.8.0+` / `0.8.x`** (verified with MCA `7.7.1-beta.6+1.20.1` and `7.8.0-beta.1+1.21.1`), controlled individually under `[townstead]`. Everything defaults to safe read-only / non-economy-inflating behavior unless opted in.
+MCA: Crime supports **legacy Townstead** (`<= 0.7.x`) and **Townstead `0.8.0+` / `0.8.x`** (verified through Townstead `0.8.2` with MCA `7.7.5+1.20.1` and `7.8.4+1.21.1`), controlled individually under `[townstead]`. Everything defaults to safe read-only / non-economy-inflating behavior unless opted in.
 
 | `[townstead]` Option | Default | What It Integrates | Known Behavior / Limits |
 |---|---|---|---|

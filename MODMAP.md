@@ -38,7 +38,7 @@ dev.otectus.mcacrime.block                           12 files
 dev.otectus.mcacrime.block.entity                    10 files
 dev.otectus.mcacrime.block.prison                    11 files
 dev.otectus.mcacrime.bounty                          9 files
-dev.otectus.mcacrime.bounty.pursuit                  6 files
+dev.otectus.mcacrime.bounty.pursuit                  7 files
 dev.otectus.mcacrime.captivity                       10 files
 dev.otectus.mcacrime.civic                           11 files
 dev.otectus.mcacrime.client                          27 files
@@ -312,6 +312,7 @@ Also: `sounds.json` present.
 Run `check_mod.py` for a full consistency check (missing models, lang keys, textures).
 
 <!-- MODMAP:AUTO:END — everything below is hand-maintained and preserved -->
+
 
 
 
