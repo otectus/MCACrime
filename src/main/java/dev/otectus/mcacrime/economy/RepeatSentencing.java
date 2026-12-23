@@ -45,8 +45,9 @@ public final class RepeatSentencing {
         var served = new HashSet<UUID>();
         long extra = 0;
         for (var prior : history) {
+            var sentence = prior.settledSentence().orElse(null);
             if (!offender.equals(prior.offender()) || prior.resolution() != Resolution.SERVED
-                    || prior.sentenceId() == null || !prior.witnessed() || prior.resolutionHistory().isEmpty()
+                    || sentence == null || !prior.witnessed() || prior.resolutionHistory().isEmpty()
                     || !excluded.add(prior.id())) continue;
             var entry = prior.resolutionHistory().get(prior.resolutionHistory().size() - 1);
             var committed = current.get(new Scope(prior.community(), prior.type()));
@@ -54,8 +55,8 @@ public final class RepeatSentencing {
                     || entry.gameTime() < prior.timeCommitted() || now - entry.gameTime() > window
                     || entry.resolution() != Resolution.SERVED || entry.revision() != prior.resolutionRevision()
                     || !"mcacrime:sentence".equals(String.valueOf(entry.source()))
-                    || !entry.dedupeKey().equals("served:" + prior.sentenceId())
-                    || !served.add(prior.sentenceId())) continue;
+                    || !entry.dedupeKey().equals("served:" + sentence)
+                    || !served.add(sentence)) continue;
             if (cap - extra <= increment) return cap;
             extra += increment;
         }

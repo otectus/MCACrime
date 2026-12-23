@@ -69,6 +69,12 @@ public final class JailService {
         return jail != null && jail.isEscaped();
     }
 
+    /** Whether an online prisoner's clock is held because the cell they serve in is missing or damaged (1.0.4). */
+    public static boolean sentenceStalled(ServerPlayer player) {
+        JailState jail = CrimeAttachments.get(player).getJail();
+        return jail != null && !jail.isEscaped() && cellMissing(player.getServer(), player, jail);
+    }
+
     // ------------------------------------------------------------------ jail
 
     /**
@@ -429,6 +435,12 @@ public final class JailService {
         if (server != null && finishedSentenceId != null) {
             dev.otectus.mcacrime.state.world.PropertyEscrow.releaseCustodyHold(
                     CrimeWorldData.get(server), player.getUUID(), finishedSentenceId);
+            dev.otectus.mcacrime.state.world.PropertyEscrow.releaseAllCustodyHolds(
+                    CrimeWorldData.get(server), player.getUUID());
+            dev.otectus.mcacrime.engine.CrimeReconciler.deliverEscrow(player, server);
+        } else if (server != null) {
+            dev.otectus.mcacrime.state.world.PropertyEscrow.releaseAllCustodyHolds(
+                    CrimeWorldData.get(server), player.getUUID());
             dev.otectus.mcacrime.engine.CrimeReconciler.deliverEscrow(player, server);
         }
         if (reason == ReleaseReason.SENTENCE_SERVED) {
@@ -501,7 +513,9 @@ public final class JailService {
         }
         List<dev.otectus.mcacrime.ledger.Resolution> bound = new java.util.ArrayList<>();
         for (dev.otectus.mcacrime.ledger.CrimeRecord record : CrimeWorldData.get(server).recordsForOffender(player.getUUID())) {
-            if (jail.getSentenceId().equals(record.sentenceId())) {
+            // A closed case keeps its sentence in its history rather than as a live link (1.0.4).
+            if (jail.getSentenceId().equals(record.sentenceId() != null ? record.sentenceId()
+                    : record.settledSentence().orElse(null))) {
                 bound.add(record.resolution());
             }
         }
@@ -584,7 +598,8 @@ public final class JailService {
             return;
         }
         if (JailConfine.mode(jail) == JailContainmentMode.PHYSICAL
-                && !dev.otectus.mcacrime.enforcement.ArrestPhases.isRestrained(data.arrestPhase())) {
+                && !dev.otectus.mcacrime.enforcement.ArrestPhases.isRestrained(data.arrestPhase())
+                && !dev.otectus.mcacrime.enforcement.CondemnedEscortService.escorting(player.getUUID())) {
             // Account for a breakout before decrementing, rather than waiting for the confine scan.
             // Yield while actively handcuffed/escorted so walking past an old anchor never fires a
             // false return or breakout against the stale jail coordinate.

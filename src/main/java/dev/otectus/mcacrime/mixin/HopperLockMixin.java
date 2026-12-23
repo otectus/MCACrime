@@ -66,4 +66,28 @@ public abstract class HopperLockMixin {
             cir.setReturnValue(Boolean.FALSE);
         }
     }
+
+    /** Direct container-to-container transfers such as droppers and hopper fallbacks. */
+    @Inject(method = "addItem(Lnet/minecraft/world/Container;Lnet/minecraft/world/Container;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/core/Direction;)Lnet/minecraft/world/item/ItemStack;",
+            at = @At("HEAD"), cancellable = true)
+    private static void mcacrime$blockLockedContainerTransfer(
+            @org.jetbrains.annotations.Nullable net.minecraft.world.Container source,
+            net.minecraft.world.Container destination,
+            net.minecraft.world.item.ItemStack stack,
+            @org.jetbrains.annotations.Nullable net.minecraft.core.Direction direction,
+            CallbackInfoReturnable<net.minecraft.world.item.ItemStack> cir) {
+        if (source instanceof net.minecraft.world.level.block.entity.BlockEntity srcBe
+                && srcBe.getLevel() != null
+                && LockProtection.blocksAutomation(srcBe.getLevel(), srcBe.getBlockPos(),
+                        LockAutomationPolicy.Operation.EXTRACT)) {
+            cir.setReturnValue(stack);
+            return;
+        }
+        if (destination instanceof net.minecraft.world.level.block.entity.BlockEntity dstBe
+                && dstBe.getLevel() != null
+                && LockProtection.blocksAutomation(dstBe.getLevel(), dstBe.getBlockPos(),
+                        LockAutomationPolicy.Operation.INSERT)) {
+            cir.setReturnValue(stack);
+        }
+    }
 }

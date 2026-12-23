@@ -578,6 +578,7 @@ public final class RestraintService {
         // The display badge follows the state it is drawn from, never the other way round (§3.10).
         PhysicalRestraintState published = data.physicalRestraint(subject.getUUID());
         dev.otectus.mcacrime.effect.RestrainedBadge.refresh(subject, published);
+        dev.otectus.mcacrime.captivity.DetainedMarker.sync(subject, data);
         // An enchanted restraint coming off takes its effects with it, and only its own (M6.1). Here
         // rather than in the removal path because every commit publishes, including a device's.
         if (published == null || published.vacant()) {

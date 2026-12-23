@@ -56,6 +56,7 @@ public final class VillagerDeathLoot {
     /** Called before MCA clears equipment in die(), which happens before LivingDeathEvent. */
     public static void beforeEquipmentChange(Mob mob, EquipmentSlot slot, ItemStack replacement) {
         if (mob.level().isClientSide || mob.isAlive() || !replacement.isEmpty()
+                || dev.otectus.mcacrime.compat.MobCompatibilityBridge.isProxy(mob)
                 || mcaPreservesEquipmentOnDeath(mob)
                 || !McaCompat.isMcaVillager(mob) || !McaCrimeConfig.COMMON.dropVillagerEquipment.get()) return;
         ItemStack equipped = mob.getItemBySlot(slot);
@@ -83,13 +84,18 @@ public final class VillagerDeathLoot {
 
     @SubscribeEvent
     public static void onLivingTick(EntityTickEvent.Pre event) {
-        if (!event.getEntity().level().isClientSide && event.getEntity().isAlive()) PENDING.remove(event.getEntity());
+        if (PENDING.isEmpty()) return;
+        if (event.getEntity() instanceof LivingEntity living && !living.level().isClientSide && living.isAlive()) {
+            PENDING.remove(living);
+        }
     }
 
     @SubscribeEvent(priority = EventPriority.LOW)
     public static void onDrops(LivingDropsEvent event) {
         LivingEntity victim = event.getEntity();
-        if (!(victim.level() instanceof ServerLevel level) || !McaCompat.isMcaVillager(victim)
+        if (!(victim.level() instanceof ServerLevel level)
+                || dev.otectus.mcacrime.compat.MobCompatibilityBridge.isProxy(victim)
+                || !McaCompat.isMcaVillager(victim)
                 || !(victim instanceof AbstractVillager villager)) return;
         Gear gear = PENDING.computeIfAbsent(victim, ignored -> new Gear());
         if (gear.handled) return;

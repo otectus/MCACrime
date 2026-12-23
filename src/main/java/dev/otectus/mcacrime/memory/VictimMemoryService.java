@@ -5,6 +5,7 @@ import dev.otectus.mcacrime.McaCrimeConfig;
 import dev.otectus.mcacrime.api.event.CrimeRecordResolvedEvent;
 import dev.otectus.mcacrime.api.event.VictimCrimeMemoryChangedEvent;
 import dev.otectus.mcacrime.api.model.VictimMemoryView;
+import dev.otectus.mcacrime.compat.CanonicalActorIds;
 import dev.otectus.mcacrime.compat.McaCompat;
 import dev.otectus.mcacrime.crime.type.CrimeAwareness;
 import dev.otectus.mcacrime.economy.account.VillagerPurse;
@@ -43,6 +44,41 @@ public final class VictimMemoryService {
                 .flatMap(p -> p.crimeMemories().stream()).filter(m -> m.perpetrator().equals(offender)).toList();
     }
 
+    public static List<VictimMemoryView> memories(MinecraftServer server, LivingEntity villager, UUID player) {
+        if (server == null || villager == null || player == null || !McaCrimeConfig.COMMON.enableVictimMemory.get()) {
+            return List.of();
+        }
+        long now = server.overworld().getGameTime();
+        double decay = McaCrimeConfig.COMMON.memoryDecayMultiplier.get();
+        return rawMemories(server, villager, player).stream().map(m -> m.view(now, decay)).toList();
+    }
+
+    public static List<VictimCrimeMemory> rawMemories(MinecraftServer server, LivingEntity villager, UUID offender) {
+        if (server == null || villager == null || offender == null || !McaCrimeConfig.COMMON.enableVictimMemory.get()) {
+            return List.of();
+        }
+        var data = CrimeWorldData.get(server);
+        List<VictimCrimeMemory> out = new ArrayList<>();
+        for (UUID candidate : CanonicalActorIds.candidateUuids(villager)) {
+            data.villagerProfile(candidate).ifPresent(p -> {
+                for (VictimCrimeMemory m : p.crimeMemories()) {
+                    if (m.perpetrator().equals(offender)) {
+                        out.add(m);
+                    }
+                }
+            });
+        }
+        return out;
+    }
+
+    public static ConversationGate.Decision conversation(MinecraftServer server, LivingEntity villager, UUID offender) {
+        if (server == null || villager == null) {
+            return new ConversationGate.Decision(ConversationGate.Verdict.ALLOW, null, 0L);
+        }
+        return ConversationGate.decide(offender, rawMemories(server, villager, offender),
+                server.overworld().getGameTime(), McaCrimeConfig.COMMON.memoryDecayMultiplier.get());
+    }
+
     /** The decision {@link MemoryInteractionHandler} obeys, for this villager and this offender only. */
     public static ConversationGate.Decision conversation(MinecraftServer server, UUID villager, UUID offender) {
         if (server == null) return new ConversationGate.Decision(ConversationGate.Verdict.ALLOW, null, 0L);
@@ -69,8 +105,9 @@ public final class VictimMemoryService {
                 && dev.otectus.mcacrime.ai.NpcAwareness.canSeeNow(victim, actor)
                 && !victim.hasEffect(net.minecraft.world.effect.MobEffects.BLINDNESS)
                 && !McaCompat.isVillagerSleeping(victim);
+        UUID victimCanonical = CanonicalActorIds.of(victim);
         if (victim.isAlive() && identified) {
-            remember(level.getServer(), victim.getUUID(), create(actor.getUUID(), victim.getUUID(), incident,
+            remember(level.getServer(), victimCanonical, create(actor.getUUID(), victimCanonical, incident,
                     CrimeMemoryCategory.of(crime, robbery), now, awareness, 1, false), "created");
         }
         Set<UUID> family = McaCrimeConfig.COMMON.enableFamilyMemory.get() ? familyOf(victim) : Set.of();
@@ -78,10 +115,12 @@ public final class VictimMemoryService {
         for (CrimeObservation observation : observations) {
             if (!observation.identifiesActor() || observation.observerId().equals(victim.getUUID())
                     || !(level.getEntity(observation.observerId()) instanceof LivingEntity observer)) continue;
-            boolean relative = family.contains(observer.getUUID());
+            UUID observerCanonical = CanonicalActorIds.of(observer);
+            boolean relative = family.contains(observer.getUUID()) || family.contains(observerCanonical);
             if (!relative && awareness.severity() < 0.5) continue;
-            double weight = relative ? McaCompat.getSpouseUuid(victim).filter(observer.getUUID()::equals).isPresent() ? 0.7 : 0.5 : 0.3;
-            remember(level.getServer(), observer.getUUID(), create(actor.getUUID(), victim.getUUID(), incident,
+            double weight = relative ? McaCompat.getSpouseUuid(victim)
+                    .filter(id -> id.equals(observer.getUUID()) || id.equals(observerCanonical)).isPresent() ? 0.7 : 0.5 : 0.3;
+            remember(level.getServer(), observerCanonical, create(actor.getUUID(), victimCanonical, incident,
                     relative ? CrimeMemoryCategory.FAMILY_HARM : CrimeMemoryCategory.WITNESSED,
                     now, awareness, weight, true), relative ? "family" : "witnessed");
         }
@@ -123,6 +162,26 @@ public final class VictimMemoryService {
                 .orElse(ApologyStatus.NOT_NEEDED);
     }
 
+    public static ApologyStatus apologyStatus(MinecraftServer server, LivingEntity villager, UUID offender, long now) {
+        if (server == null || villager == null) return ApologyStatus.NOT_NEEDED;
+        if (!McaCrimeConfig.COMMON.enableVictimMemory.get() || !McaCrimeConfig.COMMON.enableApologies.get())
+            return ApologyStatus.DISABLED;
+        List<VictimCrimeMemory> memories = rawMemories(server, villager, offender);
+        if (memories.isEmpty()) return ApologyStatus.NOT_NEEDED;
+        return ApologyStatus.evaluate(memories, offender, now, McaCrimeConfig.COMMON.apologyCooldownTicks.get());
+    }
+
+    public static boolean apologize(MinecraftServer server, LivingEntity villager, UUID offender, long now) {
+        if (server == null || villager == null || !ServerMutationGate.allows(server)) return false;
+        boolean reconciled = false;
+        for (UUID candidate : CanonicalActorIds.candidateUuids(villager)) {
+            if (apologize(server, candidate, offender, now)) {
+                reconciled = true;
+            }
+        }
+        return reconciled;
+    }
+
     public static boolean apologize(MinecraftServer server, UUID villager, UUID offender, long now) {
         if (!ServerMutationGate.allows(server) || !canApologize(server, villager, offender, now)) return false;
         var profile = CrimeWorldData.get(server).villagerProfile(villager).orElseThrow();
@@ -145,16 +204,27 @@ public final class VictimMemoryService {
         boolean served = record.resolution() == dev.otectus.mcacrime.ledger.Resolution.SERVED;
         if (!paid && !served) return;
         var data = CrimeWorldData.get(server);
-        data.villagerProfile(record.victimId().get()).ifPresent(profile -> {
-            for (var memory : profile.crimeMemories()) {
-                // Settling an older offense must never forgive a newer offense merged into its category.
-                if (!memory.incident().equals(record.id()) || !memory.perpetrator().equals(record.offenderId())) continue;
-                boolean restitution = paid && (memory.category() == CrimeMemoryCategory.THEFT || memory.category() == CrimeMemoryCategory.ROBBERY);
-                var changed = memory.reconcile(server.overworld().getGameTime(), McaCrimeConfig.COMMON.memoryDecayMultiplier.get(), false, restitution, served);
-                profile.replaceMemory(changed); publish(profile.villager(), changed, server.overworld().getGameTime(), "reconciled");
+        Set<UUID> targets = new LinkedHashSet<>(2);
+        targets.add(record.victimId().get());
+        String characterId = record.context().get("character");
+        if (characterId != null && !characterId.isBlank()) {
+            try {
+                targets.add(UUID.fromString(characterId));
+            } catch (IllegalArgumentException ignored) {
             }
-            data.setDirty();
-        });
+        }
+        for (UUID targetId : targets) {
+            data.villagerProfile(targetId).ifPresent(profile -> {
+                for (var memory : profile.crimeMemories()) {
+                    // Settling an older offense must never forgive a newer offense merged into its category.
+                    if (!memory.incident().equals(record.id()) || !memory.perpetrator().equals(record.offenderId())) continue;
+                    boolean restitution = paid && (memory.category() == CrimeMemoryCategory.THEFT || memory.category() == CrimeMemoryCategory.ROBBERY);
+                    var changed = memory.reconcile(server.overworld().getGameTime(), McaCrimeConfig.COMMON.memoryDecayMultiplier.get(), false, restitution, served);
+                    profile.replaceMemory(changed); publish(profile.villager(), changed, server.overworld().getGameTime(), "reconciled");
+                }
+                data.setDirty();
+            });
+        }
     }
 
     private static void publish(UUID villager, VictimCrimeMemory memory, long now, String reason) {

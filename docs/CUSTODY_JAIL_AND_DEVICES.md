@@ -154,7 +154,7 @@ Use `/crime facility list here` to compare permanent registrations, separate ass
 
 1. Run `/crime facility inspect de606039` and check every slot and hold.
 2. For a replacement, register the new building, verify it, then demote an existing primary to secondary before promoting the new one. Use `priority <old-id> overflow` for a backup or `drain <old-id> start` to let existing custody finish. Cancellation works only until retirement.
-3. Use `/crime facility jails retired` for history. Retirement leaves blocks and the original registration intact. Stand in the same dimension, load the site and run `/crime facility restore de606039`. Resolve overlapping assignments, competing primaries, structural failures and protection conflicts first.
+3. Use `/crime facility jails retired` or the Warden's Desk **Retired** tab for retired facilities. Retirement leaves blocks, cell indices, disabled flags, release overrides, rules, and history intact. Stand in the same dimension with all cell, wall, and exit chunks loaded, then click **Restore** at the desk or run `/crime facility restore de606039`. Restoration automatically prunes expired reservations/transfers, checks live physical health (even if a retired cell previously carried a stale invalid flag), reconciles legacy pre-1.0.0 slots, re-locks cell doors, and switches the desk directly to **Current** focused on the reopened prison. If another active prison already holds **Primary** priority in that village, demote the retired prison to **Secondary**, **Overflow**, or **Inactive** right from the **Retired** tab (or with `/crime facility priority <id> secondary`) before restoring. Any remaining refusal names the exact blocker—such as the affected cell index, coordinates, conflicting prison, live hold, or land-claim/spawn protection source—with actionable guidance (hover any wrapped desk notice for full details).
 4. To add cells inside existing player-built or MCA bounds, run `scan <id>`, then `repair <id>` under `/crime facility`. Check the additions and holds before submitting the generated command. A changed scan or competing reservation invalidates confirmation. Moved or missing existing cells require review. Commissioned templates are excluded from additive rescans.
 
 To permanently remove an empty retired registration, an operator runs `/crime facility delete <id>`. Review the settlement links and remaining capacity. Use the suggested command with the full UUID and single-use token within 1,200 game ticks or use `/crime facility delete <id> cancel`. A deleted site cannot be restored. An explicit new registration at the same bounds gets a new UUID. Preserve the backup for rollback.
@@ -195,6 +195,22 @@ In game, inspect the two registered jails. Use `/crime facility transfer <origin
 The operator who queues the move acts as escort. Approach within six blocks of the prisoner. Wait for the start message, walk to the indicated cell and wait outside its door while the prisoner enters. Stay within ten blocks of the prisoner. The origin remains occupied during the walk. Each destination shows as reserved. Sentence time continues. The queue holds at most 64 operations in a world, with up to 16 accepted per command and one walk per escort. Each operation expires 2400 game ticks after it is queued. Queue smaller groups for long walks.
 
 Use `/crime facility transfer cancel <operation>` with the full operation UUID to cancel one move. If a walk is interrupted, the server tries to return the prisoner to the original safe cell. Check both sites with `/crime facility inspect` before retrying.
+
+### Sentence clocks and pauses
+
+The server owns every sentence clock. An MCA resident's sentence runs whether or not their chunk is loaded. A player's sentence counts online time only.
+
+Open the **Docket** and select the case to watch it. The time left counts down while the screen is open, and the server corrects it every few seconds and whenever custody changes. When a sentence is really paused, the Docket says **clock stopped** and gives the reason:
+
+- **Care (MCA residents, with Townstead):** a prisoner who is starving, parched, exhausted or dangerously hot or cold stops serving until they are out of danger. Confinement is suspended; it is not a release. Keep food and drink in an unlocked container inside the cell, within two blocks of where the prisoner is held. The sentence resumes as soon as the prisoner is out of danger, and does not wait for them to be full.
+- **Offline (players):** the sentence waits for the player to return.
+- **Damaged or missing cell (players):** the sentence waits while the cell is repaired or another one is found.
+
+A pause keeps the time already served. A suspect with several open cases may serve them one after another, so a new time after a release can belong to the next case.
+
+**Cells** in the village security view counts the usable cells of registered prisons in the village you are standing in, plus any Townstead cell assignments outside those prisons. Disabled and invalid cells are not counted.
+
+Operators can read the same facts with `/crime cases inspect <case>`. `/crime cases repair` fixes case records, `/crime facility repair <id>` fixes a prison's registered cells, and `/crime repair <player>` fixes one player's state. None of them replaces another. See the [FAQ](FAQ.md#the-jail-timer-in-the-docket-is-not-moving).
 
 ### Food and repeat sentencing
 
@@ -265,3 +281,72 @@ nearby who have no hostile target and whose relationship with you is neutral or 
 requires 100 hearts and other friends require 75. Your request goes to staff for review. A guest
 cannot approve their own request. The entrance accommodates one approved appointment at a time.
 Stay outside during visiting hours. Disabling local visits ends outstanding appointments.
+
+---
+
+## Manual prison release point
+
+By default, every permanent prison releases lawful prisoners using its **Automatic** exit (the detected cell exit and prison entrance). Beginning in **1.0.3**, operators (permission level 3) and authorized local mayors (within their settlement jurisdiction) can set **one optional manual release point per permanent prison**—either visually at the Warden's Desk or via `/crime facility exit`—so every cell in that prison releases prisoners to the same chosen spot.
+
+### Warden's Desk controls
+
+- **Manage Prison → Overview:** Displays the current release mode (**Automatic**, **Manual**, or **Manual (fallback active)** with the specific reason), the destination coordinates, and action buttons for **Set Exit** / **Change Exit** and **Reset to Automatic**.
+- **Manage Prison → Cells:** Lists each cell's **Detected exit** (preserved from the cell scan) separately from its **Effective release** destination (showing the active manual override, or noting when fallback is using the automatic exit), and highlights the effective release marker in the world preview.
+- **Selecting a floor block in the world:**
+  1. Click **Set Exit** (or **Change Exit**) in **Overview**. The screen closes and displays a concise HUD banner with the prison name and remaining timer.
+  2. Aim at the **floor block** you want released prisoners to stand *on* and **Right-Click**. A 3D marker highlights that floor block and previews the 2-block standing space directly above it (`floor Y + 1`) alongside the prison name, target feet coordinates, and live validation result.
+  3. **Right-Click the same floor block again** (after a brief half-second confirmation delay) to confirm and save the override.
+  4. **Sneak + Right-Click** anywhere to cancel, or simply walk away—unused selections expire automatically after **60 seconds (`1,200` ticks)** or if you disconnect, die, or change dimension.
+  - Floor-block selection is completely separate from Warden's Desk corner selection and normal block/item interactions while active; confirming rechecks the prison's identity, your permissions, and live destination safety on the server.
+
+### Equivalent commands
+
+All `/crime facility exit` commands run the exact same server-side validation, jurisdiction, and permission checks as the Warden's Desk (rejecting ambiguous ID prefixes):
+
+- `/crime facility exit <id> show` — inspect mode, coordinates, and any fallback reason (level 2+ operator or authorized local mayor).
+- `/crime facility exit <id> set here` — set the release point to your current feet position.
+- `/crime facility exit <id> set <x> <y> <z>` — set the release point to explicit or relative feet coordinates (for example `~ ~ ~`).
+- `/crime facility exit <id> reset` — immediately clear the override and return to Automatic mode.
+
+`/crime facility inspect [here | id]` also prints the prison's release exit mode, coordinates, and any fallback reason.
+
+### Safety rules, persistence & automatic fallback
+
+- **Validation (checked at selection and again at actual release):**
+  - Must be in the **same dimension** as the prison and in **loaded terrain** (MCA: Crime never force-loads arbitrary unloaded chunks).
+  - Must lie inside the world border and build height, **within `48` blocks** of the prison's operational bounds (`min..max`).
+  - Must be **outside confinement areas** (cells, interior operational bounds, and active holding cages)—a safe spot just outside the prison wall or front gate is allowed.
+  - Must have **solid, non-hazardous footing** beneath the feet, **2 blocks of clear headroom** free of solid blocks, fluids, and hazards (fire, lava, magma, cacti, sweet berry bushes, wither roses, etc.), and **no entity occupying** the standing space.
+- **Persistence:** Saved per permanent prison registration (tied to its UUID and dimension). Automatic cell exits and legacy saves remain intact (older saves default to Automatic). The override survives server restarts, cell rescans, repairs, and retiring + restoring the same registration—and is **never** inherited by a fresh registration after a deleted prison is replaced.
+- **Live release & safe fallback:** The active override is resolved at the moment of lawful release for **players and MCA residents alike**, covering time served, captivity caps, bail/deposit bail/family bail, pardons/dismissals/decree lifts, and administrative `/crime release`—including sentences already underway when the exit was changed. Escapes, deaths, intake, cell assignments, entrance/escort routing, visits, and temporary jails are untouched. If a saved manual exit later becomes blocked, hazardous, occupied, or unloaded at release time, MCA: Crime **retains** the saved override, reports why fallback triggered (at the desk, in prison history, and in `/crime facility inspect`), and safely releases the prisoner using the established automatic release path so nobody is ever teleported into danger or stranded.
+
+### Walkthrough: Four cells sharing one front-gate release point
+
+Suppose you built a custom stone prison with **four registered cells** (`A` through `D`) and later added a new front gate facing the town square. Two cells already hold prisoners—one player and one MCA resident—and you want everyone released just outside the front gate without rebuilding cells, re-registering the prison, moving prisoners early, or resetting their remaining sentences.
+
+1. **Confirm your prison ID and current mode:**
+   - Open your Warden's Desk (**Manage Prison → Overview**) or run `/crime facility inspect here`. Suppose the prison ID starts with `a1b2c3d4` and currently shows **Release exit: Automatic**.
+2. **Choose the new spot outside the front gate (two equivalent ways):**
+   - **Option A — Warden's Desk (Floor-block selection):**
+     1. In **Overview**, click **Set Exit**. The desk closes and shows the selection banner.
+     2. Walk outside the front gate and look at the **cobblestone floor block** where you want prisoners to stand (for example, block `120, 63, -45`).
+     3. **Right-Click that floor block once.** Notice the 3D preview highlights the **standing feet position one block above** (`120, 64, -45`) and confirms it is valid. *(Click the floor block, not the air above it!)*
+     4. Wait half a second and **Right-Click the same floor block again** to save.
+   - **Option B — Command (Feet coordinates):**
+     - Stand directly **on top of** that cobblestone block (`120, 63, -45`) so your own feet are at **`120, 64, -45`**, and run:
+       ```text
+       /crime facility exit a1b2c3d4 set here
+       ```
+     - Or specify the feet coordinates directly from anywhere in the same dimension (relative `~` coordinates work too):
+       ```text
+       /crime facility exit a1b2c3d4 set 120 64 -45
+       ```
+     - **Key difference to remember:** At the Warden's Desk you click the **floor block (`Y = 63`)** and the game automatically places the prisoner's feet on top (`Y = 64`). In `/crime facility exit ... set <x> <y> <z>`, you pass the **prisoner's feet coordinates (`Y = 64`)** directly—matching what the F3 screen shows when standing there.
+3. **Verify without disturbing current prisoners:**
+   - Check the four cells: both occupied prisoners remain in their cells with their remaining sentences untouched.
+   - Re-open **Warden's Desk → Overview** (now shows **Manual** at `120, 64, -45`) and **Cells** (each of the four cells still shows its original **Detected exit**, while **Effective release** displays `120, 64, -45`).
+4. **Watch the next lawful release:**
+   - When any prisoner in Cell A, B, C, or D finishes their sentence, posts bail, receives a pardon/dismissal, or is released by an admin, they step out at `120, 64, -45` just outside your front gate.
+5. **If something blocks the gate later, or you want Automatic back:**
+   - If someone places cobblestone or lava at `120, 64, -45`, releases safely fall back to the prison's automatic exit while keeping `120, 64, -45` saved and explaining the issue in Overview/Cells/`/crime facility exit a1b2c3d4 show`. Once you clear the obstruction, manual releases resume automatically.
+   - To stop using the custom exit altogether, click **Reset to Automatic** in Overview or run `/crime facility exit a1b2c3d4 reset`.

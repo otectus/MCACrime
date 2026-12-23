@@ -34,10 +34,11 @@ public final class CrimeReactionTicker {
 
     @SubscribeEvent
     public static void onLivingTick(net.neoforged.neoforge.event.tick.EntityTickEvent.Pre event) {
-        if (!(event.getEntity().level() instanceof ServerLevel)) {
+        if (!(event.getEntity() instanceof net.minecraft.world.entity.LivingEntity living)
+                || !(living.level() instanceof ServerLevel level)) {
             return;
         }
-        if (event.getEntity() instanceof net.minecraft.world.entity.LivingEntity living) {
+        if (living.isSleeping()) {
             NpcAwareness.settleSleeping(living);
         }
         // Whose tick this is, for the Townstead hooks that are handed a Brain or a PathNavigation and
@@ -50,9 +51,15 @@ public final class CrimeReactionTicker {
         // Villager-only because nothing else can be a Townstead villager -- MCA's villager extends
         // net.minecraft.world.entity.npc.Villager -- and TownsteadTickContext itself does nothing at
         // all until a Townstead mixin has actually been applied.
-        if (event.getEntity() instanceof net.minecraft.world.entity.npc.Villager villager) {
+        if (living instanceof net.minecraft.world.entity.npc.Villager villager) {
             dev.otectus.mcacrime.compat.TownsteadTickContext.observe(villager);
             dev.otectus.mcacrime.facility.JailerDuty.tick(villager);
+            if (((villager.tickCount + villager.getId()) % 100 == 0)
+                    && dev.otectus.mcacrime.job.CriminalProfessions.THIEF.isBound()
+                    && villager.getVillagerData().getProfession()
+                            == dev.otectus.mcacrime.job.CriminalProfessions.THIEF.value()) {
+                dev.otectus.mcacrime.job.ThiefOccupationLifecycle.reconcileUnregisteredThief(level, villager);
+            }
         }
     }
 

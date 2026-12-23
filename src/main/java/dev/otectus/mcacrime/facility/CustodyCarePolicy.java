@@ -85,16 +85,37 @@ public final class CustodyCarePolicy {
      * @param action the outcome
      * @param slot   the supply slot to use for {@link Action#FEED}, or -1
      * @param reason a short human-readable explanation; never empty
+     * @param critical whether the prisoner is still unfit to serve, whatever is being done about it
      */
-    public record Decision(Action action, int slot, String reason) {
+    public record Decision(Action action, int slot, String reason, boolean critical) {
 
         public Decision {
             reason = reason == null || reason.isBlank() ? action.name() : reason;
         }
 
         static Decision of(Action action, String reason) {
-            return new Decision(action, -1, reason);
+            return new Decision(action, -1, reason, action == Action.CUSTODY_RECOVERY);
         }
+    }
+
+    private static final String NO_SUPPLIES = "prisoner is critically unfit and the cell holds nothing they can use";
+    private static final String UNDELIVERABLE = "prisoner is critically unfit and MCA: Crime cannot deliver the "
+            + "supplies present (consumption_in_custody is unavailable)";
+    private static final String TOO_COLD = "prisoner needs a warm shelter";
+    private static final String TOO_HOT = "prisoner needs a cooler shelter";
+
+    /**
+     * Which pause a stored recovery reason is, as the key a client translates (1.0.4).
+     *
+     * <p>Derived from the stored text rather than saved beside it, so a recovery that began before this existed
+     * explains itself too. Anything unrecognised is still a pause and says so.
+     */
+    public static String pauseKey(@Nullable String reason) {
+        String text = reason == null ? "" : reason;
+        return text.startsWith(NO_SUPPLIES) ? "supplies"
+                : text.startsWith(UNDELIVERABLE) ? "delivery"
+                : text.startsWith(TOO_COLD) ? "cold"
+                : text.startsWith(TOO_HOT) ? "heat" : "care";
     }
 
     /**
@@ -136,9 +157,9 @@ public final class CustodyCarePolicy {
         // crisis band decides "dangerous", and only for a temperature system that is actually running.
         if (needs.thermalCrisis()) {
             return Decision.of(Action.CUSTODY_RECOVERY, needs.dangerouslyCold()
-                    ? "prisoner needs a warm shelter (" + needs.thermalBand() + ")"
+                    ? TOO_COLD + " (" + needs.thermalBand() + ")"
                     : needs.dangerouslyHot()
-                    ? "prisoner needs a cooler shelter (" + needs.thermalBand() + ")"
+                    ? TOO_HOT + " (" + needs.thermalBand() + ")"
                     : "prisoner is in a thermal crisis (" + needs.thermalBand() + ")");
         }
 
@@ -153,16 +174,13 @@ public final class CustodyCarePolicy {
         int usable = starving ? foodSlot : parched ? drinkSlot : foodSlot >= 0 ? foodSlot : drinkSlot;
 
         if (critical && usable < 0) {
-            return Decision.of(Action.CUSTODY_RECOVERY,
-                    "prisoner is critically unfit and the cell holds nothing they can use");
+            return Decision.of(Action.CUSTODY_RECOVERY, NO_SUPPLIES);
         }
         if (critical && !consumptionAvailable) {
-            return Decision.of(Action.CUSTODY_RECOVERY,
-                    "prisoner is critically unfit and MCA: Crime cannot deliver the supplies present "
-                            + "(consumption_in_custody is unavailable)");
+            return Decision.of(Action.CUSTODY_RECOVERY, UNDELIVERABLE);
         }
         if (critical) {
-            return new Decision(Action.FEED, usable, "prisoner is critically unfit; feeding from the cell");
+            return new Decision(Action.FEED, usable, "prisoner is critically unfit; feeding from the cell", true);
         }
 
         boolean hungry = hungerOn && (needs.scaled()
@@ -182,9 +200,9 @@ public final class CustodyCarePolicy {
         }
         if (!consumptionAvailable) {
             return new Decision(Action.FEED_UNAVAILABLE, wanted,
-                    "supplies are present but consumption_in_custody is unavailable");
+                    "supplies are present but consumption_in_custody is unavailable", false);
         }
-        return new Decision(Action.FEED, wanted, "feeding the prisoner from the cell supplies");
+        return new Decision(Action.FEED, wanted, "feeding the prisoner from the cell supplies", false);
     }
 
     /**

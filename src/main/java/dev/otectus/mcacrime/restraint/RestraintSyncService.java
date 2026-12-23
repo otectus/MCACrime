@@ -344,6 +344,9 @@ public final class RestraintSyncService {
         if (to == null || subject == null || data == null) {
             return;
         }
+        if (subject instanceof net.minecraft.world.entity.LivingEntity living) {
+            dev.otectus.mcacrime.captivity.DetainedMarker.sync(living, data);
+        }
         PhysicalRestraintState state = data.physicalRestraint(subject.getUUID());
         if (state == null || state.vacant()) {
             return; // nothing to draw; silence is the correct message

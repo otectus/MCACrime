@@ -141,7 +141,7 @@ Administrative lifecycle inspection, non-destructive dismissal (`Resolution.DISM
 | `/crime cases list [page <n>]` | `2` | Pages active cases across the server (`10` per page). |
 | `/crime cases list all [page <n>]` | `2` | Pages both active and historical/archived cases. |
 | `/crime cases list [village] <village> [all] [page <n>]` | `2` | Filters case listing to one unambiguous village/scope key (e.g., village name, `minecraft:overworld/1`, or `wilderness`). |
-| `/crime cases inspect <case>` | `2` | Shows jurisdiction, resolution history, attribution tier, enforcement links, audit entries, and per-case repair findings. |
+| `/crime cases inspect <case>` | `2` | Shows jurisdiction, resolution history, attribution tier, enforcement links (a finished sentence reads `(ended)`), who holds the suspect, the ticks left on the running sentence with `PAUSED: <reason>` when custody care has stopped it, audit entries, and per-case repair findings. |
 | `/crime cases dismiss <case> [--dry-run] [reason]` | `2` | Dismisses one eligible case immediately (`Resolution.DISMISSED`), preserving history and independent holds on other cases. Supports `--dry-run`. |
 | `/crime cases dismiss suspect <entity> [scope=<v>] [--confirm <token>] [reason]` | `3` | Previews (`dry-run`) and, with an actor/scope/selection-bound `--confirm <token>`, dismisses eligible active cases for one suspect. |
 | `/crime cases clear <village> [--confirm <token>] [reason]` | `3` | Previews and confirms bulk administrative dismissal of active cases in one jurisdiction while keeping history (`DISMISSED`). |
@@ -149,9 +149,25 @@ Administrative lifecycle inspection, non-destructive dismissal (`Resolution.DISM
 | `/crime cases resolve <case> <resolution> [reason]` | `2` | Transitions a case to an authorized `<resolution>` via `CaseLifecycleService`. |
 | `/crime cases reopen <case> [--force] [--confirm <token>] [reason]` | `2` / `3` | Reopens `DISMISSED`/`PARDONED`/`EXPIRED` cases (`2`); reopening `SERVED`/`FINED`/`DECEASED` requires perm `3`, `--force`, and `--confirm <token>`, preserving prior served/paid credits. |
 | `/crime cases stats [village]` | `2` | Reports total, active, escaped, dismissed/historical, archived, and pending offline reconciliation counts. |
-| `/crime cases repair [diagnose [village]]` | `2` | Read-only structural diagnostics (`missing_metadata`, `orphan_report`, `stale_sentence_link`, `stale_warrant`, `destroyed_jail_hold`, plus manual-review flags). |
-| `/crime cases repair apply [category...] [--confirm <token>]` | `3` | Previews and confirms safe automated repairs without force-loading offline chunks or altering ambiguous custody records. |
+| `/crime cases repair [diagnose [village]]` | `2` | Read-only. Prints the total, a count for every category, then up to 15 findings with manual ones first. Safe categories: `missing_metadata`, `orphan_report`, `stale_sentence_link`, `stale_warrant`, `destroyed_jail_hold`. Manual review: `contradictory_custody`, `deceased_or_removed_npc`, `unbound_active_case`, `ambiguous_manual_review`. |
+| `/crime cases repair apply [category...] [scope=<village>] [--confirm <token>]` | `3` | Without a token it only previews and prints the exact command to confirm. With no category it selects all five safe ones; with no `scope=` it covers every village. See [case repair](#case-repair) below. |
 | `/crime cases purge <case> [--confirm <token>] [reason]` | `3` | Explicitly confirms and permanently deletes one closed/terminal case record and its metadata/reports (requires prior dismissal/resolution). |
+
+#### Case repair
+
+`/crime cases repair` corrects bookkeeping. It never closes a case, changes a timer or loads a chunk. `destroyed_jail_hold` frees a cell booking whose prison is gone or whose reservation expired; the other categories do not touch jails.
+
+- **Scope:** `scope=` takes a village name or key, for example `scope=minecraft:overworld/1`; quote names with spaces (`scope="Oak Hollow"`). Other villages are left alone. `stale_warrant` and `destroyed_jail_hold` have no village, so they are only examined without a scope, and naming one together with `scope=` is refused.
+- **Preview and confirmation:** The token belongs to the person who asked, the categories, the scope and the exact records in the preview, and lasts 60 seconds (`adminConfirmationSeconds`). If any of those change, run the preview again.
+- **Unknown words are refused.** Before 1.0.4 a word the command did not recognise, including `scope=`, was ignored and could widen the repair.
+- **Each record is checked again before it is changed.** One that changed since the preview is left alone and counted in the result.
+- **Repeatable:** a second run answers `No matching safe repairs needed`.
+
+| Command | What it repairs |
+|---|---|
+| `/crime cases repair` | Case records, reports and warrants |
+| `/crime facility repair <id>` | The registered cells of one prison |
+| `/crime repair <player>` | One player's restraint, jail, escrow and custody state |
 
 ### Jobs, Facilities, Property & Civic Service
 
@@ -162,12 +178,16 @@ Administrative lifecycle inspection, non-destructive dismissal (`Resolution.DISM
 | `/crime job list` | `3` | Lists active Thieves and Fences (`20` shown per page). |
 | `/crime mugtest` | `3` | Triggers a diagnostic Thief mugging test against nearby Thief within `32` blocks. |
 | `/crime facility list [here \| all] [page]` | 2 | Current sites including permanent jails, assignments, manual anchors and temporary cells. A linked record appears indented under its site. Each site counts once. Players default to local, console to all. Use `list <role>` for assignment reports. |
-| `/crime facility validate` | `2` | Re-validates configured civic facility anchors and checks permanent jails for MCA Blueprint advisories. |
+| `/crime facility validate` | `2` | Re-validates configured civic facility anchors and checks permanent jails for door/lock/bed/stand/route cell health and MCA Blueprint advisories. |
 | `/crime facility transfer <origin> <destination> <slot>` | 3 | Stand within 32 blocks of the origin entrance. Use unique jail ID prefixes and the slot number from inspect. Approach the prisoner to escort them. |
 | `/crime facility transfer <origin> <destination> batch` | 3 | Queue up to 16 eligible moves in the same settlement. Each accepted move has its own operation UUID. Returns the number queued. |
 | `/crime facility transfer cancel <operation>` | 3 | Cancel one pending operation by its full UUID. Completed transfers cannot be reversed by replaying the command. |
 | `/crime facility migration` | 3 | Read-only, world-wide count of current and retired registrations, legacy geometry, missing building links, orphaned holds, site exclusions and quarantine entries. Returns total registrations. |
-| `/crime facility inspect [here \| id]` | 2 | Without an argument reports all active jails in this dimension. Use here inside a current site or at its entrance. An explicit ID includes retired jails. |
+| `/crime facility inspect [here \| id]` | 2 | Without an argument reports all active jails in this dimension. Use here inside a current site or at its entrance. An explicit ID includes retired jails. Reports cell-state breakdown (`ready`, `held`, `reserved`, `damaged`, `unloaded`, `disabled`), per-slot health (including player-locked doors and broken exit routes), holds, Blueprint advisories, and the active release exit mode, coordinates, and any fallback reason. |
+| `/crime facility exit <id> show` | `2` or local mayor | Shows a permanent prison's release exit mode (`Automatic`, `Manual`, or `Manual fallback`), saved/effective coordinates, and any fallback reason. Accepts unique jail IDs or prefixes; rejects ambiguous IDs. |
+| `/crime facility exit <id> set here` | `3` or local mayor | Sets the prison's manual release point to your current feet position (`blockPosition()`), using the same server-side safety, distance (`<= 48` blocks), and jurisdiction checks as the Warden's Desk. Works while cells are occupied without moving inmates immediately. |
+| `/crime facility exit <id> set <x> <y> <z>` | `3` or local mayor | Sets the prison's manual release point to the given **feet coordinates** (supports standard relative coordinates such as `~ ~ ~`). |
+| `/crime facility exit <id> reset` | `3` or local mayor | Clears the manual release override and restores automatic cell/entrance release behavior immediately. |
 | `/crime facility assign <role> [pos]` | `3` | Assigns a civic `<role>` anchor at `<pos>` or aimed block. |
 | `/crime facility recognise [pos]` | `3` | Scans a Townstead building at `<pos>` to adopt matching roles automatically. |
 | `/crime facility remove <id>` | `3` | Removes a custom civic facility anchor by ID. |
@@ -175,9 +195,9 @@ Administrative lifecycle inspection, non-destructive dismissal (`Resolution.DISM
 | `/crime facility locate <id>` | 2 | Reports the dimension and entrance. |
 | `/crime facility scan <id>` | 2 | Preview a loaded player-built or MCA jail without changing locks or cells. |
 | `/crime facility repair <id>` | 3 | Preview additions and repairs. Use the returned full ID and single-use command within 1,200 game ticks. No block reconstruction. |
-| `/crime facility restore <id>` | 3 | Validate a retired site in this dimension and reopen its original ID if safe. |
+| `/crime facility restore <id>` | 3 | Re-validate a retired site in this dimension (pruning only expired reservations/transfers, checking live cell health, upgrading legacy slots, and enforcing holds/overlaps/primary priority/protection) and reopen its original ID in place. Returns the exact blocker and guidance on refusal. |
 | `/crime facility delete <id>` | 3 | Preview permanent removal of an empty retired registration. Use `delete <full-uuid> confirm <token>` within 1,200 ticks or `delete <id> cancel`. |
-| `/crime facility priority <id> <primary \| secondary \| overflow \| inactive>` | 3 | Set admission priority. Demote an existing primary before promoting another. |
+| `/crime facility priority <id> <primary \| secondary \| overflow \| inactive>` | 3 | Set admission priority on active or retired prisons (still rejecting building/draining prisons or competing active primaries). Use this on a retired former primary before restoring it beside an active primary. |
 | `/crime facility drain <id> <start \| cancel>` | 3 | Close new intake and retire on a maintenance pass after holds clear. Cancel while still draining. |
 | `/crime facility policy [policy]` | `2` / `3` | Reads (`2`) or sets (`3`) the world's `JailProvisioning` policy (`legacy_temporary`, `prefer_permanent`, `permanent_only`). |
 | `/crime facility autocommission [on \| off]` | `2` / `3` | Reads (`2`) or toggles (`3`) automatic permanent jail commissioning for settlements (`off` halts queued/new automatic builds cleanly). |

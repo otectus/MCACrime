@@ -40,6 +40,33 @@ public record CrimeResolutionEntry(long revision, Resolution resolution, Resourc
         revision = Math.max(0L, revision);
     }
 
+    /** The sentence this step closed the case under, from its context or from the older dedupe-key form. */
+    public java.util.Optional<UUID> sentence() {
+        String named = context.get(CrimeContext.SENTENCE_ID);
+        if (named == null) {
+            int colon = dedupeKey.indexOf(':');
+            String kind = colon < 0 ? "" : dedupeKey.substring(0, colon);
+            if (!kind.equals("served") && !kind.equals("bail")) {
+                return java.util.Optional.empty();
+            }
+            named = dedupeKey.substring(colon + 1);
+        }
+        try {
+            return java.util.Optional.of(UUID.fromString(named));
+        } catch (IllegalArgumentException notAnId) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    /** The same step, naming the sentence it closed the case under. */
+    CrimeResolutionEntry withSentence(UUID sentence) {
+        // First in, so the bound on context entries can never be what drops it.
+        Map<String, String> named = new LinkedHashMap<>();
+        named.put(CrimeContext.SENTENCE_ID, sentence.toString());
+        context.forEach(named::putIfAbsent);
+        return new CrimeResolutionEntry(revision, resolution, source, dedupeKey, gameTime, actorId, named);
+    }
+
     private static String truncate(String raw, int max) {
         return raw.length() <= max ? raw : raw.substring(0, max);
     }

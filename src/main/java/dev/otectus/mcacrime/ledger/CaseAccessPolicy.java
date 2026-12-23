@@ -122,6 +122,7 @@ public final class CaseAccessPolicy {
             long fineAmount,
             String fineText,
             long remainingJailTicks,
+            String pauseKey,
             boolean hasWarrant,
             boolean investigationClosed,
             boolean archived,
@@ -138,6 +139,7 @@ public final class CaseAccessPolicy {
             custodyStatusKey = clip(custodyStatusKey, 32);
             facilityName = clip(facilityName, 64);
             fineText = clip(fineText, 64);
+            pauseKey = clip(pauseKey, MAX_PAUSE_KEY);
             ownStatement = clip(ownStatement, 256);
             ownEvidenceLines = ownEvidenceLines == null ? List.of()
                     : ownEvidenceLines.stream().limit(MAX_EVIDENCE_LINES).map(s -> clip(s, 160)).toList();
@@ -418,7 +420,7 @@ public final class CaseAccessPolicy {
         return new DetailView(record.id(), caseNum, label, record.type(), record.resolution(),
                 attributionKey, suspectDisplay, victimDisplay, landmarkHint,
                 custody.statusKey(), custody.facilityName(), record.timeCommitted(), identifiedAt,
-                fineAmt, fineText, custody.remainingTicks(), warranted, invClosed, archived,
+                fineAmt, fineText, custody.remainingTicks(), custody.pauseKey(), warranted, invClosed, archived,
                 ownStatement, ownEvidence, timeline);
     }
 
@@ -632,7 +634,29 @@ public final class CaseAccessPolicy {
         return record.victim() == null ? name : applyAnonymization(server, record.victim(), name, roles);
     }
 
-    private record CustodyProjection(String statusKey, String facilityName, long remainingTicks) {
+    /** The longest pause key a detail view carries. */
+    public static final int MAX_PAUSE_KEY = 16;
+
+    /** @param pauseKey why the sentence clock is standing still, or empty while it runs (1.0.4) */
+    private record CustodyProjection(String statusKey, String facilityName, long remainingTicks, String pauseKey) {
+        CustodyProjection(String statusKey, String facilityName, long remainingTicks) {
+            this(statusKey, facilityName, remainingTicks, "");
+        }
+    }
+
+    /**
+     * Why a jailed suspect's clock is not running. A villager's stops only for custody care; a player's stops while
+     * they are away, because a player serves online time, and while their cell is missing or damaged.
+     */
+    private static String pauseKey(@Nullable MinecraftServer server, CustodyRecord custody, @Nullable ServerPlayer online) {
+        if (!custody.isCaptivePlayer()) {
+            return custody.isInRecovery()
+                    ? dev.otectus.mcacrime.facility.CustodyCarePolicy.pauseKey(custody.getRecoveryReason()) : "";
+        }
+        if (server == null) {
+            return "";
+        }
+        return online == null ? "offline" : JailService.sentenceStalled(online) ? "cell" : "";
     }
 
     private static CustodyProjection projectCustody(MinecraftServer server, CrimeWorldData data, CrimeRecord record,
@@ -659,13 +683,12 @@ public final class CaseAccessPolicy {
                                 .filter(PermanentJail::active).map(PermanentJail::name).orElse("")
                         : "";
                 long ticks = custody.getRemainingJailTicks();
-                if (ticks <= 0L && server != null) {
-                    ServerPlayer sp = server.getPlayerList().getPlayer(record.offender());
-                    if (sp != null) {
-                        ticks = JailService.remainingTicks(sp);
-                    }
+                ServerPlayer online = server == null ? null : server.getPlayerList().getPlayer(record.offender());
+                if (online != null) {
+                    // A player's term runs on their own data. The custody row can hold an older copy of it.
+                    ticks = JailService.remainingTicks(online);
                 }
-                return new CustodyProjection("imprisoned", facility, ticks);
+                return new CustodyProjection("imprisoned", facility, ticks, pauseKey(server, custody, online));
             }
             return new CustodyProjection("apprehended", "", 0L);
         }

@@ -458,9 +458,12 @@ public final class IncidentService {
             }
         }
         if (victim != null) {
-            dev.otectus.mcacrime.compat.MobCompatibilityBridge.character(victim)
-                    .filter(character -> character.activeBody(victim))
-                    .ifPresent(character -> context.put("character", character.identity().toString()));
+            UUID canonical = dev.otectus.mcacrime.compat.CanonicalActorIds.of(victim);
+            if (!canonical.equals(victim.getUUID())
+                    || dev.otectus.mcacrime.compat.MobCompatibilityBridge.character(victim)
+                            .filter(character -> character.activeBody(victim)).isPresent()) {
+                context.put("character", canonical.toString());
+            }
         }
         return new CrimeRecord(id, offender.getUUID(), victim == null ? null : victim.getUUID(), crimeId,
                 village, community, witnesses.witnessed(), witnesses.witnessIds(), level.getGameTime(),

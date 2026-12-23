@@ -61,6 +61,22 @@ public final class GuardEnforcement {
     private static final java.util.Map<java.util.UUID, WalkOrder> ORDERS =
             new java.util.concurrent.ConcurrentHashMap<>();
 
+    /**
+     * Distance threshold below MCA 7.8.5's 24-block REST-activity attack-target cutoff.
+     * Guards on {@code Activity.REST} outside this range approach via {@link #approach} first so MCA's
+     * {@code VillagerTasksMCA#shouldKeepAttackTarget} does not immediately clear {@code ATTACK_TARGET}.
+     */
+    static final double REST_COMBAT_ENGAGE_DISTANCE_SQR = 23.0D * 23.0D;
+
+    /**
+     * Pure decision helper for whether a guard should approach via navigation instead of writing
+     * {@code ATTACK_TARGET}, avoiding MCA 7.8.5 REST-range and unreachable-target thrashing.
+     */
+    public static boolean shouldApproachInsteadOfAttack(boolean restActivity, double distanceSqr,
+                                                        boolean unreachableTarget) {
+        return unreachableTarget || (restActivity && distanceSqr >= REST_COMBAT_ENGAGE_DISTANCE_SQR);
+    }
+
     private GuardEnforcement() {
     }
 
@@ -96,6 +112,7 @@ public final class GuardEnforcement {
         // world with no arrested thieves pays two empty-map checks for them.
         NpcCriminalPursuit.tick(server);
         NpcCustodyService.tick(server, interval);
+        dev.otectus.mcacrime.network.CaseViewSync.flush(server);
         // Bounty delivery rides the same scan for the same reason: it needs a guard near an outlaw,
         // which is precisely the thing this pass is already about (0.5.1).
         BountyService.tick(server);
@@ -256,6 +273,14 @@ public final class GuardEnforcement {
         for (LivingEntity guard : guards) {
             if (!byResponder.get(guard).mayPursue()) {
                 McaCompat.clearGuardTarget(guard, player);
+                continue;
+            }
+            boolean restActivity = guard instanceof net.minecraft.world.entity.Mob mob
+                    && mob.getBrain().isActive(net.minecraft.world.entity.schedule.Activity.REST);
+            boolean unreachable = McaCompat.isUnreachableCombatTarget(guard, player);
+            if (shouldApproachInsteadOfAttack(restActivity, guard.distanceToSqr(player), unreachable)) {
+                approach(guard, player);
+                targeted = true;
                 continue;
             }
             if (McaCompat.setGuardTarget(guard, player)) {
@@ -661,6 +686,7 @@ public final class GuardEnforcement {
         dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.clearRuntimeCaches();
         dev.otectus.mcacrime.state.world.CrimeMaintenanceSweep.reset();
         dev.otectus.mcacrime.command.AdminConfirmationService.clearAll();
+        dev.otectus.mcacrime.network.CaseViewSync.clear();
     }
 
     /** A direct victim/witness report gives nearby guards a bounded basis to challenge this player. */

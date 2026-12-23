@@ -143,13 +143,22 @@ public final class TownsteadDialogueBridge {
      */
     public static void onScreenRemoved(Screen screen) {
         if (!TownsteadDialogueState.consumeExternalClose(screen)) {
+            TownsteadDialogueState.forgetHud(screen);
             return; // an ordinary close: Townstead's own logic is correct and is left alone
         }
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.options != null) {
+        Screen next = minecraft.screen;
+        boolean nestedDialogue = (next != null && next != screen && isDialogueScreen(next))
+                || TownsteadDialogueState.hasOtherActiveDialogue(screen);
+        java.util.Optional<Boolean> originalHud = TownsteadDialogueState.takeOriginalHud(screen);
+        if (nestedDialogue) {
+            if (next != null && next != screen && isDialogueScreen(next) && originalHud.isPresent()) {
+                TownsteadDialogueState.rememberHud(next, originalHud.get());
+            }
+        } else if (minecraft.options != null) {
             // What the player had before the conversation, not "visible": a player who plays with the HUD
             // hidden must not have it switched on by a Law button.
-            minecraft.options.hideGui = TownsteadDialogueState.takeOriginalHud(screen).orElse(false);
+            minecraft.options.hideGui = originalHud.orElse(false);
         }
         Object camera = readField(screen, CAMERA_FIELD);
         if (camera != null) {
@@ -157,6 +166,10 @@ public final class TownsteadDialogueBridge {
         }
         invokeBoolean(screen, SEND_STATE, false);
         writeBoolean(screen, USER_CLOSE_FIELD, true);
+    }
+
+    private static boolean isDialogueScreen(@Nullable Screen screen) {
+        return screen != null && screen.getClass().getName().endsWith(".RpgDialogueScreen");
     }
 
     /**

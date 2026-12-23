@@ -1,0 +1,17 @@
+// Test-only mod compiled against the NeoForge/Mojang production namespace.
+allprojects {
+    afterEvaluate {
+        sourceSets {
+            docketRuntime {
+                java.srcDir 'tools/docket/java'
+                compileClasspath = sourceSets.main.compileClasspath + sourceSets.main.output
+            }
+        }
+        tasks.register('docketRuntimeJar', Jar) {
+            dependsOn tasks.named('docketRuntimeClasses')
+            archiveBaseName = 'crime-docket-checks'
+            from sourceSets.docketRuntime.output
+            from('tools/docket/resources')
+        }
+    }
+}

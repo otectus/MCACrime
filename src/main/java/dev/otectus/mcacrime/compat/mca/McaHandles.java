@@ -71,6 +71,39 @@ public final class McaHandles {
     private static final MethodHandle H_SET_ARMOR_WEAR = R.handle(McaBinding.VILLAGER_BRAIN_SET_ARMOR_WEAR);
     private static final MethodHandle H_IS_PANICKING = R.handle(McaBinding.VILLAGER_BRAIN_IS_PANICKING);
     private static final MethodHandle H_DOMINANT_SLOT = R.handle(McaBinding.VILLAGER_LIKE_GET_DOMINANT_SLOT);
+    private static final MethodHandle H_GET_TRAITS = R.handle(McaBinding.VILLAGER_LIKE_GET_TRAITS);
+    private static final MethodHandle H_HAS_TRAIT_NAME = R.handle(McaBinding.TRAITS_HAS_TRAIT_NAME);
+    private static final MethodHandle H_VILLAGE_MANAGER_UNREADABLE = R.handle(McaBinding.VILLAGE_MANAGER_UNREADABLE);
+    private static final MethodHandle H_UNREACHABLE_COMBAT_CONTAINS = R.handle(McaBinding.UNREACHABLE_COMBAT_CONTAINS);
+
+    /** Whether {@code entity} carries the named MCA trait (e.g. {@code "athletic"}), safe-false when unbound. */
+    public static boolean hasTrait(Object entity, String traitName) {
+        if (!isVillagerLike(entity) || traitName == null || traitName.isBlank()
+                || !R.has(McaBinding.VILLAGER_LIKE_GET_TRAITS) || !R.has(McaBinding.TRAITS_HAS_TRAIT_NAME)) {
+            return false;
+        }
+        Object traits = ref(H_GET_TRAITS, entity);
+        if (traits == null) {
+            return false;
+        }
+        try {
+            return (boolean) H_HAS_TRAIT_NAME.invoke(traits, traitName);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** True when MCA 7.8.5+ has marked {@code target} as an unreachable combat target for {@code guard}. */
+    public static boolean isUnreachableCombatTarget(Object guard, Object target) {
+        if (!isVillager(guard) || target == null || !R.has(McaBinding.UNREACHABLE_COMBAT_CONTAINS)) {
+            return false;
+        }
+        try {
+            return (boolean) H_UNREACHABLE_COMBAT_CONTAINS.invoke(guard, target);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
 
     public static String personalityName(Object entity) {
         return isVillager(entity) ? personalityNameFromValue(ref(H_PERSONALITY, ref(H_BRAIN, entity))) : null;
@@ -311,6 +344,28 @@ public final class McaHandles {
     /** Whether everything a village's geometry needs bound, as a unit. */
     public static boolean villageGeometryAvailable() {
         return available() && R.capabilityMissing(McaBinding.VILLAGE_GEOMETRY_CAPABILITY).isEmpty();
+    }
+
+    /**
+     * Whether MCA's {@code VillageManager} is reachable and readable for {@code serverLevel}.
+     * False when MCA is absent, the manager cannot be obtained, or MCA 7.8.5+ flags unreadable saved data.
+     */
+    public static boolean villageManagerReadable(Object serverLevel) {
+        if (serverLevel == null || !R.has(McaBinding.VILLAGE_MANAGER_GET)) {
+            return false;
+        }
+        try {
+            Object manager = H_VILLAGE_MANAGER.invoke(serverLevel);
+            if (manager == null) {
+                return false;
+            }
+            if (R.has(McaBinding.VILLAGE_MANAGER_UNREADABLE)) {
+                return !(boolean) H_VILLAGE_MANAGER_UNREADABLE.invoke(manager);
+            }
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     /** The MCA village with this id in {@code serverLevel}, or null. */

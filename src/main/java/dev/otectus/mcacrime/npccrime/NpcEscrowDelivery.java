@@ -43,9 +43,17 @@ public final class NpcEscrowDelivery {
         counter = 0;
         CrimeWorldData data = CrimeWorldData.get(server);
         long now = server.overworld().getGameTime();
+        data.pruneRestoredPropertyReceipts(now, 72000L);
         int delivered = 0;
         for (UUID owner : deliverableOwners(data.propertyLotsView())) {
-            if (server.getPlayerList().getPlayer(owner) != null || data.isCaptive(owner)) {
+            if (data.isCaptive(owner)) {
+                continue;
+            }
+            net.minecraft.server.level.ServerPlayer onlinePlayer = server.getPlayerList().getPlayer(owner);
+            if (onlinePlayer != null) {
+                if (!dev.otectus.mcacrime.jail.JailService.isJailed(onlinePlayer)) {
+                    dev.otectus.mcacrime.engine.CrimeReconciler.deliverEscrow(onlinePlayer, server);
+                }
                 continue;
             }
             if (deliverVillager(server, data, owner, now) && ++delivered >= OWNERS_PER_PASS) {
@@ -86,34 +94,58 @@ public final class NpcEscrowDelivery {
     }
 
     private static boolean deliverVillager(MinecraftServer server, CrimeWorldData data, UUID owner, long now) {
+        net.minecraft.world.entity.LivingEntity villager = null;
         Container pockets = null;
         for (ServerLevel level : server.getAllLevels()) {
             Entity entity = level.getEntity(owner);
-            if (entity != null && McaCompat.isMcaVillager(entity)) {
-                pockets = McaCompat.villagerInventory(entity).orElse(null);
+            if (entity instanceof net.minecraft.world.entity.LivingEntity living && McaCompat.isMcaVillager(living)) {
+                villager = living;
+                pockets = McaCompat.villagerInventory(living).orElse(null);
                 break;
             }
         }
-        if (pockets == null) {
+        if (villager == null) {
             return false;
         }
+        net.minecraft.world.entity.LivingEntity target = villager;
         Container into = pockets;
-        PropertyEscrow.deliverPending(data, owner, lot -> handover(into, lot, server.registryAccess()), now);
+        PropertyEscrow.deliverPending(data, owner,
+                lot -> handover(server, target, into, lot, server.registryAccess(), now), now);
         return true;
     }
 
     /** Returns the exact remainder of one lot after putting what fits into {@code pockets}. */
     static PropertyLot handover(Container pockets, PropertyLot lot, net.minecraft.core.HolderLookup.Provider registries) {
-        if (!lot.hasStack() || lot.currency() > 0L) {
-            return lot; // currency has no place in a villager's inventory; it stays owed in escrow
+        return handover(null, null, pockets, lot, registries, 0L);
+    }
+
+    private static PropertyLot handover(@org.jetbrains.annotations.Nullable MinecraftServer server,
+                                        @org.jetbrains.annotations.Nullable net.minecraft.world.entity.LivingEntity villager,
+                                        @org.jetbrains.annotations.Nullable Container pockets, PropertyLot lot,
+                                        net.minecraft.core.HolderLookup.Provider registries, long now) {
+        CompoundTag stillOwed = lot.stackTag();
+        if (lot.hasStack() && pockets != null) {
+            ItemStack stack = lot.stack(registries);
+            if (!stack.isEmpty()) {
+                NpcCrimeDirector.insert(pockets, stack);
+                pockets.setChanged();
+                stillOwed = stack.isEmpty() ? null : (CompoundTag) stack.save(registries);
+            }
         }
-        ItemStack stack = lot.stack(registries);
-        if (stack.isEmpty()) {
+        long owedCurrency = lot.currency();
+        if (owedCurrency > 0L && server != null && villager != null) {
+            var profile = dev.otectus.mcacrime.memory.CrimeMemoryService.profile(server, villager, now / 24000L);
+            if (profile != null) {
+                int added = profile.purse().deposit((int) Math.min(Integer.MAX_VALUE, owedCurrency));
+                if (added > 0) {
+                    CrimeWorldData.get(server).setDirty();
+                    owedCurrency = Math.max(0L, owedCurrency - added);
+                }
+            }
+        }
+        if (java.util.Objects.equals(stillOwed, lot.stackTag()) && owedCurrency == lot.currency()) {
             return lot;
         }
-        NpcCrimeDirector.insert(pockets, stack);
-        pockets.setChanged();
-        CompoundTag stillOwed = stack.isEmpty() ? null : (CompoundTag) stack.save(registries);
-        return java.util.Objects.equals(stillOwed, lot.stackTag()) ? lot : lot.remaining(stillOwed, 0L);
+        return lot.remaining(stillOwed, owedCurrency);
     }
 }

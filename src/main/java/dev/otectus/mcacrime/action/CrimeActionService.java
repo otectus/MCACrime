@@ -143,12 +143,18 @@ public final class CrimeActionService {
         if (active != null && active.requestNonce().equals(nonce)) {
             return ActionResult.accepted("mcacrime.action.in_progress");
         }
+        if (!actor.getUUID().equals(targetId)
+                && !dev.otectus.mcacrime.enforcement.RestraintHandlers.permits(actor,
+                        dev.otectus.mcacrime.restraint.RestraintAction.INTERACT_ENTITY)) {
+            return ActionResult.rejected("mcacrime.arrest.restrained_denied");
+        }
         Entity entity = level.getEntity(targetId);
         if (!(entity instanceof LivingEntity target)) return ActionResult.rejected("mcacrime.action.target_gone");
         if (!actor.getUUID().equals(targetId)
                 && (!target.isAlive() || target.isRemoved()
                 || !level.dimension().location().equals(target.level().dimension().location())
-                || actor.distanceToSqr(target) > 25.0D || !actor.hasLineOfSight(target))) {
+                || actor.distanceToSqr(target) > 25.0D
+                || !CrimeTargetResolver.hasDirectLineOfSight(actor, target, false))) {
             return ActionResult.rejected("mcacrime.action.target_gone");
         }
         CrimeActionHandler handler = ActionHandlerRegistry.get(action);
@@ -200,12 +206,17 @@ public final class CrimeActionService {
         if (!actor.isAlive() || actor.isRemoved() || actor.isSpectator())
             return ActionResult.rejected("mcacrime.action.invalid_target");
         if (!ServerMutationGate.allows(actor.getServer())) return ActionResult.rejected("mcacrime.readonly");
+        if (!dev.otectus.mcacrime.enforcement.RestraintHandlers.permits(actor,
+                dev.otectus.mcacrime.restraint.RestraintAction.INTERACT_ENTITY)) {
+            return ActionResult.rejected("mcacrime.arrest.restrained_denied");
+        }
         if (target == null) return ActionResult.rejected("mcacrime.action.target_gone");
         // Identity: the entity this id resolves to in this level now, not a reference held from earlier.
         if (level.getEntity(target.getUUID()) != target) return ActionResult.rejected("mcacrime.action.target_gone");
         if (!contextualReachValid(actor.getUUID(), target.getUUID(), level.dimension().location(),
                 target.level().dimension().location(), actor.distanceToSqr(target),
-                actor.hasLineOfSight(target), target.isAlive() && !target.isRemoved())) {
+                CrimeTargetResolver.hasDirectLineOfSight(actor, target, false),
+                target.isAlive() && !target.isRemoved())) {
             return ActionResult.rejected("mcacrime.action.target_gone");
         }
         // A committed flow keeps its claim: an arrest, a mugging or a capture in progress owns these
@@ -290,6 +301,10 @@ public final class CrimeActionService {
         if (!(actor.level() instanceof ServerLevel level)) return false;
         if (actor.getUUID().equals(targetId)) return false;
         if (!dev.otectus.mcacrime.network.ActionValidation.actionable(actor)) return false;
+        if (!dev.otectus.mcacrime.enforcement.RestraintHandlers.permits(actor,
+                dev.otectus.mcacrime.restraint.RestraintAction.INTERACT_ENTITY)) {
+            return false;
+        }
         // Refused at the menu rather than at the action: offering choices that will all be rejected is
         // a worse experience than saying up front that nothing can be done this session.
         if (!ServerMutationGate.allows(actor.getServer())) return false;
@@ -301,7 +316,7 @@ public final class CrimeActionService {
                 || (target instanceof ServerPlayer sp && sp.isSpectator())
                 || !level.dimension().location().equals(target.level().dimension().location())
                 || actor.distanceToSqr(target) > 16.0D
-                || !actor.hasLineOfSight(target)) return false;
+                || !CrimeTargetResolver.hasDirectLineOfSight(actor, target, false)) return false;
         // Reconciliation must remain reachable with the weapon lowered, including while the
         // villager refuses ordinary conversation. The weapon requirement only filters coercion.
         boolean unarmed = McaCrimeConfig.COMMON.requireWeaponForCrimeMenu.get()

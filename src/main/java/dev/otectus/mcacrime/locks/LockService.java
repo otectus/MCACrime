@@ -1,13 +1,16 @@
 package dev.otectus.mcacrime.locks;
 
 import dev.otectus.mcacrime.state.world.CrimeWorldData;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 
 import org.jetbrains.annotations.Nullable;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,12 +53,89 @@ public final class LockService {
     @Nullable
     private static CrimeWorldData indexedStore;
 
+    private record ChunkIndex(CrimeWorldData store, Map<ResourceLocation, LongOpenHashSet> byDimension) {}
+    @Nullable
+    private static volatile ChunkIndex chunkIndex;
+    @Nullable
+    private static volatile MinecraftServer activeServer;
+
+    /**
+     * Lock-free O(1) check for whether any block lock exists in or bordering {@code pos}'s chunk.
+     * Border-adjacent chunks are also marked so double chests straddling a chunk boundary never miss.
+     */
+    public static boolean mayHaveLockInChunk(@Nullable Level level, @Nullable BlockPos pos) {
+        if (level == null || pos == null || level.isClientSide()) {
+            return false;
+        }
+        return mayHaveLockInChunk(data(level), level.dimension().location(), pos);
+    }
+
+    /** Pure store-backed overload of {@link #mayHaveLockInChunk(Level, BlockPos)}. */
+    public static boolean mayHaveLockInChunk(@Nullable CrimeWorldData data,
+                                             @Nullable ResourceLocation dimension,
+                                             @Nullable BlockPos pos) {
+        if (data == null || dimension == null || pos == null || !data.hasLocks()) {
+            return false;
+        }
+        ChunkIndex idx = chunkIndex;
+        if (idx == null || idx.store() != data) {
+            idx = buildChunkIndex(data);
+            chunkIndex = idx;
+        }
+        LongOpenHashSet chunks = idx.byDimension().get(dimension);
+        return chunks != null && chunks.contains(ChunkPos.asLong(pos.getX() >> 4, pos.getZ() >> 4));
+    }
+
+    private static ChunkIndex buildChunkIndex(CrimeWorldData data) {
+        Map<ResourceLocation, LongOpenHashSet> byDim = new HashMap<>();
+        for (LockRecord record : data.locks()) {
+            LockTarget target = record.target();
+            if (target.kind() != LockTarget.Kind.BLOCK || target.dimension() == null || target.pos() == null) {
+                continue;
+            }
+            LongOpenHashSet set = byDim.computeIfAbsent(target.dimension(), ignored -> new LongOpenHashSet());
+            BlockPos p = target.pos();
+            int cx = p.getX() >> 4;
+            int cz = p.getZ() >> 4;
+            set.add(ChunkPos.asLong(cx, cz));
+            int lx = p.getX() & 15;
+            int lz = p.getZ() & 15;
+            if (lx == 0) set.add(ChunkPos.asLong(cx - 1, cz));
+            else if (lx == 15) set.add(ChunkPos.asLong(cx + 1, cz));
+            if (lz == 0) set.add(ChunkPos.asLong(cx, cz - 1));
+            else if (lz == 15) set.add(ChunkPos.asLong(cx, cz + 1));
+        }
+        return new ChunkIndex(data, byDim);
+    }
+
+    private static void invalidateCapabilitiesFor(@Nullable LockTarget target) {
+        MinecraftServer server = activeServer;
+        if (server == null || target == null || target.kind() != LockTarget.Kind.BLOCK
+                || target.dimension() == null || target.pos() == null) {
+            return;
+        }
+        ServerLevel level = dev.otectus.mcacrime.jail.JailService.resolveLevel(server, target.dimension());
+        if (level == null || !level.isLoaded(target.pos())) {
+            return;
+        }
+        BlockPos pos = target.pos();
+        level.invalidateCapabilities(pos);
+        BlockPos partner = LockTargetNormalizer.partner(level, pos);
+        if (partner != null && level.isLoaded(partner)) {
+            level.invalidateCapabilities(partner);
+        }
+    }
+
     // --- lookup ------------------------------------------------------------------------------------
 
     /** The store, or null off a server. */
     @Nullable
     public static CrimeWorldData data(@Nullable MinecraftServer server) {
-        return server == null ? null : CrimeWorldData.get(server);
+        if (server == null) {
+            return null;
+        }
+        activeServer = server;
+        return CrimeWorldData.get(server);
     }
 
     /** The store behind a level, or null on a client level. */
@@ -64,6 +144,7 @@ public final class LockService {
         if (!(level instanceof ServerLevel server)) {
             return null;
         }
+        activeServer = server.getServer();
         return CrimeWorldData.get(server.getServer());
     }
 
@@ -80,7 +161,8 @@ public final class LockService {
      */
     public static Optional<LockRecord> at(@Nullable CrimeWorldData data, @Nullable Level level,
                                           @Nullable ResourceLocation dimension, @Nullable BlockPos pos) {
-        if (data == null || dimension == null || pos == null) {
+        if (data == null || dimension == null || pos == null || !data.hasLocks()
+                || !mayHaveLockInChunk(data, dimension, pos)) {
             return Optional.empty();
         }
         BlockPos partner = LockTargetNormalizer.partner(level, pos);
@@ -107,7 +189,7 @@ public final class LockService {
 
     /** The lock on an already-canonical target. */
     public static Optional<LockRecord> at(@Nullable CrimeWorldData data, @Nullable LockTarget target) {
-        if (data == null || target == null || !target.present()) {
+        if (data == null || target == null || !target.present() || !data.hasLocks()) {
             return Optional.empty();
         }
         String key = key(target);
@@ -167,6 +249,7 @@ public final class LockService {
             return Optional.empty();
         }
         invalidate();
+        invalidateCapabilitiesFor(target);
         return Optional.of(lock);
     }
 
@@ -206,10 +289,15 @@ public final class LockService {
 
     /** Commits a changed record. Every mutator routes through this one write. */
     private static Optional<LockRecord> commit(@Nullable CrimeWorldData data, @Nullable LockRecord lock) {
+        LockRecord previous = data == null || lock == null ? null : data.lock(lock.lockId());
         if (data == null || lock == null || !data.putLock(lock)) {
             return Optional.empty();
         }
         invalidate();
+        if (previous != null) {
+            invalidateCapabilitiesFor(previous.target());
+        }
+        invalidateCapabilitiesFor(lock.target());
         return Optional.of(lock);
     }
 
@@ -322,10 +410,14 @@ public final class LockService {
 
     /** Drops a lock row entirely. Operator recovery only. */
     public static boolean forget(@Nullable CrimeWorldData data, @Nullable UUID lockId) {
+        LockRecord previous = data == null ? null : data.lock(lockId);
         if (data == null || !data.removeLock(lockId)) {
             return false;
         }
         invalidate();
+        if (previous != null) {
+            invalidateCapabilitiesFor(previous.target());
+        }
         return true;
     }
 
@@ -350,11 +442,13 @@ public final class LockService {
 
     /** Drops the position index on server shutdown. */
     public static void clearRuntime() {
+        activeServer = null;
         invalidate();
     }
 
     /** Drops the position index. Called on every mutation, and safe to call at any time. */
     public static void invalidate() {
+        chunkIndex = null;
         synchronized (INDEX) {
             INDEX.clear();
             indexedStore = null;

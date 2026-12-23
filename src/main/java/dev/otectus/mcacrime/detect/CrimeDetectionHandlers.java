@@ -14,6 +14,7 @@ import dev.otectus.mcacrime.mug.MuggingService;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
+import net.neoforged.neoforge.event.entity.living.LivingConversionEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
@@ -143,6 +144,53 @@ public final class CrimeDetectionHandlers {
         }
         for (CustodyRecord held : CustodyRegistry.byOwner(server, dead)) {
             CustodyService.release(server, held.getCaptive(), CustodyReleaseReason.CAPTOR_GONE);
+        }
+        dev.otectus.mcacrime.captivity.DetainedMarker.clear(victim);
+    }
+
+    /**
+     * Releases restraints, tethers, detentions, custody, holding cells, and staffing roles when an
+     * entity converts (e.g. villager <-> zombie villager), since vanilla spawns a brand-new UUID
+     * without firing {@link LivingDeathEvent} (CR-007, XM-007).
+     */
+    @SubscribeEvent
+    public static void onLivingConversion(LivingConversionEvent.Post event) {
+        LivingEntity original = event.getEntity();
+        if (!(original.level() instanceof ServerLevel level)) {
+            return;
+        }
+        var server = level.getServer();
+        var oldId = original.getUUID();
+        SessionRegistry.server().cancelForActor(oldId, SessionCancelCause.TARGET_REMOVED);
+        SessionRegistry.server().cancelForTarget(oldId, SessionCancelCause.TARGET_REMOVED);
+        ActionSessionManager.clearFor(oldId, CancelReason.TARGET_GONE);
+        dev.otectus.mcacrime.ai.CrimeReactionService.clear(level, oldId);
+        if (CustodyRegistry.isCaptive(server, oldId)) {
+            CustodyService.release(server, oldId, CustodyReleaseReason.CAPTIVE_DIED);
+        }
+        for (CustodyRecord held : CustodyRegistry.byOwner(server, oldId)) {
+            CustodyService.release(server, held.getCaptive(), CustodyReleaseReason.CAPTOR_GONE);
+        }
+        var data = dev.otectus.mcacrime.state.world.CrimeWorldData.get(server);
+        dev.otectus.mcacrime.detention.DetentionService.releaseSubject(server, data, oldId,
+                dev.otectus.mcacrime.detention.DetentionService.ReleaseReason.OCCUPANT_DIED);
+        dev.otectus.mcacrime.tether.TetherService.detachAll(server, oldId,
+                dev.otectus.mcacrime.tether.TetherService.DetachReason.SUBJECT_DIED);
+        dev.otectus.mcacrime.tether.TetherService.detachHeldBy(server, oldId,
+                dev.otectus.mcacrime.tether.TetherService.DetachReason.HOLDER_LOST);
+        if (data.removePhysicalRestraint(oldId)) {
+            dev.otectus.mcacrime.restraint.RestraintSyncService.broadcastRemoval(server, oldId);
+        }
+        dev.otectus.mcacrime.jail.HoldingCellService.dismantle(server, oldId);
+        data.removeRansom(oldId);
+        if (original instanceof net.minecraft.world.entity.npc.Villager villager) {
+            dev.otectus.mcacrime.facility.PrisonStaffing.died(villager);
+        }
+        dev.otectus.mcacrime.facility.JailerDuty.died(oldId);
+        dev.otectus.mcacrime.job.ThiefOccupationLifecycle.onDeath(server, oldId);
+        dev.otectus.mcacrime.captivity.DetainedMarker.clear(original);
+        if (event.getOutcome() != null) {
+            dev.otectus.mcacrime.captivity.DetainedMarker.clear(event.getOutcome());
         }
     }
 

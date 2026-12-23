@@ -287,6 +287,14 @@ public final class LockInteractions {
             return InteractionResult.PASS;
         }
         boolean locking = !lock.locked();
+        if (locking) {
+            String foreign = dev.otectus.mcacrime.compat.LocksReforgedBridge.refusalForNewLock(
+                    level, lock.target());
+            if (foreign != null) {
+                player.displayClientMessage(Component.translatable(foreign), true);
+                return InteractionResult.FAIL;
+            }
+        }
         if (LockService.setLocked(data, lock.lockId(), locking).isEmpty()) {
             return InteractionResult.FAIL;
         }

@@ -92,7 +92,7 @@ public final class MemoryInteractionHandler {
         if (ApologyClaimLedger.isCompanionPath(player.getUUID(), villager.getUUID(), now)) {
             return true;
         }
-        var memories = VictimMemoryService.memories(player.getServer(), villager.getUUID(), player.getUUID());
+        var memories = VictimMemoryService.memories(player.getServer(), villager, player.getUUID());
         if (memories.isEmpty()) return false;
 
         var decision = ApologyInteractionPolicy.route(facts(eventCanceled, player, villager, now, true));
@@ -117,7 +117,7 @@ public final class MemoryInteractionHandler {
         if (dev.otectus.mcacrime.detect.EntitySelectors.isResponder(villager)) return false;
         // 0.7.7: the gate reads the apology flag. Before, fear and anger alone refused, so an accepted
         // apology for one punch still cancelled every later click.
-        var gate = VictimMemoryService.conversation(player.getServer(), villager.getUUID(), player.getUUID());
+        var gate = VictimMemoryService.conversation(player.getServer(), villager, player.getUUID());
         if (gate.allows() || gate.deciding() == null) return false;
         if (hand != InteractionHand.MAIN_HAND) return true;
         VictimCrimeMemory strongest = gate.deciding();
@@ -144,7 +144,7 @@ public final class MemoryInteractionHandler {
             // in — and never "they have no history with you". The how-to hint is only for a click that
             // was not the apology gesture at all; a gesture that was refused already said why.
             String message = refusalMessage(reasonKey, decision.route(),
-                    VictimMemoryService.apologyStatus(player.getServer(), villager.getUUID(), player.getUUID(), now),
+                    VictimMemoryService.apologyStatus(player.getServer(), villager, player.getUUID(), now),
                     McaCrimeConfig.COMMON.emptyHandApologyMode.get());
             if (message != null) player.sendSystemMessage(Component.translatable(message));
         }
@@ -215,7 +215,7 @@ public final class MemoryInteractionHandler {
                 villager.isAlive() && !villager.isRemoved(),
                 !McaCompat.isVillagerSleeping(villager),
                 hasGrievance,
-                VictimMemoryService.apologyStatus(player.getServer(), villager.getUUID(), player.getUUID(), now),
+                VictimMemoryService.apologyStatus(player.getServer(), villager, player.getUUID(), now),
                 competingFlow,
                 activeThreat,
                 McaCrimeConfig.COMMON.emptyHandApologyMode.get());

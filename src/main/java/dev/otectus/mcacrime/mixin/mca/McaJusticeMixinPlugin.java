@@ -49,6 +49,12 @@ public final class McaJusticeMixinPlugin implements IMixinConfigPlugin, Opcodes 
     public static final String BOUNTY_BRAIN_GUARD = "VillagerEntityMCA#refreshBrain";
     /** Marker added to {@link #APPLIED} when the bounty-guard pardon suppression was applied. */
     public static final String BOUNTY_PARDON_GUARD = "VillagerEntityMCA#pardonPlayers";
+    /** Marker added to {@link #APPLIED} when {@code Residency#setWorkplace} was wrapped against Mask Stations. */
+    public static final String WORKPLACE_MASK_GUARD = "Residency#setWorkplace";
+    private static final String OCCUPATION_POLICY = "dev/otectus/mcacrime/job/NativeOccupationPolicy";
+    private static final String VILLAGER_PROFESSION = "net/minecraft/world/entity/npc/VillagerProfession";
+    private static final String PREDICATE_DESC = "Ljava/util/function/Predicate;";
+    private static final String SET_WORKPLACE_DESC = "(Lnet/minecraft/server/level/ServerPlayer;)V";
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("mcacrime-native-justice");
     public static final Set<String> DEGRADED = Collections.synchronizedSet(new HashSet<>());
     public static final Set<String> APPLIED = Collections.synchronizedSet(new HashSet<>());
@@ -118,6 +124,35 @@ public final class McaJusticeMixinPlugin implements IMixinConfigPlugin, Opcodes 
                 && node.methods.stream().anyMatch(m -> m.name.equals("sendMail") && m.desc.equals("(L" + node.name + "$Letter;)V"))
                 && node.methods.stream().anyMatch(m -> m.name.equals("getMail") && m.desc.equals("()Lnet/minecraft/world/item/ItemStack;"))
                 && node.methods.stream().anyMatch(m -> mailSave(m));
+        if (node.name.endsWith("/entity/ai/Residency")) {
+            return node.methods.stream().anyMatch(McaJusticeMixinPlugin::workplaceSite);
+        }
+        return false;
+    }
+    private static boolean workplaceSite(MethodNode method) {
+        return (method.access & (ACC_STATIC | ACC_ABSTRACT | ACC_SYNTHETIC)) == 0
+                && method.name.equals("setWorkplace") && method.desc.equals(SET_WORKPLACE_DESC);
+    }
+    private static boolean isWorkplaceJobPredicateSource(AbstractInsnNode insn) {
+        if (insn instanceof FieldInsnNode field && field.getOpcode() == GETSTATIC
+                && VILLAGER_PROFESSION.equals(field.owner)
+                && PREDICATE_DESC.equals(field.desc)
+                && "ALL_ACQUIRABLE_JOBS".equals(field.name)) {
+            return true;
+        }
+        return insn instanceof MethodInsnNode call && call.getOpcode() == INVOKEVIRTUAL
+                && VILLAGER_PROFESSION.equals(call.owner)
+                && "()Ljava/util/function/Predicate;".equals(call.desc)
+                && "acquirableJobSite".equals(call.name);
+    }
+    public static boolean workplaceMaskGuardSite(ClassNode node) {
+        if (!node.name.endsWith("/entity/ai/Residency")) return false;
+        for (MethodNode m : node.methods) {
+            if (!workplaceSite(m)) continue;
+            for (var insn : m.instructions.toArray()) {
+                if (isWorkplaceJobPredicateSource(insn)) return true;
+            }
+        }
         return false;
     }
     private static boolean mailConstructor(MethodNode method) {
@@ -171,10 +206,12 @@ public final class McaJusticeMixinPlugin implements IMixinConfigPlugin, Opcodes 
                 && node.methods.stream().anyMatch(McaJusticeMixinPlugin::refreshBrainSite);
         boolean pardonGuard = node.name.endsWith("/VillagerEntityMCA")
                 && node.methods.stream().anyMatch(McaJusticeMixinPlugin::pardonSite);
+        boolean workplaceGuard = workplaceMaskGuardSite(node);
         transform(node); APPLIED.add(target.substring(target.lastIndexOf('.') + 1));
         if (guardAlert) APPLIED.add(GUARD_ALERT);
         if (brainGuard) APPLIED.add(BOUNTY_BRAIN_GUARD);
         if (pardonGuard) APPLIED.add(BOUNTY_PARDON_GUARD);
+        if (workplaceGuard) APPLIED.add(WORKPLACE_MASK_GUARD);
     }
     /** Whether this villager class has the friend test the guard-alert hook needs (0.7.7 legacy or 7.8.0+). */
     public static boolean guardAlertSite(ClassNode node) {
@@ -218,6 +255,13 @@ public final class McaJusticeMixinPlugin implements IMixinConfigPlugin, Opcodes 
                     wrapRefreshBrain(node, method);
                 } else if (pardonSite(method)) {
                     wrapPardon(node, method);
+                }
+            } else if (node.name.endsWith("/entity/ai/Residency") && workplaceSite(method)) {
+                for (var insn : method.instructions.toArray()) {
+                    if (isWorkplaceJobPredicateSource(insn)) {
+                        method.instructions.insert(insn, new MethodInsnNode(INVOKESTATIC, OCCUPATION_POLICY,
+                                "excludingMaskStation", "(" + PREDICATE_DESC + ")" + PREDICATE_DESC, false));
+                    }
                 }
             } else if (node.name.endsWith("/PlayerSaveData")) {
                 if (mailSave(method)) {

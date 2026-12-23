@@ -148,16 +148,6 @@ configurations.create('locksPublishedProbe') { transitive = false }
 dependencies {
     locksPublishedProbe 'curse.maven:locks-reforged-1467684:9400848'
 
-    // Native menu adapter only. The real Locks mod owns its classes at runtime.
-    def locksClasses = file(project.findProperty('locksClasses') ?: "${projectDir}/../../LocksReforged/neoforge-1.21.1/build/classes/java/main")
-    if (locksClasses.exists()) {
-        compileOnly files(locksClasses)
-    } else if (project.hasProperty('requireLocks')) {
-        throw new GradleException("Locks Reforged classes missing at ${locksClasses}; build its NeoForge port first.")
-    } else {
-        sourceSets.main.java { exclude 'dev/otectus/mcacrime/compat/locksreforged/CuffLockPickingMenu.java' }
-        logger.warn('Building without the native cuff adapter; set -PrequireLocks=true for a release build.')
-    }
     // Opt-in integration runs exercise the actual optional mod; it never enters the production jar.
     if (project.hasProperty('locksRuntimeJar')) {
         def locksRuntime = file(project.property('locksRuntimeJar'))

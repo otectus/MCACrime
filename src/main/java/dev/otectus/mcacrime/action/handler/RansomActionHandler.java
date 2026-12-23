@@ -23,7 +23,8 @@ public final class RansomActionHandler implements CrimeActionHandler {
 
     @Override
     public ActionAvailability evaluate(CrimeActor actor, LivingEntity target, ServerLevel level, long now) {
-        return CustodyRegistry.isActiveKidnapperOf(level.getServer(), actor.id(), target.getUUID())
+        return dev.otectus.mcacrime.restraint.RestraintService.hostileTargetPermitted(target)
+                && CustodyRegistry.isActiveKidnapperOf(level.getServer(), actor.id(), target.getUUID())
                 ? ActionAvailability.available() : ActionAvailability.hidden("mcacrime.ransom.notholding");
     }
 

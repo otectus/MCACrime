@@ -30,7 +30,7 @@ public final class JusticeDialogue {
     private static boolean available(ServerPlayer player, Mob speaker) {
         return speaker.isAlive() && !speaker.isBaby()
                 && player.distanceToSqr(speaker) <= 36 && player.hasLineOfSight(speaker)
-                && !speaker.isNoAi() && speaker.getTarget() == null
+                && !speaker.isNoAi() && McaCompat.getActiveAttackTarget(speaker).isEmpty()
                 && !CrimeWorldData.get(player.serverLevel().getServer()).isCaptive(speaker.getUUID())
                 && (speaker instanceof Villager && McaCompat.isMcaVillager(speaker)
                     && McaCompat.isAdultVillager(speaker) && MobCompatibilityBridge.availableResident(speaker)

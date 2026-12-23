@@ -2,6 +2,7 @@ package dev.otectus.mcacrime.gametest;
 
 import com.mojang.authlib.GameProfile;
 import dev.otectus.mcacrime.McaCrime;
+import dev.otectus.mcacrime.facility.SettlementRecord;
 import dev.otectus.mcacrime.McaCrimeConfig;
 import dev.otectus.mcacrime.block.CrimeBlocks;
 import dev.otectus.mcacrime.captivity.CaptureCommitResult;
@@ -308,6 +309,7 @@ public final class CustodyPolicyGameTests {
         UUID p1 = UUID.randomUUID();
         UUID p2 = UUID.randomUUID();
         UUID p3 = UUID.randomUUID();
+        SettlementRecord queued = null;
 
         try {
             store.setPolicy(JailProvisioning.PREFER_PERMANENT);
@@ -366,6 +368,11 @@ public final class CustodyPolicyGameTests {
                         "Command /crime facility autocommission on must enable autocommission");
                 helper.assertTrue(dispatcher.execute("crime facility autocommission off", src) == 0 && !store.autoCommission(),
                         "Command /crime facility autocommission off must disable autocommission");
+                // Something to queue. In a new world there is no settlement yet, and an empty batch is not active.
+                queued = new SettlementRecord("mcacrime:policy_test", McaCrime.id("policy_test"), null, null, "test",
+                        "", SettlementRecord.ElevationMode.SURFACE, false, false, null, base, base, base, -1, "",
+                        SettlementRecord.Status.PENDING, "", 0L, 0, 0, null, level.getGameTime(), level.getGameTime());
+                helper.assertTrue(store.putSettlement(queued), "The test settlement must be stored");
                 helper.assertTrue(dispatcher.execute("crime facility backfill preview", src) >= 0,
                         "Command /crime facility backfill preview must succeed");
                 helper.assertTrue(dispatcher.execute("crime facility backfill start", src) > 0,
@@ -381,6 +388,9 @@ public final class CustodyPolicyGameTests {
             store.remove(jail.id());
             store.setPolicy(oldPolicy);
             store.setAutoCommission(oldAuto);
+            if (queued != null) {
+                store.putSettlement(queued.withStatus(SettlementRecord.Status.EXCLUDED, "test", 0L, level.getGameTime()));
+            }
             store.setBackfillActive(oldBackfill);
             McaCrimeConfig.COMMON.emergencyTemporaryFallback.set(oldEmergency);
             McaCrimeConfig.COMMON.buildHoldingCell.set(oldBuildHolding);

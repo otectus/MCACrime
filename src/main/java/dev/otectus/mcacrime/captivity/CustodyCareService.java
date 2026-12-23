@@ -86,9 +86,15 @@ public final class CustodyCareService {
      */
     public static Result tick(@Nullable ServerLevel level, @Nullable CrimeWorldData data,
                               @Nullable CustodyRecord record, @Nullable LivingEntity prisoner) {
-        if (level == null || data == null || record == null || prisoner == null
+        if (level == null || data == null || record == null
                 || record.isCaptivePlayer() || !record.isLawful()) {
             return Result.SKIPPED;
+        }
+        if (prisoner == null) {
+            // Nobody to look at. A pause waits for them, unless nothing here reads needs at all any more, in which
+            // case no later look could end it either and the sentence would never finish (1.0.4).
+            return !TownsteadBridge.has(TownsteadCapability.READ_NEEDS) && resume(data, record)
+                    ? Result.RECOVERED : Result.SKIPPED;
         }
         long now = level.getGameTime();
         UUID captive = record.getCaptive();
@@ -103,11 +109,7 @@ public final class CustodyCareService {
             // Nothing tracks this villager's needs, so custody has nothing to answer for. A record that
             // somehow entered recovery before the capability went away is let back out rather than left
             // suspended forever.
-            if (record.exitRecovery()) {
-                data.setDirty();
-                return Result.RECOVERED;
-            }
-            return Result.SKIPPED;
+            return resume(data, record) ? Result.RECOVERED : Result.SKIPPED;
         }
 
         BlockPos hold = record.getHoldPos() == null ? prisoner.blockPosition() : record.getHoldPos();
@@ -121,21 +123,22 @@ public final class CustodyCareService {
         CustodyCarePolicy.Decision decision = CustodyCarePolicy.decide(needs, offered,
                 TownsteadBridge.has(TownsteadCapability.CONSUMPTION_IN_CUSTODY), null);
 
+        // The clock stops for a prisoner who is unfit to serve, so it starts again the moment they are not. Being
+        // merely peckish is not a reason: waiting for a full stomach held a sentence still for as long as the cell
+        // offered something nobody could hand over (1.0.4).
+        boolean recovered = !decision.critical() && resume(data, record);
+
         return switch (decision.action()) {
-            case OK -> {
-                if (record.exitRecovery()) {
-                    data.setDirty();
-                    McaCrime.LOGGER.debug("MCA: Crime ended custody recovery for {}; the sentence resumes.",
-                            captive);
-                    yield Result.RECOVERED;
-                }
-                yield Result.WELL;
+            case OK -> recovered ? Result.RECOVERED : Result.WELL;
+            case FEED -> {
+                boolean fed = feed(level, prisoner, supplies, decision.slot());
+                yield recovered ? Result.RECOVERED : fed ? Result.FED : Result.WELL;
             }
-            case FEED -> feed(level, prisoner, supplies, decision.slot()) ? Result.FED : Result.WELL;
-            case FEED_UNAVAILABLE -> Result.FEED_UNAVAILABLE;
+            case FEED_UNAVAILABLE -> recovered ? Result.RECOVERED : Result.FEED_UNAVAILABLE;
             case CUSTODY_RECOVERY -> {
                 if (record.enterRecovery(decision.reason(), now)) {
                     data.setDirty();
+                    dev.otectus.mcacrime.network.CaseViewSync.mark();
                     // Custody taking care of somebody it holds is a public act of the facility, and the
                     // one Chronicles story MCA: Crime tells about it. Keyed by the transition, so one
                     // recovery is one entry however often it is re-evaluated.
@@ -151,6 +154,18 @@ public final class CustodyCareService {
                 yield Result.RECOVERING;
             }
         };
+    }
+
+    /** Ends a recovery, if there is one, and lets the sentence run on from where it stopped. */
+    private static boolean resume(CrimeWorldData data, CustodyRecord record) {
+        if (!record.exitRecovery()) {
+            return false;
+        }
+        data.setDirty();
+        dev.otectus.mcacrime.network.CaseViewSync.mark();
+        McaCrime.LOGGER.info("MCA: Crime ended custody recovery for {}; the sentence resumes with {} tick(s) left.",
+                record.getCaptive(), record.getRemainingJailTicks());
+        return true;
     }
 
     /**

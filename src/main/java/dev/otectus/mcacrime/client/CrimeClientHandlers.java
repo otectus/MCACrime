@@ -340,7 +340,7 @@ public final class CrimeClientHandlers {
 
     public static void onCaseViewInvalidated(dev.otectus.mcacrime.network.CaseViewInvalidatedS2CPacket msg) {
         ClientCaseRegistryData.invalidate(msg.worldCaseRevision());
-        if (CrimeGuiTheme.notificationsEnabled() && ClientSelfData.synced()) {
+        if (!msg.quiet() && CrimeGuiTheme.notificationsEnabled() && ClientSelfData.synced()) {
             CrimeNotificationFeed.push("case_update",
                     Component.translatable("gui.mcacrime.notify.case_updated.title"),
                     Component.translatable("gui.mcacrime.notify.case_updated.detail"),

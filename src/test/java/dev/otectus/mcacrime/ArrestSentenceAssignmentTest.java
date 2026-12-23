@@ -138,7 +138,7 @@ class ArrestSentenceAssignmentTest {
         SentenceAssignmentService.assign(data, OFFENDER, sentence, List.of(charge.id()), 100L);
         SentenceResolutionService.markServed(data, 200L, OFFENDER, sentence, CrimeCaseService.ResolutionGate.ALLOW_ALL);
         SentenceAssignmentService.cancel(data, OFFENDER, sentence);
-        assertEquals(sentence, data.recordById(charge.id()).orElseThrow().sentenceId());
+        assertEquals(sentence, data.recordById(charge.id()).orElseThrow().settledSentence().orElseThrow());
         assertEquals(Resolution.SERVED, data.recordById(charge.id()).orElseThrow().resolution());
     }
 

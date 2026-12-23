@@ -90,19 +90,48 @@ public record ReactionFactors(float bravery,
         return new ReactionFactors(0.5F, 0.5F, 0.5F, 0.5F, 0.5F, 0.5F, 0.3F);
     }
 
-    /** Verified MCA personality names, with unchanged deterministic fallback when absent or unknown. */
+    /**
+     * Normalises an MCA personality identifier across 7.6–7.8.5 ({@code "CONFIDENT"}, {@code "mca:strong"},
+     * {@code "shy"}, etc.) into a bare lowercase key, or {@code null} when absent/blank.
+     */
+    public static String normalizePersonality(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        int colon = trimmed.indexOf(':');
+        if (colon >= 0) {
+            trimmed = trimmed.substring(colon + 1).trim();
+        }
+        return trimmed.isEmpty() ? null : trimmed.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** Verified MCA personality names across 7.6–7.8.5, with unchanged deterministic fallback when absent or unknown. */
     public ReactionFactors withPersonality(String personality) {
-        if (personality == null) return this;
-        float courage = bravery, combat = combatConfidence, social = sociability;
-        switch (personality) {
-            case "confident" -> courage = Math.max(courage, 0.8F);
+        String key = normalizePersonality(personality);
+        if (key == null) return this;
+        float courage = bravery, combat = combatConfidence, social = sociability, greediness = greed;
+        switch (key) {
+            case "confident", "strong", "bold", "brave", "stubborn", "fiery" -> courage = Math.max(courage, 0.8F);
             case "athletic" -> { courage = Math.max(courage, 0.65F); combat = Math.max(combat, 0.6F); }
-            case "shy", "sensitive" -> courage = Math.min(courage, 0.3F);
-            case "grumpy" -> courage = Math.max(courage, 0.6F);
-            case "friendly", "peppy" -> social = Math.max(social, 0.8F);
+            case "shy", "sensitive", "anxious", "timid", "introverted", "peaceful", "weak" -> courage = Math.min(courage, 0.3F);
+            case "grumpy", "cynical", "stoic", "strict", "gloomy", "odd" -> courage = Math.max(courage, 0.6F);
+            case "friendly", "peppy", "cheerful", "extroverted", "playful", "flirty", "jolly", "witty",
+                    "energetic", "kind", "optimistic" -> social = Math.max(social, 0.8F);
+            case "greedy" -> greediness = Math.max(greediness, 0.75F);
             default -> { }
         }
-        return new ReactionFactors(courage, social, lawfulness, greed, loyaltyToActor, loyaltyToVillage, combat);
+        return new ReactionFactors(courage, social, lawfulness, greediness, loyaltyToActor, loyaltyToVillage, combat);
+    }
+
+    /** Applies MCA's {@code Traits.ATHLETIC} physical trait boost alongside personality modifiers. */
+    public ReactionFactors withAthleticTrait(boolean athletic) {
+        if (!athletic) return this;
+        return new ReactionFactors(Math.max(bravery, 0.65F), sociability, lawfulness, greed,
+                loyaltyToActor, loyaltyToVillage, Math.max(combatConfidence, 0.6F));
     }
 
     /**

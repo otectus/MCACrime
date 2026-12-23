@@ -146,11 +146,19 @@ public final class LockpickService {
         if (!lock.locked()) {
             return InteractionResult.PASS; // nothing to pick; the ordinary interaction applies
         }
-        LockpickTarget target = holder instanceof PadlockEntity padlock
-                ? LockpickTarget.padlock(lock.lockId(), lock.bindingRevision(), padlock.getUUID(),
-                        lock.target().blockPos().orElse(null))
-                : LockpickTarget.block(lock.lockId(), lock.bindingRevision(),
-                        lock.target().blockPos().orElse(player.blockPosition()));
+        BlockPos targetPos = lock.target().blockPos().orElse(null);
+        if (holder instanceof PadlockEntity padlock) {
+            LockpickTarget target = LockpickTarget.padlock(lock.lockId(), lock.bindingRevision(),
+                    padlock.getUUID(), targetPos != null ? targetPos : padlock.blockPosition());
+            LockpickProfile profile = holder.pickProfile(lock.reinforced());
+            return open(player, target, profile.pick(), lock.revision())
+                    ? InteractionResult.SUCCESS
+                    : InteractionResult.FAIL;
+        }
+        if (targetPos == null) {
+            return InteractionResult.FAIL;
+        }
+        LockpickTarget target = LockpickTarget.block(lock.lockId(), lock.bindingRevision(), targetPos);
         LockpickProfile profile = holder.pickProfile(lock.reinforced());
         return open(player, target, profile.pick(), lock.revision())
                 ? InteractionResult.SUCCESS
@@ -207,12 +215,18 @@ public final class LockpickService {
 
     private static boolean open(ServerPlayer player, LockpickTarget target, LockpickProfile.Pick pick,
                                 long targetRevision, @Nullable dev.otectus.mcacrime.facility.PrisonKeys.Cell cell) {
-        ItemStack held = player.getMainHandItem();
-        if (!LockInteractions.isLockpick(held)) {
+        InteractionHand hand = heldPickHand(player, null);
+        if (hand == null) {
             return false;
         }
+        ItemStack held = player.getItemInHand(hand);
         long now = player.level().getGameTime();
         SessionRegistry registry = SessionRegistry.server();
+        registry.forActor(player.getUUID())
+                .filter(existing -> existing.kind() == SessionKind.LOCKPICK)
+                .map(LockpickSession.class::cast)
+                .ifPresent(existing -> end(player, existing, LockpickOutcome.CANCELLED,
+                        SessionCancelCause.REPLACED));
         LockpickSession session = new LockpickSession(registry.allocateId(), player.getUUID(), target,
                 targetRevision, player.level().dimension().location(),
                 BuiltInRegistries.ITEM.getKey(held.getItem()), now + sessionTimeoutTicks(), pick,
@@ -324,6 +338,10 @@ public final class LockpickService {
                 registry.cancel(session.id(), SessionCancelCause.LOGOUT);
                 continue;
             }
+            if (!session.live(now)) {
+                end(player, session, LockpickOutcome.CANCELLED, SessionCancelCause.EXPIRED);
+                continue;
+            }
             Validity validity = validity(player, session);
             if (validity != Validity.VALID) {
                 end(player, session, LockpickOutcome.CANCELLED, cause(validity));
@@ -372,7 +390,7 @@ public final class LockpickService {
         if (!player.level().dimension().location().equals(session.dimension())) {
             return Validity.ACTOR;
         }
-        if (!LockInteractions.isLockpick(player.getMainHandItem())) {
+        if (heldPickHand(player, session.sourceItem()) == null) {
             return Validity.ACTOR;
         }
         LockpickTarget target = session.lockTarget();
@@ -627,29 +645,72 @@ public final class LockpickService {
         }
         session.finish();
         SessionRegistry.server().cancel(session.id(), cause);
-        if (outcome != LockpickOutcome.CANCELLED) {
-            damagePick(player);
+        if (outcome != LockpickOutcome.CANCELLED || session.progressed()) {
+            damagePick(player, session.sourceItem(), outcome);
         }
         CrimeNetwork.sendLockpickResult(player, new LockpickResultS2CPacket(session.id(), outcome));
     }
 
+    @Nullable
+    private static InteractionHand heldPickHand(ServerPlayer player,
+                                                @Nullable net.minecraft.resources.ResourceLocation requiredItem) {
+        if (matchesPick(player.getMainHandItem(), requiredItem)) {
+            return InteractionHand.MAIN_HAND;
+        }
+        if (matchesPick(player.getOffhandItem(), requiredItem)) {
+            return InteractionHand.OFF_HAND;
+        }
+        return null;
+    }
+
+    private static boolean matchesPick(ItemStack stack,
+                                       @Nullable net.minecraft.resources.ResourceLocation requiredItem) {
+        if (!LockInteractions.isLockpick(stack)) {
+            return false;
+        }
+        if (requiredItem == null) {
+            return true;
+        }
+        return requiredItem.equals(BuiltInRegistries.ITEM.getKey(stack.getItem()));
+    }
+
     /** Spends {@link PickWear#NATIVE_PICK_WEAR} durability on one pick, splitting multi-item stacks safely. */
-    private static void damagePick(ServerPlayer player) {
-        ItemStack held = player.getMainHandItem();
-        if (!LockInteractions.isLockpick(held) || !held.isDamageableItem() || player.getAbilities().instabuild) {
+    private static void damagePick(ServerPlayer player,
+                                   @Nullable net.minecraft.resources.ResourceLocation sourceItem,
+                                   LockpickOutcome outcome) {
+        InteractionHand hand = heldPickHand(player, sourceItem);
+        if (hand == null && sourceItem != null) {
+            hand = heldPickHand(player, null);
+        }
+        if (hand == null || player.getAbilities().instabuild) {
+            return;
+        }
+        ItemStack held = player.getItemInHand(hand);
+        if (!LockInteractions.isLockpick(held)) {
+            return;
+        }
+        EquipmentSlot slot = hand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND;
+        if (!held.isDamageableItem()) {
+            if (outcome == LockpickOutcome.FAILED && held.is(dev.otectus.mcacrime.locks.LockTags.LOCKPICKS)) {
+                net.minecraft.world.item.Item brokenItem = held.getItem();
+                held.shrink(1);
+                player.onEquippedItemBroken(brokenItem, slot);
+                CrimeSounds.lockpickBroke(player);
+                CrimeStats.award(player, CrimeStats.LOCKPICKS_BROKEN);
+            }
             return;
         }
         int wear = PickWear.NATIVE_PICK_WEAR;
         boolean broke;
         if (held.getCount() <= 1) {
             int countBefore = held.getCount();
-            held.hurtAndBreak(wear, player, EquipmentSlot.MAINHAND);
+            held.hurtAndBreak(wear, player, slot);
             broke = held.getCount() < countBefore;
         } else {
             ItemStack wornPick = held.copy();
             wornPick.setCount(1);
             int damageBefore = wornPick.getDamageValue();
-            wornPick.hurtAndBreak(wear, player, EquipmentSlot.MAINHAND);
+            wornPick.hurtAndBreak(wear, player, slot);
             if (wornPick.isEmpty()) {
                 held.shrink(1);
                 if (!held.isEmpty()) {
@@ -662,7 +723,7 @@ public final class LockpickService {
                     ItemStack remainder = held.copy();
                     remainder.shrink(1);
                     remainder.setDamageValue(0);
-                    player.setItemInHand(InteractionHand.MAIN_HAND, wornPick);
+                    player.setItemInHand(hand, wornPick);
                     if (!player.getInventory().add(remainder)) {
                         player.drop(remainder, false);
                     }

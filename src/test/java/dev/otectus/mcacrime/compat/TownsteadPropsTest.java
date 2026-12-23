@@ -47,4 +47,18 @@ class TownsteadPropsTest {
         assertFalse(TownsteadProps.carriesMarker(ItemStack.EMPTY));
         assertFalse(TownsteadEquipmentProvenance.Origin.TEMPORARY_DISPLAY.dropsAsEquipment());
     }
+
+    @Test
+    void sharedSuiteTemporaryPropMarkIsRecognizedInCustomData() {
+        ItemStack suiteProp = new ItemStack(Items.WOODEN_SWORD);
+        CustomData.update(DataComponents.CUSTOM_DATA, suiteProp,
+                tag -> tag.putBoolean(TownsteadProps.SUITE_TEMPORARY_PROP, true));
+        assertTrue(TownsteadProps.carriesMarker(suiteProp), "XM-003 mca_suite:temporary_prop mark");
+        assertTrue(TownsteadProps.isDisplayProp(suiteProp));
+
+        ItemStack falseProp = new ItemStack(Items.WOODEN_SWORD);
+        CustomData.update(DataComponents.CUSTOM_DATA, falseProp,
+                tag -> tag.putBoolean(TownsteadProps.SUITE_TEMPORARY_PROP, false));
+        assertFalse(TownsteadProps.carriesMarker(falseProp), "explicit false must not match");
+    }
 }

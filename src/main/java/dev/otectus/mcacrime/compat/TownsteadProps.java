@@ -31,6 +31,8 @@ public final class TownsteadProps {
 
     /** The mark Townstead 0.8.0 writes on every prop it makes (a custom-data key on 1.21.1). */
     public static final String MARKER = "townstead:prop";
+    /** Shared temporary display-prop mark across the MCA add-on suite (XM-003). */
+    public static final String SUITE_TEMPORARY_PROP = "mca_suite:temporary_prop";
 
     private TownsteadProps() {
     }
@@ -64,7 +66,8 @@ public final class TownsteadProps {
         }
         net.minecraft.world.item.component.CustomData data =
                 stack.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
-        if (data != null && data.contains(MARKER)) {
+        if (data != null && (data.contains(MARKER)
+                || (data.contains(SUITE_TEMPORARY_PROP) && data.copyTag().getBoolean(SUITE_TEMPORARY_PROP)))) {
             return true;
         }
         net.minecraft.core.component.DataComponentType<?> temporary = mcaTemporary();

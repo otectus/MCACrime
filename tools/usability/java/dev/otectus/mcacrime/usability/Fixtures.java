@@ -136,16 +136,33 @@ final class Fixtures {
         }
     }
 
+    int run(ServerPlayer player, int permission, String command) {
+        try {
+            return server.getCommands().getDispatcher().execute(
+                    command, player.createCommandSourceStack().withPermission(permission));
+        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+            return 0;
+        }
+    }
+
+    void set(int x, int y, int z, net.minecraft.world.level.block.state.BlockState state) {
+        level.setBlockAndUpdate(new BlockPos(x, y, z), state);
+    }
+
     /** An adult MCA villager standing still. */
     LivingEntity mca(double x, double y, double z) {
-        EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(ResourceLocation.fromNamespaceAndPath("mca", "male_villager"))
-                .orElseThrow(() -> new AssertionError("mca:male_villager is not registered"));
+        return mcaOfType("male_villager", x, y, z, false);
+    }
+
+    LivingEntity mcaOfType(String path, double x, double y, double z, boolean child) {
+        EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(ResourceLocation.fromNamespaceAndPath("mca", path))
+                .orElseThrow(() -> new AssertionError("mca:" + path + " is not registered"));
         LivingEntity entity = (LivingEntity) type.create(level);
         if (entity == null) {
-            throw new AssertionError("could not create mca:male_villager");
+            throw new AssertionError("could not create mca:" + path);
         }
         if (entity instanceof Villager villager) {
-            villager.setAge(0);
+            villager.setAge(child ? -24000 : 0);
         }
         if (entity instanceof Mob mob) {
             mob.setNoAi(true);
@@ -154,5 +171,27 @@ final class Fixtures {
         entity.setPos(x, y, z);
         level.addFreshEntity(entity);
         return entity;
+    }
+
+    LivingEntity vanilla(EntityType<? extends LivingEntity> type, double x, double y, double z) {
+        LivingEntity entity = type.create(level);
+        if (entity == null) {
+            throw new AssertionError("could not create " + type);
+        }
+        if (entity instanceof Mob mob) {
+            mob.setNoAi(true);
+            mob.setPersistenceRequired();
+        }
+        entity.setPos(x, y, z);
+        level.addFreshEntity(entity);
+        return entity;
+    }
+
+    static void discard(net.minecraft.world.entity.Entity... entities) {
+        for (net.minecraft.world.entity.Entity entity : entities) {
+            if (entity != null && !entity.isRemoved()) {
+                entity.discard();
+            }
+        }
     }
 }

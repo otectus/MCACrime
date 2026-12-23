@@ -145,9 +145,18 @@ public final class PrisonVisits {
     private static PrisonVisit.Kind relationship(ServerPlayer prisoner, Villager visitor) {
         if (!dev.otectus.mcacrime.compat.MobCompatibilityBridge.availableResident(visitor)
                 || !McaCompat.isAdultVillager(visitor) || visitor.isNoAi() || visitor.isTrading() || visitor.isPassenger()
-                || !visitor.isAlive() || visitor.getTarget() != null || !NpcAwareness.canNavigate(visitor)
+                || !visitor.isAlive() || McaCompat.getActiveAttackTarget(visitor).isPresent() || !NpcAwareness.canNavigate(visitor)
                 || CrimeActivityRegistry.isClaimed(visitor.getUUID()) || !McaCompat.isMcaVillager(visitor)) return null;
         return bond(prisoner, visitor);
+    }
+
+    public static int friendHeartThreshold(@org.jetbrains.annotations.Nullable String personality) {
+        String key = dev.otectus.mcacrime.ai.ReactionFactors.normalizePersonality(personality);
+        if (key == null) return 75;
+        return switch (key) {
+            case "shy", "introverted", "anxious", "timid" -> 100;
+            default -> 75;
+        };
     }
 
     private static PrisonVisit.Kind bond(ServerPlayer prisoner, Villager visitor) {
@@ -158,13 +167,13 @@ public final class PrisonVisits {
                 || McaHandles.familyTreeRelatives(prisoner.serverLevel(), prisoner.getUUID(), 2).contains(id))
             return PrisonVisit.Kind.RELATIVE;
         int hearts = McaHandles.hearts(visitor, prisoner);
-        return hearts >= ("shy".equals(McaHandles.personalityName(visitor)) ? 100 : 75) ? PrisonVisit.Kind.FRIEND : null;
+        return hearts >= friendHeartThreshold(McaHandles.personalityName(visitor)) ? PrisonVisit.Kind.FRIEND : null;
     }
 
     private static boolean welcomes(Villager inmate, ServerPlayer guest) {
         return inmate.isAlive() && McaCompat.isMcaVillager(inmate) && McaCompat.isAdultVillager(inmate)
                 && dev.otectus.mcacrime.compat.MobCompatibilityBridge.availableResident(inmate)
-                && !McaCompat.isVillagerSleeping(inmate) && inmate.getTarget() == null
+                && !McaCompat.isVillagerSleeping(inmate) && McaCompat.getActiveAttackTarget(inmate).isEmpty()
                 && McaHandles.hearts(inmate, guest) >= 0 && bond(guest, inmate) != null;
     }
 

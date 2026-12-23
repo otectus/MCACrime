@@ -8,40 +8,70 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.neoforge.items.IItemHandler;
 import net.neoforged.neoforge.items.IItemHandlerModifiable;
 
+import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
+
 import javax.annotation.Nonnull;
 
 /**
  * Capability-level lock gate for NeoForge block inventories holding an {@link IItemHandler}.
  *
  * <p>Checks {@link LockProtection} per operation so cached capabilities cannot bypass lock toggles
- * or double-chest group boundaries.
+ * or double-chest group boundaries. Uses {@link #wrap} so plain {@link IItemHandler} delegates are
+ * not falsely exposed as {@link IItemHandlerModifiable}.
  */
-public final class BlockLockAwareItemHandler implements IItemHandlerModifiable {
+public class BlockLockAwareItemHandler implements IItemHandler {
 
     private final Level level;
     private final BlockPos pos;
+    @Nullable
     private final Block block;
+    @Nullable
     private final BlockEntity blockEntity;
-    private final IItemHandler delegate;
+    protected final IItemHandler delegate;
 
     public BlockLockAwareItemHandler(Level level, BlockPos pos, IItemHandler delegate) {
+        this(level, pos, level.getBlockState(pos), level.getBlockEntity(pos), delegate);
+    }
+
+    protected BlockLockAwareItemHandler(Level level, BlockPos pos, @Nullable BlockState state,
+                                        @Nullable BlockEntity blockEntity, IItemHandler delegate) {
         this.level = level;
         this.pos = pos.immutable();
-        this.block = level.getBlockState(pos).getBlock();
-        this.blockEntity = level.getBlockEntity(pos);
+        this.block = state != null ? state.getBlock()
+                : (blockEntity != null ? blockEntity.getBlockState().getBlock()
+                        : (level != null ? level.getBlockState(pos).getBlock() : null));
+        this.blockEntity = blockEntity;
         this.delegate = delegate;
     }
 
-    private boolean stale() {
-        return !level.isLoaded(pos) || !level.getBlockState(pos).is(block)
-                || (blockEntity != null && (blockEntity.isRemoved() || level.getBlockEntity(pos) != blockEntity));
+    /** Wraps {@code delegate} while preserving whether it implements {@link IItemHandlerModifiable}. */
+    public static IItemHandler wrap(Level level, BlockPos pos, @Nullable BlockState state,
+                                    @Nullable BlockEntity blockEntity, IItemHandler delegate) {
+        if (delegate instanceof BlockLockAwareItemHandler) {
+            return delegate;
+        }
+        if (delegate instanceof IItemHandlerModifiable modifiable) {
+            return new Modifiable(level, pos, state, blockEntity, modifiable);
+        }
+        return new BlockLockAwareItemHandler(level, pos, state, blockEntity, delegate);
     }
 
-    private boolean blocks(LockAutomationPolicy.Operation operation) {
+    protected boolean stale() {
+        if (blockEntity != null) {
+            if (blockEntity.isRemoved()) {
+                return true;
+            }
+            return !level.isLoaded(pos) || level.getBlockEntity(pos) != blockEntity;
+        }
+        return !level.isLoaded(pos) || (block != null && !level.getBlockState(pos).is(block));
+    }
+
+    protected boolean blocks(LockAutomationPolicy.Operation operation) {
         return stale() || LockProtection.blocksAutomation(level, pos, operation);
     }
 
-    private boolean isLocked() {
+    protected boolean isLocked() {
         return stale() || LockProtection.locked(level, pos);
     }
 
@@ -75,16 +105,6 @@ public final class BlockLockAwareItemHandler implements IItemHandlerModifiable {
     }
 
     @Override
-    public void setStackInSlot(int slot, @Nonnull ItemStack stack) {
-        if (isLocked() || blocks(LockAutomationPolicy.Operation.INSERT)) {
-            return;
-        }
-        if (delegate instanceof IItemHandlerModifiable modifiable) {
-            modifiable.setStackInSlot(slot, stack);
-        }
-    }
-
-    @Override
     public int getSlotLimit(int slot) {
         return delegate.getSlotLimit(slot);
     }
@@ -92,5 +112,25 @@ public final class BlockLockAwareItemHandler implements IItemHandlerModifiable {
     @Override
     public boolean isItemValid(int slot, @Nonnull ItemStack stack) {
         return !blocks(LockAutomationPolicy.Operation.INSERT) && delegate.isItemValid(slot, stack);
+    }
+
+    /** Modifiable variant exposed only when the underlying delegate implements {@link IItemHandlerModifiable}. */
+    public static final class Modifiable extends BlockLockAwareItemHandler implements IItemHandlerModifiable {
+
+        private final IItemHandlerModifiable modifiableDelegate;
+
+        public Modifiable(Level level, BlockPos pos, @Nullable BlockState state,
+                          @Nullable BlockEntity blockEntity, IItemHandlerModifiable delegate) {
+            super(level, pos, state, blockEntity, delegate);
+            this.modifiableDelegate = delegate;
+        }
+
+        @Override
+        public void setStackInSlot(int slot, @Nonnull ItemStack stack) {
+            if (isLocked() || blocks(LockAutomationPolicy.Operation.INSERT)) {
+                return;
+            }
+            modifiableDelegate.setStackInSlot(slot, stack);
+        }
     }
 }

@@ -93,10 +93,21 @@ public final class RansomService {
 
     /** Exact-target form used by the interaction menu; the custody table, not a cached capability, is authoritative. */
     public static Outcome demandOutcome(ServerPlayer captor, UUID victimId) {
+        if (!dev.otectus.mcacrime.network.ActionValidation.actionable(captor)
+                || JailService.isJailed(captor)
+                || !dev.otectus.mcacrime.enforcement.RestraintHandlers.permits(captor,
+                        dev.otectus.mcacrime.restraint.RestraintAction.INTERACT_ENTITY)) {
+            return Outcome.refused(0);
+        }
         MinecraftServer server = captor.getServer();
-        if (!dev.otectus.mcacrime.state.world.ServerMutationGate.allows(server)) return Outcome.refused(0);
+        if (!dev.otectus.mcacrime.state.world.ServerMutationGate.allows(server) || server == null) {
+            return Outcome.refused(0);
+        }
         McaCrimeConfig.Common c = McaCrimeConfig.COMMON;
         CrimeWorldData world = CrimeWorldData.get(server);
+        if (world.isCaptive(captor.getUUID())) {
+            return Outcome.refused(refuse(captor, "mcacrime.ransom.notholding"));
+        }
         CustodyRecord record = world.getCustody(victimId);
         if (record == null || record.isLawful() || !record.getOwner().isKidnapper(captor.getUUID())) {
             return Outcome.refused(refuse(captor, "mcacrime.ransom.notholding"));
@@ -1246,7 +1257,7 @@ public final class RansomService {
     }
 
     private static boolean isHostileTo(LivingEntity npc, LivingEntity victim) {
-        if (npc instanceof Mob mob && mob.getTarget() != null && victim.getUUID().equals(mob.getTarget().getUUID())) {
+        if (McaCompat.getActiveAttackTarget(npc).filter(t -> victim.getUUID().equals(t.getUUID())).isPresent()) {
             return true;
         }
         if (victim instanceof ServerPlayer sp && McaCompat.isMcaVillager(npc)) {

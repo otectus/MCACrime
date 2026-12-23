@@ -350,7 +350,8 @@ public final class PermanentJailStore {
     }
 
     public boolean setPriority(PermanentJail jail, Priority next) {
-        if (!jail.active() || !jail.equals(jails.get(jail.id())) || draining(jail.id()) || next == null) return false;
+        if (jail == null || jail.state() == PermanentJail.State.BUILDING
+                || !jail.equals(jails.get(jail.id())) || draining(jail.id()) || next == null) return false;
         if (next == Priority.PRIMARY && primaryConflict(jail)) return false;
         if (!write()) return false;
         priorities.put(jail.id(), next);
@@ -358,13 +359,66 @@ public final class PermanentJailStore {
         return true;
     }
 
-    public boolean primaryConflict(PermanentJail jail) {
+    /** The active primary prison conflicting with {@code jail} in the same village/settlement, or null. */
+    @Nullable
+    public PermanentJail conflictingPrimary(PermanentJail jail) {
         for (var other : jailsIn(jail.dimension())) {
             if (!other.active() || other.id().equals(jail.id()) || priority(other.id()) != Priority.PRIMARY) continue;
             if (jail.villageId() >= 0 && other.villageId() == jail.villageId()
-                    || !jail.settlementId().isEmpty() && jail.settlementId().equals(other.settlementId())) return true;
+                    || !jail.settlementId().isEmpty() && jail.settlementId().equals(other.settlementId())) return other;
         }
-        return false;
+        return null;
+    }
+
+    public boolean primaryConflict(PermanentJail jail) {
+        return conflictingPrimary(jail) != null;
+    }
+
+    /** Explains why {@link #setPriority(PermanentJail, Priority)} would refuse, or OK after committing. */
+    public FacilityActionResult setPriorityDetailed(PermanentJail jail, Priority next) {
+        if (jail == null) return FacilityActionResult.refuse(FacilityActionResult.Code.STALE);
+        PermanentJail live = jails.get(jail.id());
+        if (live == null || !live.equals(jail)) return FacilityActionResult.refuse(FacilityActionResult.Code.STALE);
+        if (live.state() == PermanentJail.State.BUILDING) {
+            return FacilityActionResult.refuse(FacilityActionResult.Code.BUILDING_IN_PROGRESS,
+                    FacilityActionResult.jailLabel(live));
+        }
+        if (next == null) return FacilityActionResult.refuse(FacilityActionResult.Code.STALE);
+        if (draining(live.id())) {
+            return FacilityActionResult.refuse(FacilityActionResult.Code.DRAINING_ACTIVE,
+                    FacilityActionResult.jailLabel(live));
+        }
+        if (next == Priority.PRIMARY) {
+            PermanentJail conflict = conflictingPrimary(live);
+            if (conflict != null) {
+                return FacilityActionResult.refuse(FacilityActionResult.Code.PRIMARY_CONFLICT,
+                        FacilityActionResult.jailLabel(conflict));
+            }
+        }
+        if (!setPriority(live, next)) {
+            return FacilityActionResult.refuse(FacilityActionResult.Code.READ_ONLY);
+        }
+        return FacilityActionResult.ok(live);
+    }
+
+    /** Explains why {@link #setDraining(PermanentJail, boolean)} would refuse, or OK after committing. */
+    public FacilityActionResult setDrainingDetailed(PermanentJail jail, boolean enabled) {
+        if (jail == null) return FacilityActionResult.refuse(FacilityActionResult.Code.STALE);
+        PermanentJail live = jails.get(jail.id());
+        if (live == null || !live.equals(jail)) return FacilityActionResult.refuse(FacilityActionResult.Code.STALE);
+        if (!live.active()) {
+            return FacilityActionResult.refuse(FacilityActionResult.Code.NOT_ACTIVE,
+                    FacilityActionResult.jailLabel(live));
+        }
+        if (draining(live.id()) == enabled) {
+            return FacilityActionResult.refuse(
+                    enabled ? FacilityActionResult.Code.ALREADY_DRAINING : FacilityActionResult.Code.NOT_DRAINING,
+                    FacilityActionResult.jailLabel(live));
+        }
+        if (!setDraining(live, enabled)) {
+            return FacilityActionResult.refuse(FacilityActionResult.Code.READ_ONLY);
+        }
+        return FacilityActionResult.ok(live);
     }
 
     public boolean setDraining(PermanentJail jail, boolean enabled) {
@@ -373,6 +427,17 @@ public final class PermanentJailStore {
         else draining.remove(jail.id());
         rebuildJailIndexes();
         return true;
+    }
+
+    /**
+     * Updates or clears the optional manual release override on an active permanent jail without touching
+     * occupancy, detected cell exits, bounds, or intake state.
+     */
+    public boolean setReleaseOverride(PermanentJail expected, @Nullable BlockPos next) {
+        if (expected == null || !expected.active() || !expected.equals(jails.get(expected.id()))) {
+            return false;
+        }
+        return put(expected.withReleaseOverride(next));
     }
 
     enum Replacement { DRAIN, KEEP, OVERFLOW }
@@ -488,6 +553,75 @@ public final class PermanentJailStore {
     public boolean referenced(UUID id) {
         return occupancy.values().stream().anyMatch(row -> row.jailId().equals(id))
                 || transfers.values().stream().anyMatch(job -> job.destination().equals(id));
+    }
+
+    /**
+     * Inspects any remaining occupancy rows or incoming transfers referencing {@code jail} and returns a
+     * structured refusal describing the first blocker, or null when unreferenced.
+     */
+    @Nullable
+    public FacilityActionResult diagnoseReferences(PermanentJail jail, long now) {
+        List<CellOccupancy> rows = occupancy.values().stream()
+                .filter(row -> row.jailId().equals(jail.id()))
+                .toList();
+        List<CellOccupancy> orphaned = rows.stream()
+                .filter(row -> jail.slot(row.slot()) == null)
+                .toList();
+        if (!orphaned.isEmpty()) {
+            CellOccupancy first = orphaned.get(0);
+            return FacilityActionResult.refuseAt(FacilityActionResult.Code.ORPHANED_HOLD,
+                    jail.entrance(), first.slot(),
+                    Integer.toString(orphaned.size()), Integer.toString(first.slot()));
+        }
+        List<CellOccupancy> occupied = rows.stream()
+                .filter(CellOccupancy::occupied)
+                .toList();
+        if (!occupied.isEmpty()) {
+            CellOccupancy first = occupied.get(0);
+            return FacilityActionResult.refuseAt(FacilityActionResult.Code.OCCUPIED_HOLD,
+                    jail.slot(first.slot()) != null ? jail.slot(first.slot()).stand() : jail.entrance(),
+                    first.slot(),
+                    Integer.toString(occupied.size()), Integer.toString(first.slot()),
+                    first.prisoner().toString().substring(0, 8));
+        }
+        List<CellOccupancy> reserved = rows.stream()
+                .filter(row -> !row.occupied() && row.live(now))
+                .toList();
+        if (!reserved.isEmpty()) {
+            CellOccupancy first = reserved.get(0);
+            return FacilityActionResult.refuseAt(FacilityActionResult.Code.ACTIVE_RESERVATION,
+                    jail.slot(first.slot()) != null ? jail.slot(first.slot()).stand() : jail.entrance(),
+                    first.slot(),
+                    Integer.toString(reserved.size()), Integer.toString(first.slot()));
+        }
+        if (!rows.isEmpty()) {
+            CellOccupancy first = rows.get(0);
+            return FacilityActionResult.refuseAt(FacilityActionResult.Code.ACTIVE_RESERVATION,
+                    jail.entrance(), first.slot(),
+                    Integer.toString(rows.size()), Integer.toString(first.slot()));
+        }
+        List<PrisonTransfer> incoming = transfers.values().stream()
+                .filter(job -> job.destination().equals(jail.id()))
+                .toList();
+        if (!incoming.isEmpty()) {
+            PrisonTransfer first = incoming.get(0);
+            return FacilityActionResult.refuseAt(FacilityActionResult.Code.INCOMING_TRANSFER,
+                    jail.slot(first.slot()) != null ? jail.slot(first.slot()).stand() : jail.entrance(),
+                    first.slot(),
+                    Integer.toString(incoming.size()), Integer.toString(first.slot()));
+        }
+        return null;
+    }
+
+    /** First queued unloaded-door open inside {@code jail}, if any. */
+    @Nullable
+    BlockPos firstPendingDoorOpen(PermanentJail jail) {
+        for (PendingDoorOpen pending : pendingDoorOpens.values()) {
+            if (jail.contains(pending.dimension(), pending.door())) {
+                return pending.door();
+            }
+        }
+        return null;
     }
 
     /**

@@ -21,6 +21,9 @@ public final class PrisonSelection {
     private static final Map<ServerPlayer, Mark> marks = new WeakHashMap<>();
 
     public static void select(ServerPlayer player, BlockPos hit) {
+        if (PrisonExitSelection.isActive(player)) {
+            return;
+        }
         var level = player.serverLevel();
         var server = level.getServer();
         var dim = level.dimension().location();

@@ -7,8 +7,8 @@ that gives a village law. Hurt someone where a guard can see it and you are purs
 jailed. Do it where nobody is looking and the world still records what happened — the law simply
 never hears about it.
 
-- **Minecraft** 1.21.1 · **NeoForge** 21.1.248+ · **Java** 21 (`1.0.2`)
-- **Requires** MCA Reborn `[7.7,8)` — tested across `7.7.0` through `7.8.4+1.21.1`
+- **Minecraft** 1.21.1 · **NeoForge** 21.1.248+ · **Java** 21 (`1.0.6`)
+- **Requires** MCA Reborn `[7.7,8)` — tested across `7.7.0` through `7.8.5+1.21.1`
 - **Requires** GeckoLib (compatible version declared in `gradle.properties`) for the shaped mask models
 - **Optional companion** MCA: Reputation 0.2.0+ · Townstead 0.7.6–0.8.2 · MCA: Quests · MCA: Conversations · MCA: Kingdoms · MCA Capitals · Locks Reforged 1.7.5–1.8.3 · Numismatic Overhaul 2.0.2+ · Iron's Spells 'n Spellbooks · Curios · Cosmetic Armor Reworked · Sophisticated Storage · PlayerRevive · Epic Fight
 - **Not required** the Cuffed mod, whose feature set 0.7.5 absorbs natively, and Locks Reforged
@@ -91,6 +91,18 @@ what the **law** does about you, on two separate axes that never read each other
   second-story archive office when `permanentCellsPerJail = 1`). `[jail].villageWhitelist`,
   `[jail].villageBlacklist`, default construction denial on `integrated_villages:airship_village`
   and natural load-bearing substrate verification keep floating airships, roofs and thin decks untouched.
+- **In-place jail restoration & structured diagnostics (1.0.5).** Retired permanent prisons can be restored directly in place at the Warden's Desk or via `/crime facility restore <id>`—preserving UUIDs, cells, disabled flags, settlement links, release overrides, rules, and history—even after repairs or priority changes. Generic refusals are replaced across the desk and commands with exact localized reasons and hints (cell index, coordinates, conflicting prison/primary, holds, or land-claim/spawn protection source), paired with retired/damaged/unloaded/disabled cell breakdowns and immediate multiplayer desk sync.
+- **Live sentence clocks (1.0.4).** The Docket counts a sentence down while you watch it and says why
+  a paused one has stopped. `/crime cases repair` clears old sentence links from closed cases, one
+  village at a time if you like. See the [custody guide](docs/CUSTODY_JAIL_AND_DEVICES.md#sentence-clocks-and-pauses).
+- **Manual prison release point (1.0.3).** Operators and authorized local mayors can set one
+  optional custom release destination per permanent prison—either by selecting a floor block in
+  the world from **Warden's Desk → Manage Prison → Overview** (with live 3D standing preview,
+  validation, confirmation, cancellation, and expiry) or via `/crime facility exit <id> show |
+  set here | set <x> <y> <z> | reset`. Changing the exit works even while cells are occupied
+  without rebuilding, re-registering, moving prisoners immediately, or resetting sentences; the next
+  lawful release for any player or MCA resident from any cell uses the new point, with automatic
+  safe fallback if the spot later becomes obstructed or unloaded.
 - **Localization.** Ships with complete English (`en_us`), Brazilian Portuguese (`pt_br`), Spanish
   (`es_es`) and Simplified Chinese (`zh_cn`) translations.
 - **Combat evidence.** Damage charges use final damage and confirmed death. Armor-reduced hits,

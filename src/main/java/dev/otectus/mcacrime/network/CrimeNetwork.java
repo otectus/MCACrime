@@ -49,8 +49,10 @@ public final class CrimeNetwork {
     // names a generation on removals, widens the server-rules snapshot, and adds the field guide payload.
     // 23 (0.8.1) adds guard commission and patrol waypoint sync; 24 (0.9.0) adds server-formatted currency
     // text to ledger & bail packets; 25 (0.9.7) adds Case Registry pagination, detail, news preferences,
-    // and live invalidation; 31 (1.0.1) adds pre-intake bounty escort HUD sync. Update clients and server together.
-    private static final String PROTOCOL_VERSION = "31";
+    // and live invalidation; 31 (1.0.1) adds pre-intake bounty escort HUD sync; 32 (1.0.3) adds manual prison
+    // release exit status on PrisonPageS2CPacket and PrisonExitSelectS2C/C2S payloads.
+    // 34 (1.0.5) extends PrisonPageS2CPacket with cell-state breakdown counts, structured Feedback, and Cell.availability. Update clients and server together.
+    private static final String PROTOCOL_VERSION = "34";
 
     private CrimeNetwork() {
     }
@@ -187,6 +189,16 @@ public final class CrimeNetwork {
                 CrimeClientPayloadRouter::handlePrisonPage);
         registrar.playToClient(BountyEscortStatusS2CPacket.TYPE, BountyEscortStatusS2CPacket.STREAM_CODEC,
                 CrimeClientPayloadRouter::handleBountyEscortStatus);
+        registrar.playToClient(PrisonExitSelectS2CPacket.TYPE, PrisonExitSelectS2CPacket.STREAM_CODEC,
+                CrimeClientPayloadRouter::handlePrisonExitSelect);
+        registrar.playToServer(PrisonExitSelectC2SPacket.TYPE, PrisonExitSelectC2SPacket.STREAM_CODEC,
+                PrisonExitSelectC2SPacket::handle);
+    }
+
+    public static void sendPrisonExitSelect(ServerPlayer player, PrisonExitSelectS2CPacket packet) {
+        if (player != null && packet != null) {
+            PacketDistributor.sendToPlayer(player, packet);
+        }
     }
 
     public static void sendBountyEscortStatus(ServerPlayer player, BountyEscortStatusS2CPacket packet) {
@@ -213,13 +225,17 @@ public final class CrimeNetwork {
 
     public static void sendCaseInvalidated(ServerPlayer player, long revision) {
         if (player != null) {
-            PacketDistributor.sendToPlayer(player, new CaseViewInvalidatedS2CPacket(revision));
+            PacketDistributor.sendToPlayer(player, new CaseViewInvalidatedS2CPacket(revision, false));
         }
     }
 
     public static void broadcastCaseInvalidated(MinecraftServer server, long revision) {
+        broadcastCaseInvalidated(server, revision, false);
+    }
+
+    static void broadcastCaseInvalidated(MinecraftServer server, long revision, boolean quiet) {
         if (server != null) {
-            PacketDistributor.sendToAllPlayers(new CaseViewInvalidatedS2CPacket(revision));
+            PacketDistributor.sendToAllPlayers(new CaseViewInvalidatedS2CPacket(revision, quiet));
         }
     }
 
@@ -384,40 +400,33 @@ public final class CrimeNetwork {
     // each spends a token from the sender's RequestBudget before doing any of it.
 
     private static void handleRequestActionMenu(RequestActionMenuC2SPacket payload, IPayloadContext context) {
-        if (!(context.player() instanceof ServerPlayer sp)) return;
-        if (!RequestBudget.allow(sp.getUUID(), RequestBudget.Category.MENU)) return;
-        CrimeActionService.openMenu(sp, payload.targetId());
+        ServerPacketGuard.accept(context, RequestBudget.Category.MENU,
+                sp -> CrimeActionService.openMenu(sp, payload.targetId()));
     }
 
     private static void handleStartAction(StartActionC2SPacket payload, IPayloadContext context) {
-        if (!(context.player() instanceof ServerPlayer sp)) return;
-        if (!RequestBudget.allow(sp.getUUID(), RequestBudget.Category.ACTION)) return;
-        CrimeActionService.startFromMenu(sp, payload);
+        ServerPacketGuard.accept(context, RequestBudget.Category.ACTION,
+                sp -> CrimeActionService.startFromMenu(sp, payload));
     }
 
     private static void handleRequestSelfMenu(RequestSelfMenuC2SPacket payload, IPayloadContext context) {
-        if (!(context.player() instanceof ServerPlayer sp)) return;
-        if (!RequestBudget.allow(sp.getUUID(), RequestBudget.Category.MENU)) return;
-        CrimeActionService.openSelfMenu(sp, payload.kind());
+        ServerPacketGuard.accept(context, RequestBudget.Category.MENU,
+                sp -> CrimeActionService.openSelfMenu(sp, payload.kind()));
     }
 
     private static void handleGuardChallengeResponse(GuardChallengeResponseC2SPacket payload,
                                                      IPayloadContext context) {
-        if (!(context.player() instanceof ServerPlayer sp)) return;
-        if (!RequestBudget.allow(sp.getUUID(), RequestBudget.Category.CHALLENGE)) return;
-        GuardChallengeService.respond(sp, payload.encounterId(), payload.revision(), payload.response());
+        ServerPacketGuard.accept(context, RequestBudget.Category.CHALLENGE,
+                sp -> GuardChallengeService.respond(sp, payload.encounterId(), payload.revision(), payload.response()));
     }
 
     private static void handleGuardChallengeDisplayed(GuardChallengeDisplayedC2SPacket payload, IPayloadContext context) {
-        if (!(context.player() instanceof ServerPlayer sp)) return;
-        if (!RequestBudget.allow(sp.getUUID(), RequestBudget.Category.CHALLENGE_ACK)) return;
-        GuardChallengeService.menuDisplayed(sp, payload.encounterId());
+        ServerPacketGuard.accept(context, RequestBudget.Category.CHALLENGE_ACK,
+                sp -> GuardChallengeService.menuDisplayed(sp, payload.encounterId()));
     }
 
     private static void handleRequestCaseLedger(RequestCaseLedgerC2SPacket payload, IPayloadContext context) {
-        if (!(context.player() instanceof ServerPlayer sp)) return;
-        if (!RequestBudget.allow(sp.getUUID(), RequestBudget.Category.DOSSIER)) return;
-        RequestCaseLedgerC2SPacket.respond(sp);
+        ServerPacketGuard.accept(context, RequestBudget.Category.DOSSIER, RequestCaseLedgerC2SPacket::respond);
     }
 
     /** The one send the client makes, so screens and keybinds do not name {@code PacketDistributor}. */

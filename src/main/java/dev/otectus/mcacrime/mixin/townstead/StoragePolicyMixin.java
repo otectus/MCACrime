@@ -91,9 +91,14 @@ public abstract class StoragePolicyMixin {
             if (Boolean.TRUE.equals(cir.getReturnValue()) || pos == null) {
                 return; // already protected; there is nothing to add
             }
-            if (!PropertyRegistry.enabled() || !TownsteadBridge.integrationEnabled()) {
-                // The two kill switches, read before any lookup, so a server with property law off pays
-                // one boolean read per block and Townstead behaves exactly as it ships.
+            if (!TownsteadBridge.integrationEnabled()) {
+                return;
+            }
+            if (dev.otectus.mcacrime.locks.LockProtection.locked(level, pos)) {
+                cir.setReturnValue(Boolean.TRUE);
+                return;
+            }
+            if (!PropertyRegistry.enabled()) {
                 return;
             }
             if (PropertyRegistry.protectedFromAutoSourcing(level, pos)) {

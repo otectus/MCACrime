@@ -37,9 +37,10 @@ dev.otectus.mcacrime.block                           12 files
 dev.otectus.mcacrime.block.entity                    10 files
 dev.otectus.mcacrime.block.prison                    11 files
 dev.otectus.mcacrime.bounty                          9 files
-dev.otectus.mcacrime.captivity                       10 files
+dev.otectus.mcacrime.bounty.pursuit                  7 files
+dev.otectus.mcacrime.captivity                       11 files
 dev.otectus.mcacrime.civic                           11 files
-dev.otectus.mcacrime.client                          28 files
+dev.otectus.mcacrime.client                          31 files
 dev.otectus.mcacrime.client.compat                   2 files
 dev.otectus.mcacrime.client.gui.cinematic            10 files
 dev.otectus.mcacrime.client.hud                      6 files
@@ -50,7 +51,7 @@ dev.otectus.mcacrime.client.render.restraint         4 files
 dev.otectus.mcacrime.client.screen                   21 files
 dev.otectus.mcacrime.client.screen.widget            3 files
 dev.otectus.mcacrime.command                         15 files
-dev.otectus.mcacrime.compat                          68 files
+dev.otectus.mcacrime.compat                          69 files
 dev.otectus.mcacrime.compat.capitals                 2 files
 dev.otectus.mcacrime.compat.inventory                1 file
 dev.otectus.mcacrime.compat.locksreforged            1 file
@@ -80,9 +81,9 @@ dev.otectus.mcacrime.engine                          3 files
 dev.otectus.mcacrime.entity                          5 files
 dev.otectus.mcacrime.event                           3 files
 dev.otectus.mcacrime.evidence                        5 files
-dev.otectus.mcacrime.facility                        52 files
+dev.otectus.mcacrime.facility                        57 files
 dev.otectus.mcacrime.frisk                           18 files
-dev.otectus.mcacrime.gametest                        30 files
+dev.otectus.mcacrime.gametest                        33 files
 dev.otectus.mcacrime.guard                           9 files
 dev.otectus.mcacrime.help                            7 files
 dev.otectus.mcacrime.incident                        4 files
@@ -107,13 +108,13 @@ dev.otectus.mcacrime.menu                            10 files
 dev.otectus.mcacrime.mixin                           14 files
 dev.otectus.mcacrime.mixin.client                    2 files
 dev.otectus.mcacrime.mixin.locks                     2 files
-dev.otectus.mcacrime.mixin.mca                       5 files
+dev.otectus.mcacrime.mixin.mca                       6 files
 dev.otectus.mcacrime.mixin.neoforge                  1 file
 dev.otectus.mcacrime.mixin.townstead                 5 files
 dev.otectus.mcacrime.mixin.townstead.client          1 file
 dev.otectus.mcacrime.mug                             1 file
 dev.otectus.mcacrime.mug.npc                         13 files
-dev.otectus.mcacrime.network                         63 files
+dev.otectus.mcacrime.network                         67 files
 dev.otectus.mcacrime.news                            2 files
 dev.otectus.mcacrime.npccrime                        5 files
 dev.otectus.mcacrime.property                        15 files
@@ -303,13 +304,15 @@ _No datagen providers detected — assets and data JSON are hand-written._
 | block tags | 5 |
 | item tags | 15 |
 | biome modifiers | 0 |
-| lang files | en_us.json, es_es.json, zh_cn.json |
+| lang files | en_us.json, es_es.json, pt_br.json, zh_cn.json |
 
 Also: `sounds.json` present.
 
 Run `check_mod.py` for a full consistency check (missing models, lang keys, textures).
 
 <!-- MODMAP:AUTO:END — everything below is hand-maintained and preserved -->
+
+
 
 
 

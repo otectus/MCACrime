@@ -1410,11 +1410,16 @@ public final class CrimeWorldData extends SavedData {
     }
 
     public int removeReportsForIncident(@Nullable UUID incidentId) {
-        if (incidentId == null || frozen()) {
+        return incidentId == null ? 0 : removeReportsForIncidents(java.util.Set.of(incidentId));
+    }
+
+    /** Removes every report about any of these cases, rebuilding the index once however many there are. */
+    public int removeReportsForIncidents(java.util.Set<UUID> incidentIds) {
+        if (incidentIds.isEmpty() || frozen()) {
             return 0;
         }
         int before = reports.size();
-        reports.values().removeIf(r -> incidentId.equals(r.incidentId()));
+        reports.values().removeIf(r -> incidentIds.contains(r.incidentId()));
         int removed = before - reports.size();
         if (removed > 0) {
             rebuildReportIndex();
@@ -2421,14 +2426,57 @@ public final class CrimeWorldData extends SavedData {
      * @return false when the table is full
      */
     public boolean putPropertyReceipt(PropertyReceipt receipt) {
-        if (receipt == null || frozen()
-                || atCapacity(propertyReceipts, receipt.transferId(), MAX_PROPERTY_RECEIPTS,
-                        "property receipt")) {
+        if (receipt == null || frozen()) {
+            return false;
+        }
+        if (!propertyReceipts.containsKey(receipt.transferId())
+                && propertyReceipts.size() >= MAX_PROPERTY_RECEIPTS) {
+            evictOldestRestoredPropertyReceipt();
+        }
+        if (atCapacity(propertyReceipts, receipt.transferId(), MAX_PROPERTY_RECEIPTS,
+                "property receipt")) {
             return false;
         }
         propertyReceipts.put(receipt.transferId(), receipt);
         setDirty();
         return true;
+    }
+
+    private boolean evictOldestRestoredPropertyReceipt() {
+        PropertyReceipt oldest = null;
+        for (PropertyReceipt candidate : propertyReceipts.values()) {
+            if (candidate.outcome() == dev.otectus.mcacrime.property.PropertyReceipt.Outcome.RESTORED
+                    && (oldest == null || candidate.resolvedAt() < oldest.resolvedAt())) {
+                oldest = candidate;
+            }
+        }
+        if (oldest != null && propertyReceipts.remove(oldest.transferId()) != null) {
+            setDirty();
+            return true;
+        }
+        return false;
+    }
+
+    /** Prunes resolved RESTORED property receipts older than {@code maxAgeTicks}. */
+    public int pruneRestoredPropertyReceipts(long now, long maxAgeTicks) {
+        if (frozen() || maxAgeTicks < 0L || propertyReceipts.isEmpty()) {
+            return 0;
+        }
+        int removed = 0;
+        var it = propertyReceipts.values().iterator();
+        while (it.hasNext()) {
+            PropertyReceipt candidate = it.next();
+            if (candidate.outcome() == dev.otectus.mcacrime.property.PropertyReceipt.Outcome.RESTORED
+                    && now >= candidate.resolvedAt()
+                    && now - candidate.resolvedAt() >= maxAgeTicks) {
+                it.remove();
+                removed++;
+            }
+        }
+        if (removed > 0) {
+            setDirty();
+        }
+        return removed;
     }
 
     /** Whether a receipt for this transfer already exists. The replay check. */
@@ -2768,6 +2816,11 @@ public final class CrimeWorldData extends SavedData {
         return subject == null ? null : physicalRestraints.get(subject);
     }
 
+    /** O(1) check used on hot paths (e.g. jump mixin) to avoid lookups when nobody is restrained. */
+    public boolean hasPhysicalRestraints() {
+        return !physicalRestraints.isEmpty();
+    }
+
     /** Every restrained subject. A copy. */
     public List<PhysicalRestraintState> physicalRestraints() {
         return new ArrayList<>(physicalRestraints.values());
@@ -2893,6 +2946,10 @@ public final class CrimeWorldData extends SavedData {
 
     public List<LockRecord> locks() {
         return new ArrayList<>(locks.values());
+    }
+
+    public boolean hasLocks() {
+        return !locks.isEmpty();
     }
 
     /**
@@ -3959,7 +4016,8 @@ public final class CrimeWorldData extends SavedData {
             }
             String scope = scopeKeyOf(record.community());
             int num = caseManagementStore.nextCaseNumber(scope);
-            boolean publicId = record.sentenceId() != null || warranted.contains(record.id())
+            boolean publicId = record.sentenceId() != null || record.settledSentence().isPresent()
+                    || warranted.contains(record.id())
                     || record.resolution() == dev.otectus.mcacrime.ledger.Resolution.SERVED
                     || record.resolution() == dev.otectus.mcacrime.ledger.Resolution.FINED
                     || record.resolution() == dev.otectus.mcacrime.ledger.Resolution.PARDONED

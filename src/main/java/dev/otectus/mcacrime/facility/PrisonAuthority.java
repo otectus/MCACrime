@@ -58,11 +58,21 @@ public final class PrisonAuthority {
         var store = PermanentJails.store(level.getServer());
         if (store != null) {
             var dim = level.dimension().location();
+            int retiredMatch = -1;
             for (var jail : store.jailsIn(dim)) {
-                if (jail.active() && jail.villageId() >= 0
-                        && (jail.containsProtection(dim, pos) || jail.entrance().closerThan(pos, 16))) {
+                if (jail.villageId() < 0
+                        || !(jail.containsProtection(dim, pos) || jail.entrance().closerThan(pos, 16))) {
+                    continue;
+                }
+                if (jail.active()) {
                     return jail.villageId();
                 }
+                if (jail.state() == PermanentJail.State.RETIRED && retiredMatch < 0) {
+                    retiredMatch = jail.villageId();
+                }
+            }
+            if (retiredMatch >= 0) {
+                return retiredMatch;
             }
         }
         return -1;

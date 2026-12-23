@@ -54,8 +54,9 @@ class MixinConfigTest {
     /** Townstead's package root, dotted — the only form a Crime class is allowed to carry. */
     private static final String TOWNSTEAD_PACKAGE = "com.aetherianartificer.townstead.";
 
-    /** {@code @Mixin(Foo.class)} — the only shape the vanilla config's mixins may use. */
-    private static final Pattern CLASS_TARGET = Pattern.compile("@Mixin\\(\\s*([A-Za-z0-9_.]+)\\.class");
+    /** {@code @Mixin(Foo.class)} or {@code @Mixin(value = Foo.class, ...)} — vanilla config target shape. */
+    private static final Pattern CLASS_TARGET =
+            Pattern.compile("@Mixin\\(\\s*(?:value\\s*=\\s*)?([A-Za-z0-9_.]+)\\.class");
 
     /** {@code targets = "a.b.C"} — the only shape the Townstead config's mixins may use. */
     private static final Pattern STRING_TARGET = Pattern.compile("targets\\s*=\\s*\"([^\"]+)\"");
@@ -257,12 +258,12 @@ class MixinConfigTest {
         assertFalse(config.get("required").getAsBoolean(),
                 "an MCA release that moved a member must not stop the game from starting");
         assertEquals("dev.otectus.mcacrime.mixin.mca.McaJusticeMixinPlugin", config.get("plugin").getAsString());
-        assertEquals(List.of("BlueprintMarker", "MailboxMarker", "TragedyPenaltyMarker", "VillagerPenaltyMarker"),
+        assertEquals(List.of("BlueprintMarker", "MailboxMarker", "TragedyPenaltyMarker", "VillagerPenaltyMarker", "WorkplaceMarker"),
                 mixins(MCA_CONFIG, "mixins"));
         assertTrue(mixins(MCA_CONFIG, "client").isEmpty(), "the heart hooks decide on the server");
         for (String marker : allMixins(MCA_CONFIG)) {
             String text = read(MIXIN_SOURCE_ROOT.resolve("mca").resolve(marker + ".java"));
-            Matcher matcher = Pattern.compile("\"([a-z][A-Za-z0-9_.]*\\.(?:VillagerEntityMCA|Relationship|PlayerSaveData|VillageManager|Village))\"").matcher(text);
+            Matcher matcher = Pattern.compile("\"([a-z][A-Za-z0-9_.]*\\.(?:VillagerEntityMCA|Relationship|PlayerSaveData|VillageManager|Village|Residency))\"").matcher(text);
             assertTrue(matcher.find(), marker + " names no MCA target");
             do {
                 assertFalse(matcher.group(1).contains("/"), marker + " names an MCA class in internal form");

@@ -2,6 +2,7 @@ package dev.otectus.mcacrime.mixin.neoforge;
 
 import dev.otectus.mcacrime.block.entity.SafeBlockEntity;
 import dev.otectus.mcacrime.locks.BlockLockAwareItemHandler;
+import dev.otectus.mcacrime.locks.LockService;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -19,11 +20,21 @@ public abstract class BlockItemCapabilityLockMixin {
     @Inject(method = "getCapability", at = @At("RETURN"), cancellable = true)
     private void mcacrime$lockItemHandler(Level level, BlockPos pos, BlockState state, BlockEntity blockEntity,
                                           Object context, CallbackInfoReturnable<Object> callback) {
-        if ((Object) this != Capabilities.ItemHandler.BLOCK || level.isClientSide() || !level.isLoaded(pos)
-                || level.getBlockEntity(pos) instanceof SafeBlockEntity) return;
-        if (callback.getReturnValue() instanceof IItemHandler handler
-                && !(handler instanceof BlockLockAwareItemHandler)) {
-            callback.setReturnValue(new BlockLockAwareItemHandler(level, pos, handler));
+        if ((Object) this != Capabilities.ItemHandler.BLOCK || level == null || level.isClientSide()
+                || blockEntity instanceof SafeBlockEntity) {
+            return;
         }
+        Object value = callback.getReturnValue();
+        if (!(value instanceof IItemHandler handler) || handler instanceof BlockLockAwareItemHandler) {
+            return;
+        }
+        // O(1) short-circuit: skip all world/BE lookups and wrapper allocations unless this chunk has a lock.
+        if (!LockService.mayHaveLockInChunk(level, pos)) {
+            return;
+        }
+        if (blockEntity == null && level.isLoaded(pos) && level.getBlockEntity(pos) instanceof SafeBlockEntity) {
+            return;
+        }
+        callback.setReturnValue(BlockLockAwareItemHandler.wrap(level, pos, state, blockEntity, handler));
     }
 }

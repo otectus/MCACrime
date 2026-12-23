@@ -7,6 +7,7 @@ import dev.otectus.mcacrime.client.ClientActionData;
 import dev.otectus.mcacrime.client.ClientBountyEscortData;
 import dev.otectus.mcacrime.client.ClientCaptiveData;
 import dev.otectus.mcacrime.client.ClientGuardData;
+import dev.otectus.mcacrime.client.ClientPrisonExitSelection;
 import dev.otectus.mcacrime.client.ClientSelfData;
 import dev.otectus.mcacrime.client.NameColors;
 import dev.otectus.mcacrime.client.gui.cinematic.CrimeCinematicPalette;
@@ -55,6 +56,8 @@ public final class CrimeHudOverlays {
                 (graphics, deltaTracker) -> renderGuardDuty(graphics, graphics.guiWidth(), graphics.guiHeight()));
         event.registerAbove(VanillaGuiLayers.HOTBAR, McaCrime.id("bounty_escort_hud"),
                 (graphics, deltaTracker) -> renderBountyEscort(graphics, graphics.guiWidth(), graphics.guiHeight()));
+        event.registerAbove(VanillaGuiLayers.HOTBAR, McaCrime.id("prison_exit_select_hud"),
+                (graphics, deltaTracker) -> renderPrisonExitSelect(graphics, graphics.guiWidth(), graphics.guiHeight()));
         event.registerAbove(VanillaGuiLayers.HOTBAR, McaCrime.id("crime_notifications"),
                 (graphics, deltaTracker) -> renderNotifications(graphics, graphics.guiWidth(), graphics.guiHeight()));
     }
@@ -517,6 +520,68 @@ public final class CrimeHudOverlays {
                         ? CrimeCinematicPalette.GOLD_SPEAKER
                         : CrimeCinematicPalette.DARK_AMBER, hudOpacity), false);
         ScreenText.drawFittedCentered(graphics, mc.font, rescueHint, width / 2, py + 33, plateW - 10,
+                CrimeCinematicPalette.withAlpha(CrimeCinematicPalette.TEXT_SECONDARY, hudOpacity), false);
+    }
+
+    private static void renderPrisonExitSelect(GuiGraphics graphics, int width, int height) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.options.hideGui || mc.player == null || !ClientPrisonExitSelection.active()
+                || mc.screen instanceof net.minecraft.client.gui.screens.ChatScreen) {
+            return;
+        }
+        boolean cinematic = CrimeGuiTheme.isCinematic();
+        float hudOpacity = CrimeGuiTheme.hudOpacity();
+        int seconds = Math.max(1, (ClientPrisonExitSelection.remainingTicks() + 19) / 20);
+        Component title = Component.translatable("gui.mcacrime.prison.exit_hud.title",
+                ClientPrisonExitSelection.prisonName(), seconds);
+        BlockPos previewFeet = ClientPrisonExitSelection.previewFeet();
+        Component statusLine;
+        Component hintLine;
+        int accentColor;
+        int statusColor;
+        if (previewFeet == null) {
+            statusLine = Component.translatable("gui.mcacrime.prison.exit_hud.pick");
+            hintLine = Component.translatable("gui.mcacrime.prison.exit_hud.cancel_hint");
+            accentColor = CrimeCinematicPalette.GOLD_BRIGHT;
+            statusColor = CrimeCinematicPalette.TEXT_PRIMARY;
+        } else if (ClientPrisonExitSelection.valid()) {
+            statusLine = Component.translatable("gui.mcacrime.prison.exit_hud.valid", previewFeet.toShortString());
+            hintLine = Component.translatable("gui.mcacrime.prison.exit_hud.confirm_hint");
+            accentColor = 0xFF56EA87;
+            statusColor = 0xFF7CE8C8;
+        } else {
+            Component reason = dev.otectus.mcacrime.client.screen.PrisonScreen.exitReasonLabel(
+                    ClientPrisonExitSelection.reasonCode());
+            statusLine = Component.translatable("gui.mcacrime.prison.exit_hud.invalid",
+                    previewFeet.toShortString(), reason);
+            hintLine = Component.translatable("gui.mcacrime.prison.exit_hud.retry_hint");
+            accentColor = CrimeCinematicPalette.DARK_RED;
+            statusColor = 0xFFFF8F5C;
+        }
+
+        int safeTopBannerMax = width >= 520 ? width - 260 : width - 20;
+        int maxW = Math.min(430, Math.max(190, safeTopBannerMax));
+        int contentW = Math.max(mc.font.width(title),
+                Math.max(mc.font.width(statusLine), mc.font.width(hintLine))) + 18;
+        int plateW = Math.min(maxW, Math.max(190, contentW));
+        int plateH = 38;
+        int px = (width - plateW) / 2;
+        int py = ClientBountyEscortData.active() ? 58 : 10;
+
+        if (cinematic) {
+            CrimeNineSlice.draw(graphics, CrimeCinematicTextures.HUD_PLATE, 64, 32, 6,
+                    px, py, plateW, plateH, hudOpacity);
+            graphics.fill(px + 1, py + 2, px + plateW - 1, py + 3,
+                    CrimeCinematicPalette.withAlpha(accentColor, hudOpacity));
+        } else {
+            CrimeSprites.hudPlate(graphics, px, py, plateW, plateH);
+            CrimeSprites.rule(graphics, px, py, plateW, accentColor);
+        }
+        ScreenText.drawFittedCentered(graphics, mc.font, title, width / 2, py + 6, plateW - 10,
+                CrimeCinematicPalette.withAlpha(CrimeCinematicPalette.GOLD_SPEAKER, hudOpacity), false);
+        ScreenText.drawFittedCentered(graphics, mc.font, statusLine, width / 2, py + 16, plateW - 10,
+                CrimeCinematicPalette.withAlpha(statusColor, hudOpacity), false);
+        ScreenText.drawFittedCentered(graphics, mc.font, hintLine, width / 2, py + 26, plateW - 10,
                 CrimeCinematicPalette.withAlpha(CrimeCinematicPalette.TEXT_SECONDARY, hudOpacity), false);
     }
 

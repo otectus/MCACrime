@@ -60,7 +60,7 @@ public final class JailerDuty {
     private static boolean able(ServerLevel level, Villager resident) {
         return dev.otectus.mcacrime.compat.MobCompatibilityBridge.availableResident(resident)
                 && resident.isAlive() && !resident.isBaby() && !resident.isNoAi() && !resident.isPassenger()
-                && resident.getTarget() == null && !resident.isTrading() && McaCompat.isMcaVillager(resident)
+                && McaCompat.getActiveAttackTarget(resident).isEmpty() && !resident.isTrading() && McaCompat.isMcaVillager(resident)
                 && NpcAwareness.canNavigate(resident) && !CrimeActivityRegistry.isClaimed(resident.getUUID())
                 && !CrimeWorldData.get(level.getServer()).isCaptive(resident.getUUID());
     }
@@ -162,7 +162,7 @@ public final class JailerDuty {
                 && t.subject().equals(prisoner.getUUID()));
     }
 
-    static void died(UUID actor) {
+    public static void died(UUID actor) {
         tasks.remove(actor);
         tasks.values().removeIf(task -> actor.equals(task.subject()));
     }

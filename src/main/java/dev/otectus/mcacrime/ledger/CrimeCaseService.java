@@ -213,7 +213,11 @@ public final class CrimeCaseService {
 
         CrimeResolutionEntry entry = new CrimeResolutionEntry(before.resolutionRevision() + 1L, target,
                 source, dedupeKey, gameTime, actorId, context);
-        CrimeRecord after = before.withResolution(target, entry);
+        // A closed case is no longer being answered for by any sentence (1.0.4). Done here, in the one place every
+        // disposition passes through, so time served, bail, a fine, a pardon, a dismissal and a death all leave the
+        // same thing behind: no live link, and the sentence named in the step that closed the case.
+        CrimeRecord after = before.withResolution(target, entry).withSentenceFiled();
+        entry = after.resolutionHistory().get(after.resolutionHistory().size() - 1);
 
         if (!data.replaceRecord(after)) {
             return Applied.refused(Result.of(CrimeMutationStatus.ERROR, before.view()));

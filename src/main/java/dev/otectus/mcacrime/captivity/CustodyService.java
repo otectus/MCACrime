@@ -139,6 +139,7 @@ public final class CustodyService {
             // The hold, and the only one: a claim of Kind.CUSTODY, which every ordinary villager
             // behaviour yields to. No vanilla lead, and never setNoAi (§3.3).
             assertCustodyClaim(captiveEntity);
+            DetainedMarker.sync(captiveEntity, CrimeWorldData.get(server));
         }
         // Gear is drawn from a client cache, and the cache only learns about a villager when somebody
         // says so. A capture is exactly such a moment.
@@ -234,10 +235,13 @@ public final class CustodyService {
         if (data.isCaptive(captiveUuid)) {
             return CaptureCommitResult.ALREADY_HELD;
         }
-        if (data.putCustody(new CustodyRecord(captiveUuid, captiveIsPlayer, true, owner, startTick,
-                holdPos, holdDim)) != dev.otectus.mcacrime.state.world.CapacityResult.OK) {
+        CustodyRecord record = new CustodyRecord(captiveUuid, captiveIsPlayer, true, owner, startTick,
+                holdPos, holdDim);
+        if (data.putCustody(record) != dev.otectus.mcacrime.state.world.CapacityResult.OK) {
             return CaptureCommitResult.GATED;
         }
+        dev.otectus.mcacrime.restraint.CustodyTransitionService.adoptGear(data, captiveUuid,
+                record.getCustodyId());
         return CaptureCommitResult.CAPTURED;
     }
 
@@ -287,6 +291,7 @@ public final class CustodyService {
             }
         } else {
             assertCustodyClaim(captive);
+            DetainedMarker.sync(captive, data);
         }
         RestraintSyncService.broadcastDelta(captive, data);
         return CaptureCommitResult.CAPTURED;
@@ -370,6 +375,7 @@ public final class CustodyService {
         // about a villager when somebody tells it.
         RestraintSyncService.broadcastDelta(captive, CrimeWorldData.get(server));
         assertCustodyClaim(captive);
+        DetainedMarker.sync(captive, CrimeWorldData.get(server));
         return CaptureCommitResult.CAPTURED;
     }
 
@@ -401,6 +407,7 @@ public final class CustodyService {
         // packet and session the previous holder was issued stops being accepted (0.7.5 §6.2).
         record.bumpGeneration();
         data.putCustody(record);
+        dev.otectus.mcacrime.network.CaseViewSync.mark();
         return true;
     }
 
@@ -469,6 +476,7 @@ public final class CustodyService {
         ServerPlayer captivePlayer = record.isCaptivePlayer()
                 ? server.getPlayerList().getPlayer(captiveUuid) : null;
         data.removeCustody(captiveUuid);
+        dev.otectus.mcacrime.network.CaseViewSync.mark();
         // The authoritative episode is gone before respawn restoration is considered. An offline
         // player retains the persisted snapshot for login reconciliation; a jail sentence that is
         // still active keeps owning it until its own release event.
@@ -496,6 +504,9 @@ public final class CustodyService {
         // is free, so it is let out of both in the villager branch below.
         dev.otectus.mcacrime.restraint.CustodyTransitionService.clearPhysicalClaims(server, captiveUuid,
                 record.getCustodyId());
+        if (record.isLawful() && reason != CustodyReleaseReason.ESCAPED && record.isCaptivePlayer()) {
+            dev.otectus.mcacrime.restraint.CustodyTransitionService.releaseDevice(server, captiveUuid);
+        }
         UUID formerCaptor = record.getOwner().ownerUuid().orElse(null);
 
         if (formerCaptor != null) {
@@ -599,6 +610,9 @@ public final class CustodyService {
             Entity loaded = resolveEntity(server, record.getHoldDim(), captiveUuid);
             if (loaded != null) {
                 RestraintSyncService.broadcastDelta(loaded, data);
+                if (loaded instanceof LivingEntity living) {
+                    DetainedMarker.sync(living, data);
+                }
             } else {
                 RestraintSyncService.broadcastRemoval(server, captiveUuid);
             }
@@ -611,8 +625,9 @@ public final class CustodyService {
         if (reason != CustodyReleaseReason.ESCAPED && record.isLawful()) {
             dev.otectus.mcacrime.state.world.PropertyEscrow.releaseCustodyHold(data, captiveUuid,
                     record.getCustodyId());
-            if (record.getSentenceId() != null
-                    && (captivePlayer == null || !JailService.isJailed(captivePlayer))) {
+            if (!record.isCaptivePlayer() || (captivePlayer != null && !JailService.isJailed(captivePlayer))) {
+                dev.otectus.mcacrime.state.world.PropertyEscrow.releaseAllCustodyHolds(data, captiveUuid);
+            } else if (record.getSentenceId() != null) {
                 dev.otectus.mcacrime.state.world.PropertyEscrow.releaseCustodyHold(data, captiveUuid,
                         record.getSentenceId());
             }

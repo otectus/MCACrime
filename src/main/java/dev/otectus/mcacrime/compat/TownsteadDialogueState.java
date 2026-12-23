@@ -52,6 +52,14 @@ public final class TownsteadDialogueState {
     private static final java.util.Map<Object, Boolean> ORIGINAL_HUD =
             java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
+    /**
+     * Active dialogue screens participating in the current HUD-hiding session, plus the original
+     * pre-dialogue HUD baseline shared across nested/replacement dialogue screens (XM-015).
+     */
+    private static final java.util.Set<Object> ACTIVE_DIALOGUES =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+    private static Boolean sessionBaselineHud;
+
     private TownsteadDialogueState() {
     }
 
@@ -71,17 +79,64 @@ public final class TownsteadDialogueState {
 
     /**
      * Records the HUD state a dialogue screen found when it first opened. Later calls for the same screen
-     * (a resize re-runs {@code init}) are ignored: by then the dialogue itself has hidden the HUD.
+     * (a resize re-runs {@code init}) are ignored, and nested/replacement dialogue screens inherit the
+     * active session's pre-dialogue baseline so {@code hideGui = true} is never captured as baseline (XM-015).
      */
     public static void rememberHud(Object screen, boolean hidden) {
-        if (screen != null) {
-            ORIGINAL_HUD.putIfAbsent(screen, hidden);
+        if (screen == null) {
+            return;
+        }
+        synchronized (ORIGINAL_HUD) {
+            ACTIVE_DIALOGUES.add(screen);
+            if (!ORIGINAL_HUD.containsKey(screen)) {
+                boolean baseline = sessionBaselineHud != null ? sessionBaselineHud : hidden;
+                if (sessionBaselineHud == null) {
+                    sessionBaselineHud = baseline;
+                }
+                ORIGINAL_HUD.put(screen, baseline);
+            }
         }
     }
 
     /** The HUD state to restore for a screen, consumed; empty when it was never recorded. */
     public static java.util.Optional<Boolean> takeOriginalHud(Object screen) {
-        return java.util.Optional.ofNullable(screen == null ? null : ORIGINAL_HUD.remove(screen));
+        if (screen == null) {
+            return java.util.Optional.empty();
+        }
+        synchronized (ORIGINAL_HUD) {
+            ACTIVE_DIALOGUES.remove(screen);
+            Boolean baseline = ORIGINAL_HUD.remove(screen);
+            if (ACTIVE_DIALOGUES.isEmpty()) {
+                sessionBaselineHud = null;
+            }
+            return java.util.Optional.ofNullable(baseline);
+        }
+    }
+
+    /** Clears tracking for a dialogue screen on an ordinary close so session baseline never leaks (XM-015). */
+    public static void forgetHud(Object screen) {
+        if (screen == null) {
+            return;
+        }
+        synchronized (ORIGINAL_HUD) {
+            ACTIVE_DIALOGUES.remove(screen);
+            ORIGINAL_HUD.remove(screen);
+            if (ACTIVE_DIALOGUES.isEmpty()) {
+                sessionBaselineHud = null;
+            }
+        }
+    }
+
+    /** Whether another Townstead dialogue screen is still active beside {@code closingScreen} (XM-015). */
+    public static boolean hasOtherActiveDialogue(Object closingScreen) {
+        synchronized (ORIGINAL_HUD) {
+            for (Object active : ACTIVE_DIALOGUES) {
+                if (active != closingScreen) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     /**
@@ -108,7 +163,11 @@ public final class TownsteadDialogueState {
     /** Drops the mark. Called on disconnect, beside the other client caches, and by tests. */
     public static void clear() {
         externalClose = new WeakReference<>(null);
-        ORIGINAL_HUD.clear();
+        synchronized (ORIGINAL_HUD) {
+            ORIGINAL_HUD.clear();
+            ACTIVE_DIALOGUES.clear();
+            sessionBaselineHud = null;
+        }
     }
 
     /** Whether anything is marked at all. Diagnostics and tests only. */

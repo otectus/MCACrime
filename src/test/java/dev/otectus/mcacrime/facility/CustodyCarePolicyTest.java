@@ -131,4 +131,21 @@ class CustodyCarePolicyTest {
                 "short of a meal is not critical; suspending a sentence there would make every cell a "
                         + "revolving door");
     }
+
+    @Test
+    void onlyBeingUnfitStopsTheClockAndEveryStopNamesItself() {
+        // Peckish beside food nobody can hand over: worth reporting, not worth a paused sentence (1.0.4).
+        CustodyCarePolicy.Decision peckish = CustodyCarePolicy.decide(needs(40, 18, false), List.of(BREAD), false, null);
+        assertFalse(peckish.critical(), peckish.toString());
+        CustodyCarePolicy.Decision fed = CustodyCarePolicy.decide(needs(2, 18, false), List.of(BREAD), true, null);
+        assertEquals(CustodyCarePolicy.Action.FEED, fed.action());
+        assertTrue(fed.critical(), "still starving until the meal is eaten");
+
+        assertEquals("supplies", CustodyCarePolicy.pauseKey(
+                CustodyCarePolicy.decide(needs(2, 18, false), List.of(), true, null).reason()));
+        assertEquals("delivery", CustodyCarePolicy.pauseKey(
+                CustodyCarePolicy.decide(needs(2, 18, false), List.of(BREAD), false, null).reason()));
+        assertEquals("care", CustodyCarePolicy.pauseKey("something an older version wrote"));
+        assertEquals("care", CustodyCarePolicy.pauseKey(null));
+    }
 }

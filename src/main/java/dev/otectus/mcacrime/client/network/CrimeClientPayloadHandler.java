@@ -194,4 +194,9 @@ public final class CrimeClientPayloadHandler implements CrimeClientPayloadRouter
     public void onBountyEscortStatus(dev.otectus.mcacrime.network.BountyEscortStatusS2CPacket payload) {
         CrimeClientHandlers.onBountyEscortStatus(payload);
     }
+
+    @Override
+    public void onPrisonExitSelect(dev.otectus.mcacrime.network.PrisonExitSelectS2CPacket payload) {
+        dev.otectus.mcacrime.client.ClientPrisonExitSelection.accept(payload);
+    }
 }

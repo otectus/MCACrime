@@ -55,6 +55,9 @@ public final class McaInteractionScreenBridge {
     private static final int DEFAULT_HEIGHT = 20;
     private static final int TOP_MARGIN = 6;
     private static final int SCREEN_EDGE_MARGIN = 4;
+    private static final int PRISON_WIDTH = 108;
+    private static final int PRISON_HEIGHT = 18;
+    private static final int CORNER_STACK_GAP = 2;
 
     /** The screen the live button belongs to, so frame updates stay scoped. */
     @Nullable
@@ -62,7 +65,24 @@ public final class McaInteractionScreenBridge {
     @Nullable
     private static Button button;
     @Nullable
+    private static Button interactButton;
+    @Nullable
     private static UUID target;
+    private static int lastWidgetCount = -1;
+    private static int lastScreenWidth = -1;
+    private static int lastScreenHeight = -1;
+    private static int lastInteractX = Integer.MIN_VALUE;
+    private static int lastInteractY = Integer.MIN_VALUE;
+    @Nullable
+    private static McaCrimeConfig.CrimeButtonAnchor lastAnchor;
+
+    @Nullable
+    private static Screen prisonHost;
+    @Nullable
+    private static Button prisonButton;
+    private static int prisonLastWidgetCount = -1;
+    private static int prisonLastScreenWidth = -1;
+    private static int prisonLastScreenHeight = -1;
 
     private McaInteractionScreenBridge() {}
 
@@ -113,6 +133,9 @@ public final class McaInteractionScreenBridge {
     @SubscribeEvent
     public static void onScreenInit(ScreenEvent.Init.Post event) {
         Screen screen = event.getScreen();
+        if (screen == prisonHost) {
+            clearPrisonAttachment();
+        }
         String screenName = screen.getClass().getName();
         Entity resident = isInteractScreen(screenName) ? findVillager(screen) : null;
         boolean guard = resident != null && (dev.otectus.mcacrime.compat.mca.McaHandles.isMcaGuard(resident)
@@ -121,17 +144,27 @@ public final class McaInteractionScreenBridge {
         if ((guard || screenName.endsWith(".mca.client.gui.BlueprintScreen"))
                 && McaCrimeConfig.clientLoaded() && McaCrimeConfig.CLIENT.showButtonOnMcaScreen.get()
                 || screen instanceof dev.otectus.mcacrime.client.screen.CaseRegistryScreen) {
-            event.addListener(Button.builder(dev.otectus.mcacrime.client.screen.PrisonScreen.label("title"),
+            Slot prisonSlot = computePrisonButtonSlot(screen.width, screen.height,
+                    PRISON_WIDTH, PRISON_HEIGHT, collectWidgetBounds(screen, null));
+            Button created = Button.builder(dev.otectus.mcacrime.client.screen.PrisonScreen.label("title"),
                     b -> net.minecraft.client.Minecraft.getInstance().setScreen(
                             new dev.otectus.mcacrime.client.screen.PrisonScreen(screen)))
-                    .bounds(4, screen.height - 22, 108, 18).build());
+                    .bounds(prisonSlot.x(), prisonSlot.y(), prisonSlot.width(), prisonSlot.height()).build();
+            event.addListener(created);
+            prisonHost = screen;
+            prisonButton = created;
+            prisonLastWidgetCount = screen.children().size();
+            prisonLastScreenWidth = screen.width;
+            prisonLastScreenHeight = screen.height;
         }
-        tryPlace(event.getScreen());
+        tryPlace(screen, true);
     }
 
     @SubscribeEvent
     public static void onScreenRender(ScreenEvent.Render.Pre event) {
-        tryPlace(event.getScreen());
+        Screen screen = event.getScreen();
+        relayoutPrisonIfNeeded(screen);
+        tryPlace(screen, false);
     }
 
     @SubscribeEvent
@@ -139,17 +172,36 @@ public final class McaInteractionScreenBridge {
         if (event.getScreen() == host) {
             clearAttachment();
         }
+        if (event.getScreen() == prisonHost) {
+            clearPrisonAttachment();
+        }
     }
 
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
         clearAttachment();
+        clearPrisonAttachment();
     }
 
     private static void clearAttachment() {
         host = null;
         button = null;
+        interactButton = null;
         target = null;
+        lastWidgetCount = -1;
+        lastScreenWidth = -1;
+        lastScreenHeight = -1;
+        lastInteractX = Integer.MIN_VALUE;
+        lastInteractY = Integer.MIN_VALUE;
+        lastAnchor = null;
+    }
+
+    private static void clearPrisonAttachment() {
+        prisonHost = null;
+        prisonButton = null;
+        prisonLastWidgetCount = -1;
+        prisonLastScreenWidth = -1;
+        prisonLastScreenHeight = -1;
     }
 
     private static void detach(Screen screen, @Nullable Button targetButton) {
@@ -162,13 +214,70 @@ public final class McaInteractionScreenBridge {
         lists.mcacrime$getNarratables().remove(targetButton);
     }
 
-    private static void tryPlace(Screen screen) {
+    private static void relayoutPrisonIfNeeded(@Nullable Screen screen) {
+        if (screen == null || screen != prisonHost || prisonButton == null) {
+            return;
+        }
+        int widgetCount = screen.children().size();
+        boolean present = screen.children().contains(prisonButton);
+        if (present
+                && widgetCount == prisonLastWidgetCount
+                && screen.width == prisonLastScreenWidth
+                && screen.height == prisonLastScreenHeight) {
+            return;
+        }
+        if (!present) {
+            ScreenAccessor lists = (ScreenAccessor) screen;
+            lists.mcacrime$getRenderables().add(prisonButton);
+            lists.mcacrime$getChildren().add(prisonButton);
+            lists.mcacrime$getNarratables().add(prisonButton);
+        }
+        Slot slot = computePrisonButtonSlot(screen.width, screen.height,
+                prisonButton.getWidth(), prisonButton.getHeight(), collectWidgetBounds(screen, prisonButton));
+        if (prisonButton.getX() != slot.x() || prisonButton.getY() != slot.y()) {
+            prisonButton.setPosition(slot.x(), slot.y());
+        }
+        prisonLastWidgetCount = screen.children().size();
+        prisonLastScreenWidth = screen.width;
+        prisonLastScreenHeight = screen.height;
+    }
+
+    private static List<Bounds> collectWidgetBounds(Screen screen, @Nullable Button exclude) {
+        List<Bounds> others = new ArrayList<>();
+        for (GuiEventListener child : screen.children()) {
+            if (child instanceof AbstractWidget widget && widget != exclude && widget.visible) {
+                others.add(new Bounds(widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight(), true));
+            }
+        }
+        return others;
+    }
+
+    private static void tryPlace(Screen screen, boolean force) {
         if (screen == null) {
             return;
         }
         String name = screen.getClass().getName();
         if (!shouldAttach(name, McaCrimeConfig::clientLoaded,
                 () -> McaCrimeConfig.CLIENT.showButtonOnMcaScreen.get())) {
+            if (host == screen) {
+                detach(screen, button);
+                clearAttachment();
+            }
+            return;
+        }
+        McaCrimeConfig.CrimeButtonAnchor anchor = McaCrimeConfig.CLIENT.crimeButtonAnchor.get();
+        int widgetCount = screen.children().size();
+        if (!force && host == screen && button != null && interactButton != null && target != null
+                && interactButton.visible
+                && widgetCount == lastWidgetCount
+                && screen.width == lastScreenWidth
+                && screen.height == lastScreenHeight
+                && anchor == lastAnchor
+                && interactButton.getX() == lastInteractX
+                && interactButton.getY() == lastInteractY
+                && screen.children().contains(button)
+                && screen.children().contains(interactButton)) {
+            refresh(button, target);
             return;
         }
         Button interact = findButton(screen, MAIN_LAYOUT_MARKER);
@@ -181,23 +290,22 @@ public final class McaInteractionScreenBridge {
             return;
         }
 
-        Entity villager = findVillager(screen);
-        if (villager == null) {
-            warnOnce(name);
-            return;
+        UUID villagerId = (host == screen && target != null) ? target : null;
+        if (villagerId == null) {
+            Entity villager = findVillager(screen);
+            if (villager == null) {
+                warnOnce(name);
+                return;
+            }
+            villagerId = villager.getUUID();
         }
-        UUID villagerId = villager.getUUID();
+        final UUID finalVillagerId = villagerId;
         Button talk = findButton(screen, TALK_BUTTON);
 
         Button existingCrime = (host == screen && button != null && screen.children().contains(button))
                 ? button : findButton(screen, CRIME_LABEL);
 
-        List<Bounds> others = new ArrayList<>();
-        for (GuiEventListener child : screen.children()) {
-            if (child instanceof AbstractWidget widget && widget != existingCrime && widget.visible) {
-                others.add(new Bounds(widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight(), true));
-            }
-        }
+        List<Bounds> others = collectWidgetBounds(screen, existingCrime);
 
         Slot slot = computeSlot(
                 screen.width,
@@ -205,24 +313,24 @@ public final class McaInteractionScreenBridge {
                 new Bounds(interact.getX(), interact.getY(), interact.getWidth(), interact.getHeight(), interact.visible),
                 talk == null ? null : new Bounds(talk.getX(), talk.getY(), talk.getWidth(), talk.getHeight(), talk.visible),
                 others,
-                McaCrimeConfig.CLIENT.crimeButtonAnchor.get());
+                anchor);
 
         if (existingCrime == null) {
             Button crime = Button.builder(CRIME_LABEL, b -> {
                         if (b.active) {
-                            CrimeNetwork.sendToServer(new RequestActionMenuC2SPacket(villagerId));
+                            CrimeNetwork.sendToServer(new RequestActionMenuC2SPacket(finalVillagerId));
                         }
                     })
                     .bounds(slot.x(), slot.y(), slot.width(), slot.height())
                     .build();
-            refresh(crime, villagerId);
+            refresh(crime, finalVillagerId);
             ScreenAccessor lists = (ScreenAccessor) screen;
             lists.mcacrime$getRenderables().add(crime);
             lists.mcacrime$getChildren().add(crime);
             lists.mcacrime$getNarratables().add(crime);
             host = screen;
             button = crime;
-            target = villagerId;
+            target = finalVillagerId;
             applied = true;
         } else {
             if (existingCrime.getX() != slot.x() || existingCrime.getY() != slot.y()
@@ -231,11 +339,45 @@ public final class McaInteractionScreenBridge {
                 existingCrime.setWidth(slot.width());
                 existingCrime.setHeight(slot.height());
             }
-            refresh(existingCrime, villagerId);
+            refresh(existingCrime, finalVillagerId);
             host = screen;
             button = existingCrime;
-            target = villagerId;
+            target = finalVillagerId;
         }
+        interactButton = interact;
+        lastWidgetCount = screen.children().size();
+        lastScreenWidth = screen.width;
+        lastScreenHeight = screen.height;
+        lastInteractX = interact.getX();
+        lastInteractY = interact.getY();
+        lastAnchor = anchor;
+    }
+
+    /**
+     * Computes a collision-free bottom-left slot for corner overlay buttons (e.g. Prison button),
+     * stacking upward ({@code y -= buttonHeight + 2}) up to {@code screenHeight / 2} before shifting
+     * right ({@code x += buttonWidth + 4}), so sibling add-on buttons such as MCA: Reputation's
+     * Standing button are never buried (XM-010).
+     */
+    public static Slot computePrisonButtonSlot(int screenWidth, int screenHeight,
+                                               int buttonWidth, int buttonHeight,
+                                               List<Bounds> others) {
+        int width = buttonWidth > 0 ? buttonWidth : PRISON_WIDTH;
+        int height = buttonHeight > 0 ? buttonHeight : PRISON_HEIGHT;
+        int baseY = Math.max(SCREEN_EDGE_MARGIN, screenHeight - height - SCREEN_EDGE_MARGIN);
+        int minY = Math.min(baseY, Math.max(SCREEN_EDGE_MARGIN, screenHeight / 2));
+        int stepY = height + CORNER_STACK_GAP;
+        int stepX = width + SCREEN_EDGE_MARGIN;
+        for (int x = SCREEN_EDGE_MARGIN;
+             x == SCREEN_EDGE_MARGIN || x + width <= screenWidth - SCREEN_EDGE_MARGIN;
+             x += stepX) {
+            for (int y = baseY; y >= minY; y -= stepY) {
+                if (!overlapsAny(x, y, width, height, others)) {
+                    return new Slot(x, y, width, height);
+                }
+            }
+        }
+        return new Slot(SCREEN_EDGE_MARGIN, baseY, width, height);
     }
 
     /**

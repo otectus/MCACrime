@@ -60,8 +60,8 @@ import java.util.concurrent.ConcurrentHashMap;
  *   onRightClickItem           PlayerInteractEvent.RightClickItem             server  ICancellableEvent; cancel alone stops the use
  *   onRightClickBlock          PlayerInteractEvent.RightClickBlock            server  ICancellableEvent; setCanceled(true) also forces useBlock/useItem to FALSE
  *   onLeftClickBlock           PlayerInteractEvent.LeftClickBlock             server  ICancellableEvent; setCanceled(true) also forces useBlock/useItem to FALSE
- *   onEntityInteract           PlayerInteractEvent.EntityInteract             server  ICancellableEvent; LOW priority, after the restraint router
- *   onEntityInteractSpecific   PlayerInteractEvent.EntityInteractSpecific     server  ICancellableEvent; LOW priority, after the restraint router
+ *   onEntityInteract           PlayerInteractEvent.EntityInteract             server  ICancellableEvent; HIGHEST priority (XM-006), skips self-target
+ *   onEntityInteractSpecific   PlayerInteractEvent.EntityInteractSpecific     server  ICancellableEvent; HIGHEST priority (XM-006), skips self-target
  *   onBreak                    BlockEvent.BreakEvent                          server  ICancellableEvent; cancel alone leaves the block
  *   onItemToss                 ItemTossEvent                                  server  ICancellableEvent; cancel alone DESTROYS the stack, so it is put back first
  *   onMount                    EntityMountEvent                               both    ICancellableEvent; mounting and dismounting are two permissions
@@ -260,17 +260,25 @@ public final class RestraintHandlers {
     /**
      * Interacting with an entity.
      *
-     * <p>{@link EventPriority#LOW} so {@code restraint/RestraintInteractHandler} has already had its
-     * say: a restrained subject reaching for the person holding their key must not have that
-     * interaction cancelled before the removal path sees it. Self-escape is a protected action.
+     * <p>{@link EventPriority#HIGHEST} so restrained/cuffed players cannot trigger third-party
+     * entity-interact listeners (floral gifts, bard controls, guard recruitment, or MCA activities)
+     * before restraint denial runs (XM-006). Self-targeting interactions are skipped so protected
+     * self-escape paths remain reachable, while {@code restraint/RestraintInteractHandler} already
+     * enforces {@link #permits(Player, RestraintAction)} for every non-self target.
      */
-    @SubscribeEvent(priority = EventPriority.LOW)
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
+        if (event.getTarget() == event.getEntity()) {
+            return;
+        }
         deny(event, event.getEntity(), RestraintAction.INTERACT_ENTITY);
     }
 
-    @SubscribeEvent(priority = EventPriority.LOW)
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onEntityInteractSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
+        if (event.getTarget() == event.getEntity()) {
+            return;
+        }
         deny(event, event.getEntity(), RestraintAction.INTERACT_ENTITY);
     }
 
@@ -395,9 +403,36 @@ public final class RestraintHandlers {
                 : physical;
     }
 
-    /** The config-aware answer used by handlers that run before this class's LOW backstop. */
+    /** The config-aware answer used by handlers that run before this class's backstops. */
     public static boolean permits(@Nullable Player player, RestraintAction action) {
         return !restrictionsEnabled() || policy(player).permits(action);
+    }
+
+    /**
+     * Server-side jump policy for restrained non-player living entities (CR-021).
+     *
+     * <p>Fast-path guarded by {@link dev.otectus.mcacrime.state.world.CrimeWorldData#hasPhysicalRestraints()}
+     * so unrestrained mobs pay only a map-emptiness check. Tethered entities are allowed to jump so
+     * escorted or led villagers can still traverse uphill slopes cleanly.
+     */
+    public static boolean permitsLivingJump(@Nullable net.minecraft.world.entity.LivingEntity entity) {
+        if (entity == null || entity.level().isClientSide() || !restrictionsEnabled()) {
+            return true;
+        }
+        net.minecraft.server.MinecraftServer server = entity.getServer();
+        if (server == null) {
+            return true;
+        }
+        dev.otectus.mcacrime.state.world.CrimeWorldData data =
+                dev.otectus.mcacrime.state.world.CrimeWorldData.get(server);
+        if (!data.hasPhysicalRestraints()) {
+            return true;
+        }
+        dev.otectus.mcacrime.restraint.PhysicalRestraintState state = data.physicalRestraint(entity.getUUID());
+        if (state == null || (state.vacant() && state.detentionId() == null) || state.tetherId() != null) {
+            return true;
+        }
+        return RestraintService.policy(entity).permits(RestraintAction.JUMP);
     }
 
     private static boolean restrictionsEnabled() {

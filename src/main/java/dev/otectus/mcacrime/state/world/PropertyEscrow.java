@@ -52,6 +52,23 @@ public final class PropertyEscrow {
         return released;
     }
 
+    /** Releases every custody-held lot belonging to {@code owner}, including prior pre-sentence holds. */
+    public static int releaseAllCustodyHolds(CrimeWorldData data, UUID owner) {
+        if (!ServerMutationGate.allows(data) || owner == null) {
+            return 0;
+        }
+        int released = 0;
+        for (PropertyLot lot : data.propertyEscrowFor(owner)) {
+            if (!lot.heldForCustody() && lot.heldCustodyId() == null) {
+                continue;
+            }
+            if (data.putPropertyLot(lot.releasedFromHold()).stored()) {
+                released++;
+            }
+        }
+        return released;
+    }
+
     public static int deliverPending(CrimeWorldData data, UUID owner, Handover handover) {
         return deliverPending(data, owner, handover, 0L);
     }

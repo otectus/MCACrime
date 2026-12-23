@@ -49,4 +49,14 @@ class RepeatSentencingTest {
                 served(0, 101, UUID.randomUUID()));
         assertEquals(0, RepeatSentencing.extra(offender, List.of(charge(0, 80)), history, 100, 60, 30, 100));
     }
+
+    /** A closed case no longer points at its sentence (1.0.4). What it was served under still counts. */
+    @Test void filingTheSentenceAwayKeepsTheHistory() {
+        var old = served(0, 40, UUID.randomUUID());
+        var filed = old.withSentenceFiled();
+        org.junit.jupiter.api.Assertions.assertNull(filed.sentenceId());
+        assertEquals(30, RepeatSentencing.extra(offender, List.of(charge(0, 80)), List.of(old), 100, 60, 30, 100));
+        assertEquals(30, RepeatSentencing.extra(offender, List.of(charge(0, 80)), List.of(filed), 100, 60, 30, 100));
+        assertEquals(30, RepeatSentencing.extra(offender, List.of(charge(0, 80)), List.of(old, filed), 100, 60, 30, 100));
+    }
 }

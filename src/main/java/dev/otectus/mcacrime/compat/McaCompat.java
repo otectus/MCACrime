@@ -283,20 +283,16 @@ public final class McaCompat {
     }
 
     /**
-     * The villager's current AI attack target, if any. Used to detect self-defense: if a villager is
-     * already targeting the player, the player retaliating is lawful, not a crime (spec §5.2). An MCA
-     * villager is a {@code Mob}, so {@code getTarget()} is valid; kept here so the cast never escapes.
-     * Safe default: {@code empty}.
+     * The villager's current AI attack target, if any. Delegates to {@link #getActiveAttackTarget(Entity)}
+     * so brain-driven {@link MemoryModuleType#ATTACK_TARGET} targets are always observed alongside {@link Mob#getTarget()}.
      */
     public static Optional<LivingEntity> getMcaTarget(Entity villager) {
-        if (isMcaVillager(villager) && villager instanceof Mob mob) {
-            try {
-                return Optional.ofNullable(mob.getTarget());
-            } catch (Throwable t) {
-                McaCrime.LOGGER.debug("MCA getMcaTarget failed; defaulting empty", t);
-            }
-        }
-        return Optional.empty();
+        return isMcaVillager(villager) ? getActiveAttackTarget(villager) : Optional.empty();
+    }
+
+    /** True when MCA 7.8.5+ considers {@code target} currently unreachable for {@code guard}. */
+    public static boolean isUnreachableCombatTarget(@Nullable Entity guard, @Nullable LivingEntity target) {
+        return guard != null && target != null && McaHandles.isUnreachableCombatTarget(guard, target);
     }
 
     /**

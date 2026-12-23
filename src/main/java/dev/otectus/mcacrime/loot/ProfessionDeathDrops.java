@@ -39,7 +39,8 @@ public final class ProfessionDeathDrops {
             return;
         }
         LivingEntity victim = event.getEntity();
-        if (!McaCompat.isMcaVillager(victim) || !(victim.level() instanceof ServerLevel level)) {
+        if (dev.otectus.mcacrime.compat.MobCompatibilityBridge.isProxy(victim)
+                || !McaCompat.isMcaVillager(victim) || !(victim.level() instanceof ServerLevel level)) {
             return;
         }
         // A player kill only. Automation is excluded for the same reason it is excluded from crime

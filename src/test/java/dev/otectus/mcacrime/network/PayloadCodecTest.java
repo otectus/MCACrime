@@ -390,7 +390,7 @@ class PayloadCodecTest {
         UpdateNewsPreferenceC2SPacket newsPref = new UpdateNewsPreferenceC2SPacket(true, 0b1010);
         assertEquals(newsPref, roundTrip(UpdateNewsPreferenceC2SPacket.STREAM_CODEC, newsPref));
 
-        CaseViewInvalidatedS2CPacket invalidated = new CaseViewInvalidatedS2CPacket(42L);
+        CaseViewInvalidatedS2CPacket invalidated = new CaseViewInvalidatedS2CPacket(42L, true);
         assertEquals(invalidated, roundTrip(CaseViewInvalidatedS2CPacket.STREAM_CODEC, invalidated));
 
         var row = new CaseAccessPolicy.SummaryRow(
@@ -407,7 +407,7 @@ class PayloadCodecTest {
         var detail = new CaseAccessPolicy.DetailView(
                 row.caseId(), 12, "Oakbridge", id("theft"), Resolution.UNRESOLVED,
                 "publicly_identified", "Rowan Vale", "Alder", "Mill",
-                "imprisoned", "Oakbridge Gaol", 48000L, 49000L, 25L, "25 Emeralds", 1200L,
+                "imprisoned", "Oakbridge Gaol", 48000L, 49000L, 25L, "25 Emeralds", 1200L, "supplies",
                 true, false, false, "Day 3 · conf 90%", List.of("witness: Mill"), List.of("committed:3"));
         CaseDetailS2CPacket detailPacket = new CaseDetailS2CPacket(row.caseId(), true, detail, 9L);
         assertEquals(detailPacket, roundTrip(CaseDetailS2CPacket.STREAM_CODEC, detailPacket));

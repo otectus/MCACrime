@@ -493,12 +493,16 @@ public final class SafeCustodyDestination {
     }
 
     /** Blocks that hurt whatever is standing in or on them. */
-    private static boolean hazardous(BlockState state) {
-        return state.is(BlockTags.FIRE)
+    public static boolean isHazardous(BlockState state) {
+        return state != null && (state.is(BlockTags.FIRE)
                 || state.is(BlockTags.CAMPFIRES)
                 || state.is(Blocks.MAGMA_BLOCK)
                 || state.is(Blocks.CACTUS)
                 || state.is(Blocks.POWDER_SNOW)
-                || state.is(Blocks.SWEET_BERRY_BUSH);
+                || state.is(Blocks.SWEET_BERRY_BUSH));
+    }
+
+    private static boolean hazardous(BlockState state) {
+        return isHazardous(state);
     }
 }

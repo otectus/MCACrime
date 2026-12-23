@@ -24,6 +24,7 @@ public final class ClientCaches {
             ClientBandData::clear,
             ClientCaptiveData::clear,
             ClientBountyEscortData::clear,
+            ClientPrisonExitSelection::clear,
             ClientGuardData::clear,
             ClientActionData::clear,
             ClientChallengeData::clear,

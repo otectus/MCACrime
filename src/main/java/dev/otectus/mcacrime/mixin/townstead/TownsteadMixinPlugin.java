@@ -51,6 +51,13 @@ public final class TownsteadMixinPlugin implements IMixinConfigPlugin {
     /** The class whose presence means "Townstead is installed", not merely "a jar claims to be". */
     private static final String TOWNSTEAD_MARKER = TOWNSTEAD_PACKAGE + ".api.TownsteadAPI";
 
+    /**
+     * Townstead 0.8.2+ display-prop helper (XM-016). Present when Townstead manages hand display
+     * props natively via {@code HandProps}, making the legacy {@code WorkToolProvenanceMixin}
+     * unnecessary and avoiding deleted pre-0.8.2 {@code WorkToolTicker} call-site mismatches.
+     */
+    public static final String TOWNSTEAD_HAND_PROPS = TOWNSTEAD_PACKAGE + ".villager.HandProps";
+
     /** Resolved once. A resource lookup is cheap, but this is asked once per mixin per target. */
     private Boolean townsteadPresent;
 
@@ -89,6 +96,11 @@ public final class TownsteadMixinPlugin implements IMixinConfigPlugin {
             return false;
         }
         if (mixinClassName != null && mixinClassName.endsWith("." + TownsteadMixinStatus.MIXIN_WORK_TOOL_PROVENANCE)) {
+            if (classExists(TOWNSTEAD_HAND_PROPS)) {
+                TownsteadMixinStatus.refused(mixinClassName,
+                        "Townstead 0.8.2+ HandProps manages display props natively via TownsteadProps");
+                return false;
+            }
             String layout = legacyWorkToolLayout(targetClassName);
             if (layout != null) {
                 // The class is there and is not the class this mixin was written for. Recorded rather than

@@ -22,7 +22,7 @@ class McaJusticeTargetTest {
     @Test void everyFleetJarHasExactHeartAndMailboxSitesAndValidTransformedStacks() throws Exception {
         String paths = System.getProperty("mcacrime.probe.jars", "");
         assertFalse(paths.isBlank(), "Required MCA target fleet was not supplied");
-        int jars = 0, supplied = 0;
+        int jars = 0, supplied = 0, workplaceGuardsVerified = 0;
         for (String path : paths.split(java.util.regex.Pattern.quote(File.pathSeparator))) {
             if (path.isBlank()) continue;
             supplied++;
@@ -33,9 +33,14 @@ class McaJusticeTargetTest {
                     if (name.startsWith("forge/") || name.startsWith("fabric/")
                             || !(name.endsWith("/entity/VillagerEntityMCA.class") || name.endsWith("/entity/ai/Relationship.class")
                             || name.endsWith("/server/world/data/PlayerSaveData.class")
-                            || name.endsWith("/world/data/VillageManager.class") || name.endsWith("/world/data/Village.class"))) continue;
+                            || name.endsWith("/world/data/VillageManager.class") || name.endsWith("/world/data/Village.class")
+                            || name.endsWith("/entity/ai/Residency.class"))) continue;
                     ClassNode node = new ClassNode(); new ClassReader(jar.getInputStream(entry)).accept(node, 0);
-                    assertTrue(McaJusticeMixinPlugin.supported(node), path + ": missing required hook in " + name);
+                    boolean residency = name.endsWith("/entity/ai/Residency.class");
+                    boolean hasWorkplaceMaskSite = residency && McaJusticeMixinPlugin.workplaceMaskGuardSite(node);
+                    if (!residency || hasWorkplaceMaskSite) {
+                        assertTrue(McaJusticeMixinPlugin.supported(node), path + ": missing required hook in " + name);
+                    }
                     if (name.endsWith("/Relationship.class")) {
                         MethodNode tragedy = node.methods.stream().filter(m -> m.name.equals("onTragedy") && Type.getArgumentTypes(m.desc).length == 4).findFirst().orElseThrow();
                         String original = tragedy.desc;
@@ -82,15 +87,34 @@ class McaJusticeTargetTest {
                         assertRawAmountPassed(path, node);
                         assertGuardAlertHooked(path, node);
                         assertBountyGuardHooksApplied(path, node);
+                    } else if (hasWorkplaceMaskSite) {
+                        assertWorkplaceMaskGuardApplied(path, node);
+                        workplaceGuardsVerified++;
                     }
                     ClassWriter writer = new ClassWriter(0); node.accept(writer);
                     assertTrue(writer.toByteArray().length > 0); targets++;
                 }
-                assertEquals(5, targets, path); jars++;
+                assertEquals(6, targets, path); jars++;
             }
         }
         assertEquals(supplied, jars, "every supplied fleet jar must be verified");
         assertTrue(jars >= 6, "all six mca_probe_versions builds must be verified, found " + jars);
+        assertTrue(workplaceGuardsVerified >= 1, "At least one probed MCA build (7.8.5+) must verify Residency#setWorkplace Mask Station guard");
+    }
+
+    /** CR-001: Residency#setWorkplace wraps VillagerProfession.ALL_ACQUIRABLE_JOBS via excludingMaskStation. */
+    private static void assertWorkplaceMaskGuardApplied(String path, ClassNode node) {
+        int calls = 0;
+        for (MethodNode method : node.methods) {
+            for (var insn : method.instructions.toArray()) {
+                if (insn instanceof MethodInsnNode call
+                        && call.owner.equals("dev/otectus/mcacrime/job/NativeOccupationPolicy")
+                        && call.name.equals("excludingMaskStation")) {
+                    calls++;
+                }
+            }
+        }
+        assertTrue(calls >= 1, path + ": expected excludingMaskStation wrap in Residency#setWorkplace");
     }
 
     /** Every return of a Blueprint edit reports the village once, and nothing else in the class does. */

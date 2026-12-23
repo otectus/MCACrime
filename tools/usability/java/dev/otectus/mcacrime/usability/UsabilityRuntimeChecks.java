@@ -75,9 +75,17 @@ public final class UsabilityRuntimeChecks {
             }
             start = ticks;
             Fixtures fixtures = new Fixtures(server);
-            results.add("INFO suite=upgrade phase=" + phase());
+            String suite = System.getProperty("crime.usability.suite", "upgrade");
+            results.add("INFO suite=" + suite + " phase=" + phase());
             try {
-                if (phase() == 0) {
+                if ("manual_exit".equals(suite)) {
+                    ManualExitChecks checks = new ManualExitChecks(fixtures, this);
+                    if (phase() == 0) {
+                        checks.runPhase0();
+                    } else {
+                        checks.runPhase1AfterRestart();
+                    }
+                } else if (phase() == 0) {
                     new UpgradeSeed(fixtures, this).run();
                 } else {
                     new UpgradeVerify(fixtures, this).run();

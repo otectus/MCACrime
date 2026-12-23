@@ -97,9 +97,11 @@ public final class CrimeKeybinds {
         if (!minecraft.isPaused()) {
             ClientChallengeData.tick();
             ClientSelfData.tick();
+            ClientCaseRegistryData.tick();
             ClientCaptiveData.tick();
             ClientGuardData.tick();
             ClientBountyEscortData.tickClient();
+            ClientPrisonExitSelection.tickClient();
         }
 
         boolean busy = minecraft.screen != null || minecraft.player == null;
