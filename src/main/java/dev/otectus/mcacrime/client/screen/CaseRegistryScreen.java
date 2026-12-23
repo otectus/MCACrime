@@ -88,6 +88,10 @@ public final class CaseRegistryScreen extends Screen {
     @Nullable
     private UUID pendingDetailCaseId = null;
     private String securityRequestedForScope = "";
+    /** Ticks since the selected case was last asked about. */
+    private int sinceDetailAsked;
+    /** The caches outlive the screen, so what they hold when it opens is from whenever it was last open. */
+    private boolean freshlyOpened = true;
 
     public CaseRegistryScreen(@Nullable Screen parent) {
         this(parent, CaseAccessPolicy.Tab.VILLAGE_DOCKET, "");
@@ -228,8 +232,12 @@ public final class CaseRegistryScreen extends Screen {
                 CommonComponents.GUI_DONE, b -> onClose()));
 
         refreshControlStates();
-        if (ClientCaseRegistryData.page() == null || ClientCaseRegistryData.page().tab() != activeTab) {
+        if (freshlyOpened || ClientCaseRegistryData.page() == null || ClientCaseRegistryData.page().tab() != activeTab) {
             requestPage(0);
+        }
+        if (freshlyOpened) {
+            freshlyOpened = false;
+            pendingDetailCaseId = ClientCaseRegistryData.selectedCaseId();
         }
         maybeRequestVillageSecurity();
     }
@@ -278,6 +286,13 @@ public final class CaseRegistryScreen extends Screen {
             }
             CrimeNetwork.CHANNEL.sendToServer(new RequestVillageSecurityC2SPacket());
         }
+        sinceDetailAsked++;
+        if (pendingDetailCaseId == null && ClientCaseRegistryData.detailDue(sinceDetailAsked)) {
+            pendingDetailCaseId = ClientCaseRegistryData.selectedCaseId();
+        }
+        if (ClientCaseRegistryData.takeListStale() && pendingPageRequest < 0) {
+            pendingPageRequest = currentPage;
+        }
         if (refreshCooldownTicks == 0 && (pendingPageRequest >= 0 || pendingDetailCaseId != null)) {
             boolean sent = false;
             if (pendingPageRequest >= 0) {
@@ -289,6 +304,7 @@ public final class CaseRegistryScreen extends Screen {
             if (pendingDetailCaseId != null) {
                 UUID detailId = pendingDetailCaseId;
                 pendingDetailCaseId = null;
+                sinceDetailAsked = 0;
                 CrimeNetwork.CHANNEL.sendToServer(new RequestCaseDetailC2SPacket(detailId));
                 sent = true;
             }
@@ -736,10 +752,12 @@ public final class CaseRegistryScreen extends Screen {
             Component fac = d.facilityName().isEmpty()
                     ? Component.translatable("gui.mcacrime.cases.cell_generic")
                     : Component.literal(d.facilityName());
-            custodyComp = d.remainingJailTicks() > 0
-                    ? Component.translatable("gui.mcacrime.cases.custody.imprisoned.term",
-                    fac, TickFormat.compact(d.remainingJailTicks()))
-                    : Component.translatable("gui.mcacrime.cases.custody.imprisoned", fac);
+            String left = TickFormat.compact(ClientCaseRegistryData.sentenceTicksLeft());
+            custodyComp = d.remainingJailTicks() <= 0
+                    ? Component.translatable("gui.mcacrime.cases.custody.imprisoned", fac)
+                    : d.pauseKey().isEmpty()
+                    ? Component.translatable("gui.mcacrime.cases.custody.imprisoned.term", fac, left)
+                    : Component.translatable("gui.mcacrime.cases.custody.imprisoned.paused", fac, left);
         } else if ("settled".equals(d.custodyStatusKey())) {
             custodyComp = Component.translatable("gui.mcacrime.cases.custody.settled",
                     Component.translatable("gui.mcacrime.resolution." + d.resolution().name().toLowerCase(Locale.ROOT)));
@@ -748,8 +766,13 @@ public final class CaseRegistryScreen extends Screen {
         }
         int resColor = cinematic ? resolutionParchmentColor(d.resolution())
                 : PanelColours.onPanel(PanelColours.resolution(d.resolution()));
-        ScreenText.drawFitted(graphics, font, custodyComp, x, curY, w, resColor);
-        curY += 11;
+        // Wrapped, not cut: a long jail name would otherwise push the time left off the end of the line.
+        curY += 10 * Math.max(1, ScreenText.drawWrapped(graphics, font, custodyComp, x, curY, w, 22, 10, resColor, false)) + 1;
+        if ("imprisoned".equals(d.custodyStatusKey()) && !d.pauseKey().isEmpty()) {
+            curY += 10 * Math.max(1, ScreenText.drawWrapped(graphics, font,
+                    Component.translatable("gui.mcacrime.cases.pause." + d.pauseKey()), x, curY, w, Math.min(42, y + h - curY), 10,
+                    cinematic ? CrimeCinematicPalette.PARCHMENT_AMBER : PanelColours.onPanel(0xFFAA00), false)) + 1;
+        }
 
         if (d.hasWarrant()) {
             ScreenText.drawFitted(graphics, font, Component.translatable("gui.mcacrime.cases.warrant_active"),

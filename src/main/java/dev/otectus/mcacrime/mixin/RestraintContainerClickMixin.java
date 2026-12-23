@@ -25,7 +25,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * <p>Deliberately narrow: only a restrained <em>server</em> player whose composed policy denies
  * inventory mutation, and only that. Every other click by every other player goes through untouched.
  */
-@Mixin(AbstractContainerMenu.class)
+@Mixin(value = AbstractContainerMenu.class, priority = 1200)
 public abstract class RestraintContainerClickMixin {
 
     @Inject(method = "clicked", at = @At("HEAD"), cancellable = true)

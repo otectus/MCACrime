@@ -31,6 +31,8 @@ public final class CrimeContext {
     public static final String WITNESS_COUNT_TOTAL = "witness_count_total";
     /** Linked lifecycle ids, when the case has them. */
     public static final String SENTENCE_ID = "sentence_id";
+    /** A link a closed case carried that its history does not account for (1.0.4). For reading only. */
+    public static final String FORMER_SENTENCE = "former_sentence";
     public static final String CUSTODY_ID = "custody_id";
     public static final String RANSOM_ID = "ransom_id";
     /** Stamped by the schema migration when a legacy village id was assumed to be overworld. */

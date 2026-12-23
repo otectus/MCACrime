@@ -49,7 +49,8 @@ public final class ThreatContexts {
         int repeats = memories.stream().mapToInt(m -> m.repeatCount()).max().orElse(0);
         var factors = ReactionFactors.of(villager.getUUID(), McaCompat.getHearts(actor, villager),
                 EntitySelectors.isResponder(villager), McaCompat.isAdult(villager), repeats, false)
-                .withPersonality(dev.otectus.mcacrime.compat.mca.McaHandles.personalityName(villager));
+                .withPersonality(dev.otectus.mcacrime.compat.mca.McaHandles.personalityName(villager))
+                .withAthleticTrait(dev.otectus.mcacrime.compat.mca.McaHandles.hasTrait(villager, "athletic"));
         boolean recent = memories.stream().anyMatch(m -> m.severity() >= 0.7 && actor.level().getGameTime() - m.timestamp() < 1200);
         int allies = 0; boolean guard = false; boolean family = false;
         var relatives = VictimMemoryService.familyOf(villager);

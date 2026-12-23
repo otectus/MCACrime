@@ -46,6 +46,9 @@ class MixinConfigTest {
     /** The Locks Reforged pick hook (0.8.0 review D4): optional, plugin-gated, one marker. */
     private static final Path LOCKS_CONFIG =
             Path.of("src", "main", "resources", "mcacrime.locks.mixins.json");
+    /** Forge capability hook (CR-013): targets Forge's CapabilityProvider rather than vanilla. */
+    private static final Path FORGE_CONFIG =
+            Path.of("src", "main", "resources", "mcacrime.forge.mixins.json");
     private static final Path MIXIN_SOURCE_ROOT =
             Path.of("src", "main", "java", "dev", "otectus", "mcacrime", "mixin");
 
@@ -55,8 +58,9 @@ class MixinConfigTest {
     /** Townstead's package root, dotted — the only form a Crime class is allowed to carry. */
     private static final String TOWNSTEAD_PACKAGE = "com.aetherianartificer.townstead.";
 
-    /** {@code @Mixin(Foo.class)} — the only shape the vanilla config's mixins may use. */
-    private static final Pattern CLASS_TARGET = Pattern.compile("@Mixin\\(\\s*([A-Za-z0-9_.]+)\\.class");
+    /** {@code @Mixin(Foo.class)} or {@code @Mixin(value = Foo.class, ...)} — vanilla config target shape. */
+    private static final Pattern CLASS_TARGET =
+            Pattern.compile("@Mixin\\(\\s*(?:value\\s*=\\s*)?([A-Za-z0-9_.]+)\\.class");
 
     /** {@code targets = "a.b.C"} — the only shape the Townstead config's mixins may use. */
     private static final Pattern STRING_TARGET = Pattern.compile("targets\\s*=\\s*\"([^\"]+)\"");
@@ -164,7 +168,7 @@ class MixinConfigTest {
 
     @Test
     void everyListedMixinExistsOnDisk() {
-        for (Path config : List.of(CONFIG, TOWNSTEAD_CONFIG, MCA_CONFIG)) {
+        for (Path config : List.of(CONFIG, TOWNSTEAD_CONFIG, MCA_CONFIG, FORGE_CONFIG)) {
             Path root = MIXIN_SOURCE_ROOT.resolve(packageSuffix(config));
             for (String name : allMixins(config)) {
                 Path source = root.resolve(name.replace('.', '/') + ".java");
@@ -204,6 +208,13 @@ class MixinConfigTest {
                         name + " lives under mixin/locks but is not named in " + LOCKS_CONFIG.getFileName());
                 assertFalse(main.contains(name.substring("locks.".length())),
                         name + " is a Locks Reforged marker and must not be in the required vanilla config");
+                continue;
+            }
+            if (name.startsWith("forge.")) {
+                assertTrue(allMixins(FORGE_CONFIG).contains(name.substring("forge.".length())),
+                        name + " lives under mixin/forge but is not named in " + FORGE_CONFIG.getFileName());
+                assertFalse(main.contains(name),
+                        name + " is a Forge capability mixin and must not be in the required vanilla config");
                 continue;
             }
             if (name.startsWith(TOWNSTEAD_PREFIX)) {
@@ -344,6 +355,7 @@ class MixinConfigTest {
     void bothConfigsParse() {
         assertTrue(config(CONFIG).has("package"));
         assertTrue(config(TOWNSTEAD_CONFIG).has("package"));
+        assertTrue(config(FORGE_CONFIG).has("package"));
     }
 
     /**
@@ -360,7 +372,8 @@ class MixinConfigTest {
         List<String> offenders = new ArrayList<>();
         for (Path source : sourceFiles()) {
             String relative = MIXIN_SOURCE_ROOT.relativize(source).toString().replace('\\', '/');
-            if (relative.startsWith("townstead/") || relative.startsWith("mca/") || relative.startsWith("locks/")) {
+            if (relative.startsWith("townstead/") || relative.startsWith("mca/") || relative.startsWith("locks/")
+                    || relative.startsWith("forge/")) {
                 continue;
             }
             String text = read(source);
@@ -426,6 +439,9 @@ class MixinConfigTest {
         }
         if (config.equals(MCA_CONFIG)) {
             return "mca";
+        }
+        if (config.equals(FORGE_CONFIG)) {
+            return "forge";
         }
         return "";
     }

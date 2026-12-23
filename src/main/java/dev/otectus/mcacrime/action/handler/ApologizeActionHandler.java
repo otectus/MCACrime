@@ -37,7 +37,7 @@ public final class ApologizeActionHandler implements CrimeActionHandler {
             return ActionAvailability.blocked("mcacrime.apologize.lower_weapon");
         if (ActionSessionManager.activeCoerciveAgainst(target.getUUID()).isPresent())
             return ActionAvailability.blocked("mcacrime.apologize.active_threat");
-        ApologyStatus status = VictimMemoryService.apologyStatus(level.getServer(), target.getUUID(), actor.id(), now);
+        ApologyStatus status = VictimMemoryService.apologyStatus(level.getServer(), target, actor.id(), now);
         return status == ApologyStatus.READY
                 ? ActionAvailability.available()
                 : ActionAvailability.blocked(status.reason());
@@ -47,7 +47,7 @@ public final class ApologizeActionHandler implements CrimeActionHandler {
     public ActionResult start(CrimeActor actor, LivingEntity target, ServerLevel level, UUID nonce) {
         ActionAvailability availability = evaluate(actor, target, level, level.getGameTime());
         if (!availability.isAvailable()) return ActionResult.rejected(availability.reason());
-        if (!VictimMemoryService.apologize(level.getServer(), target.getUUID(), actor.id(), level.getGameTime()))
+        if (!VictimMemoryService.apologize(level.getServer(), target, actor.id(), level.getGameTime()))
             return ActionResult.rejected("mcacrime.apologize.not_needed");
         if (McaCompat.getHearts(actor.asPlayer(), target) < 0) McaCompat.addHearts(actor.asPlayer(), target, 1);
         dev.otectus.mcacrime.audio.CrimeSounds.amends(target);

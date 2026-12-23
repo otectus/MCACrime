@@ -112,7 +112,8 @@ public final class ExposureCaptureAdapter {
             return 0;
         }
         String reference = EvidenceService.frameReference(frame);
-        if (reference == null || !photographer.getUUID().equals(frame.getUUID("PhotographerId"))) {
+        if (reference == null || !frame.hasUUID("PhotographerId")
+                || !photographer.getUUID().equals(frame.getUUID("PhotographerId"))) {
             return 0; // the server stamps the photographer; a frame that disagrees is not this capture
         }
         ServerLevel level = photographer.serverLevel();

@@ -32,6 +32,9 @@ public final class JailDeletion {
                             PermanentJailStore.Retirement retirement) {}
     private record Pending(Evidence evidence, UUID token, long expires) {}
     public record Preview(UUID token, int links, int free, JailProvisioning policy) {}
+    public record PreviewResult(@javax.annotation.Nullable Preview preview, FacilityActionResult status) {
+        public boolean ok() { return preview != null && status.ok(); }
+    }
 
     private static final Map<PermanentJailStore, Map<String, Pending>> pending = new WeakHashMap<>();
 
@@ -41,42 +44,143 @@ public final class JailDeletion {
     }
 
     public static Optional<Preview> preview(CommandSourceStack source, PermanentJail jail) {
+        return Optional.ofNullable(previewDetailed(source, jail).preview());
+    }
+
+    public static PreviewResult previewDetailed(CommandSourceStack source, PermanentJail jail) {
         var server = source.getServer();
-        if (!server.isSameThread() || !source.hasPermission(3)) return Optional.empty();
+        if (!server.isSameThread() || !source.hasPermission(3)) {
+            return new PreviewResult(null, FacilityActionResult.refuse(FacilityActionResult.Code.DENIED));
+        }
         var store = PermanentJails.store(server);
+        if (store == null || !ServerMutationGate.allows(server)) {
+            return new PreviewResult(null, FacilityActionResult.refuse(FacilityActionResult.Code.READ_ONLY));
+        }
         var requests = pending.computeIfAbsent(store, unused -> new LinkedHashMap<>());
         long now = server.overworld().getGameTime();
         requests.values().removeIf(p -> p.expires() <= now);
         requests.remove(actor(source));
+        if (jail != null) {
+            PermanentJails.reconcileExpiredReferences(server, store, jail.id(), now);
+        }
+        var blocker = diagnoseBlocker(server, store, jail, now);
+        if (blocker != null) {
+            return new PreviewResult(null, blocker);
+        }
         var state = evidence(server, store, jail);
-        if (state == null || requests.size() >= 64) return Optional.empty();
+        if (state == null || requests.size() >= 64) {
+            return new PreviewResult(null, FacilityActionResult.refuse(FacilityActionResult.Code.STALE));
+        }
         var token = UUID.randomUUID();
         requests.put(actor(source), new Pending(state, token, now + 1200));
-        return Optional.of(new Preview(token, state.links().size(), state.free(), state.policy()));
+        return new PreviewResult(new Preview(token, state.links().size(), state.free(), state.policy()),
+                FacilityActionResult.ok(jail));
     }
 
     public static boolean confirm(CommandSourceStack source, String id, String token) {
+        return confirmDetailed(source, id, token).ok();
+    }
+
+    public static FacilityActionResult confirmDetailed(CommandSourceStack source, String id, String token) {
         var server = source.getServer();
-        if (!server.isSameThread()) return false;
+        if (!server.isSameThread() || !source.hasPermission(3)) {
+            return FacilityActionResult.refuse(FacilityActionResult.Code.DENIED);
+        }
         var store = PermanentJails.store(server);
+        if (store == null || !ServerMutationGate.allows(server)) {
+            return FacilityActionResult.refuse(FacilityActionResult.Code.READ_ONLY);
+        }
         var requests = pending.get(store);
         var request = requests == null ? null : requests.remove(actor(source));
         long now = server.overworld().getGameTime();
-        if (request == null || !source.hasPermission(3) || now >= request.expires()
-                || !request.token().toString().equals(token)) return false;
+        if (request == null || now >= request.expires() || !request.token().toString().equals(token)) {
+            return FacilityActionResult.refuse(FacilityActionResult.Code.STALE);
+        }
         var jail = request.evidence().jail();
-        if (!jail.id().toString().equalsIgnoreCase(id)
-                || !request.evidence().equals(evidence(server, store, jail))) return false;
-        if (!store.deleteEmpty(jail, actor(source), now)) return false;
+        if (!jail.id().toString().equalsIgnoreCase(id)) {
+            return FacilityActionResult.refuse(FacilityActionResult.Code.STALE);
+        }
+        PermanentJails.reconcileExpiredReferences(server, store, jail.id(), now);
+        var blocker = diagnoseBlocker(server, store, jail, now);
+        if (blocker != null) {
+            return blocker;
+        }
+        if (!request.evidence().equals(evidence(server, store, jail))) {
+            return FacilityActionResult.refuse(FacilityActionResult.Code.STALE);
+        }
+        if (!store.deleteEmpty(jail, actor(source), now)) {
+            return FacilityActionResult.refuse(FacilityActionResult.Code.READ_ONLY);
+        }
         PrisonKeys.revoke(server, jail.id());
         PrisonRecords.of(server).forget(jail.id());
         PrisonEvents.onJailChanged(server, jail.id());
-        return true;
+        return FacilityActionResult.ok(jail);
     }
 
     public static void cancel(CommandSourceStack source) {
         var requests = pending.get(PermanentJails.store(source.getServer()));
         if (requests != null) requests.remove(actor(source));
+    }
+
+    @javax.annotation.Nullable
+    private static FacilityActionResult diagnoseBlocker(MinecraftServer server, PermanentJailStore store,
+                                                        @javax.annotation.Nullable PermanentJail jail, long now) {
+        if (jail == null) return FacilityActionResult.refuse(FacilityActionResult.Code.STALE);
+        PermanentJail live = store.jail(jail.id());
+        if (live == null || !live.equals(jail)) return FacilityActionResult.refuse(FacilityActionResult.Code.STALE);
+        if (store.exclusionError()) return FacilityActionResult.refuse(FacilityActionResult.Code.DELETE_EXCLUSION_ERROR);
+        if (live.state() != PermanentJail.State.RETIRED) {
+            return FacilityActionResult.refuse(FacilityActionResult.Code.NOT_RETIRED,
+                    FacilityActionResult.jailLabel(live));
+        }
+        if (!live.journal().isEmpty()) {
+            return FacilityActionResult.refuse(FacilityActionResult.Code.BUILDING_IN_PROGRESS,
+                    FacilityActionResult.jailLabel(live));
+        }
+        var refBlocker = store.diagnoseReferences(live, now);
+        if (refBlocker != null) return refBlocker;
+        if (!JailBounds.bounded(live.min(), live.max(), 32768)) {
+            return FacilityActionResult.refuse(FacilityActionResult.Code.TOO_BIG);
+        }
+        var pendingDoor = store.firstPendingDoorOpen(live);
+        if (pendingDoor != null) {
+            return FacilityActionResult.refuseAt(FacilityActionResult.Code.DELETE_PENDING_DOOR,
+                    pendingDoor, -1, pendingDoor.toShortString());
+        }
+        for (var other : store.jailsIn(live.dimension())) {
+            if (!other.id().equals(live.id()) && JailBounds.conflicts(live.min(), live.max(), other.min(), other.max())) {
+                return FacilityActionResult.refuseAt(FacilityActionResult.Code.OVERLAPS_JAIL,
+                        other.entrance(), -1, FacilityActionResult.jailLabel(other), other.entrance().toShortString());
+            }
+        }
+        var data = CrimeWorldData.get(server);
+        if (data.quarantineCount() != 0) {
+            return FacilityActionResult.refuse(FacilityActionResult.Code.DELETE_QUARANTINE,
+                    Integer.toString(data.quarantineCount()));
+        }
+        var custodyBlocker = PermanentJails.diagnoseCustodyAt(server, live);
+        if (custodyBlocker != null) return custodyBlocker;
+        for (var anchor : JailRegistry.all(server)) {
+            if (live.contains(anchor.dim(), anchor.pos())) {
+                return FacilityActionResult.refuseAt(FacilityActionResult.Code.CONFLICTING_ANCHOR,
+                        anchor.pos(), -1, anchor.pos().toShortString());
+            }
+        }
+        for (var assignment : data.facilities(FacilityRole.JAIL_CELL)) {
+            if (live.contains(assignment.ref().dimension(), assignment.anchor())) {
+                return FacilityActionResult.refuseAt(FacilityActionResult.Code.CONFLICTING_ASSIGNMENT,
+                        assignment.anchor(), -1,
+                        assignment.id().toString().substring(0, 8), assignment.anchor().toShortString());
+            }
+        }
+        for (var lock : data.locks()) {
+            if (lock.keyInitialized() && lock.target().pos() != null
+                    && live.contains(lock.target().dimension(), lock.target().pos())) {
+                return FacilityActionResult.refuseAt(FacilityActionResult.Code.DELETE_KEYED_LOCK,
+                        lock.target().pos(), -1, lock.target().pos().toShortString());
+            }
+        }
+        return null;
     }
 
     private static Evidence evidence(MinecraftServer server, PermanentJailStore store, PermanentJail jail) {

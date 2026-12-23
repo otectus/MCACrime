@@ -43,8 +43,10 @@ public final class CrimeNetwork {
     // 23 (0.8.1) adds guard duty/patrol sync; 24 (0.9.0) adds server-formatted currency text to ledger & bail packets;
     // 25 (0.9.7) appends paginated Case Registry, Case Detail, news category preferences, and live invalidation;
     // 26 (0.9.7) extends CaptiveStatusS2CPacket with real NPC/guard captor name and open family ransom summary;
-    // 27 (1.0.0) extends ActionMenuS2CPacket with non-leaking ActionMenuContext & expanded ActionCategory set.
-    private static final String PROTOCOL_VERSION = "30";
+    // 27 (1.0.0) extends ActionMenuS2CPacket with non-leaking ActionMenuContext & expanded ActionCategory set;
+    // 32 (1.0.3) extends PrisonPageS2CPacket with manual release exit status and adds PrisonExitSelectS2C/C2S.
+    // 34 (1.0.5) extends PrisonPageS2CPacket with cell-state breakdown counts, structured Feedback, and Cell.availability.
+    private static final String PROTOCOL_VERSION = "34";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(McaCrime.MOD_ID, "main"),
@@ -205,6 +207,19 @@ public final class CrimeNetwork {
         toClient(BountyEscortStatusS2CPacket.class,
                 BountyEscortStatusS2CPacket::encode, BountyEscortStatusS2CPacket::decode,
                 BountyEscortStatusS2CPacket::handle);
+        // 1.0.3: manual prison release exit world selection sync and intents.
+        toClient(PrisonExitSelectS2CPacket.class,
+                PrisonExitSelectS2CPacket::encode, PrisonExitSelectS2CPacket::decode,
+                PrisonExitSelectS2CPacket::handle);
+        toServer(PrisonExitSelectC2SPacket.class,
+                PrisonExitSelectC2SPacket::encode, PrisonExitSelectC2SPacket::decode,
+                PrisonExitSelectC2SPacket::handle);
+    }
+
+    public static void sendPrisonExitSelect(ServerPlayer player, PrisonExitSelectS2CPacket packet) {
+        if (player != null && packet != null) {
+            CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), packet);
+        }
     }
 
     public static void sendBountyEscortStatus(ServerPlayer player, BountyEscortStatusS2CPacket packet) {
@@ -231,13 +246,17 @@ public final class CrimeNetwork {
 
     public static void sendCaseInvalidated(ServerPlayer player, long revision) {
         if (player != null) {
-            CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new CaseViewInvalidatedS2CPacket(revision));
+            CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new CaseViewInvalidatedS2CPacket(revision, false));
         }
     }
 
     public static void broadcastCaseInvalidated(MinecraftServer server, long revision) {
+        broadcastCaseInvalidated(server, revision, false);
+    }
+
+    static void broadcastCaseInvalidated(MinecraftServer server, long revision, boolean quiet) {
         if (server != null) {
-            CHANNEL.send(PacketDistributor.ALL.noArg(), new CaseViewInvalidatedS2CPacket(revision));
+            CHANNEL.send(PacketDistributor.ALL.noArg(), new CaseViewInvalidatedS2CPacket(revision, quiet));
         }
     }
 

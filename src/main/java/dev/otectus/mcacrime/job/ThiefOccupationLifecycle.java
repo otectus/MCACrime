@@ -264,6 +264,43 @@ public final class ThiefOccupationLifecycle {
                 : record.withReservation(null, 0L).withWorksite(site).withStatus(result.status());
     }
 
+    /**
+     * Defensive invariant check (CR-001): if a villager ever acquires the {@code mcacrime:thief}
+     * profession outside Crime's exclusive transaction (e.g. a third-party/MCA workplace setter),
+     * revert them to {@code minecraft:none} and release any Mask Station ticket.
+     */
+    public static void reconcileUnregisteredThief(ServerLevel level, net.minecraft.world.entity.npc.Villager villager) {
+        if (level == null || villager == null || !villager.isAlive()
+                || !ServerMutationGate.allows(level.getServer())
+                || !McaCompat.isMcaVillager(villager)) {
+            return;
+        }
+        CrimeWorldData world = CrimeWorldData.get(level.getServer());
+        CriminalVillagerRecord record = world.criminalVillager(villager.getUUID());
+        if (record != null && (record.job() == CriminalJob.THIEF || record.status() == OccupationStatus.PENDING)) {
+            return;
+        }
+        if (OccupationCompat.applyProfessionVerified(villager, new net.minecraft.resources.ResourceLocation("minecraft", "none"))) {
+            OccupationCompat.jobSite(villager).ifPresent(site -> {
+                if (site.dimension().equals(level.dimension()) && level.isLoaded(site.pos())
+                        && OccupationCompat.poiExists(level, site.pos(), CrimePoiTypes.MASK_STATION_KEY)) {
+                    OccupationCompat.releaseTicket(level, site.pos());
+                }
+                OccupationCompat.forgetWorkSite(villager, site);
+            });
+            OccupationCompat.potentialJobSite(villager).ifPresent(site -> {
+                if (site.dimension().equals(level.dimension()) && level.isLoaded(site.pos())
+                        && OccupationCompat.poiExists(level, site.pos(), CrimePoiTypes.MASK_STATION_KEY)) {
+                    OccupationCompat.releaseTicket(level, site.pos());
+                }
+                OccupationCompat.forgetWorkSite(villager, site);
+            });
+            OccupationCompat.syncFamilyProfession(villager, new net.minecraft.resources.ResourceLocation("minecraft", "none"));
+            OccupationCompat.refreshBrain(villager, level);
+            McaCrime.LOGGER.debug("Reverted unregistered Thief profession on villager {}", villager.getUUID());
+        }
+    }
+
     /** Death: release the claim and retire, after the existing death/loot handling has run. */
     public static void onDeath(MinecraftServer server, java.util.UUID villager) {
         if (server == null || villager == null) {

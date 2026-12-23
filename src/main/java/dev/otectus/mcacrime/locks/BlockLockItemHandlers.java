@@ -62,7 +62,7 @@ public final class BlockLockItemHandlers {
             LazyOptional<IItemHandler> previous = existing == null ? null : existing.wrapped().get();
             if (previous != null && existing.original().get() == original && previous.isPresent()) return previous;
             if (previous != null) previous.invalidate();
-            created = LazyOptional.of(() -> new BlockLockAwareItemHandler(be, raw));
+            created = LazyOptional.of(() -> BlockLockAwareItemHandler.wrap(be, raw));
             entries[index] = new CacheEntry(new java.lang.ref.WeakReference<>(original.cast()),
                     new java.lang.ref.WeakReference<>(created));
         }

@@ -46,7 +46,8 @@ public final class PrisonStaffing {
         var id = resident.getUUID();
         if (!dev.otectus.mcacrime.compat.MobCompatibilityBridge.availableResident(resident)
                 || !McaCompat.isMcaVillager(resident) || !McaCompat.isAdultVillager(resident) || !resident.isAlive()
-                || resident.isNoAi() || resident.isPassenger() || resident.isTrading() || resident.getTarget() != null
+                || resident.isNoAi() || resident.isPassenger() || resident.isTrading()
+                || McaCompat.getActiveAttackTarget(resident).isPresent()
                 || !jail.active() || !level.dimension().location().equals(jail.dimension())) return "ineligible";
         if (CrimeWorldData.get(level.getServer()).isCaptive(id)) return "captive";
         var place = PrisonRecords.of(level.getServer()).workplace(id);

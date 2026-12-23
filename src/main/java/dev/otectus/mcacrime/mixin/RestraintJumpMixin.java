@@ -28,10 +28,16 @@ public abstract class RestraintJumpMixin {
     @Inject(method = "jumpFromGround", at = @At("HEAD"), cancellable = true)
     private void mcacrime$restraintBlocksJump(CallbackInfo ci) {
         LivingEntity self = (LivingEntity) (Object) this;
-        if (!(self instanceof ServerPlayer player)) {
+        if (self.level().isClientSide()) {
             return; // the server decides; the client's own attempt is corrected by the server anyway
         }
-        if (!RestraintHandlers.permits(player, RestraintAction.JUMP)) {
+        if (self instanceof ServerPlayer player) {
+            if (!RestraintHandlers.permits(player, RestraintAction.JUMP)) {
+                ci.cancel();
+            }
+            return;
+        }
+        if (!RestraintHandlers.permitsLivingJump(self)) {
             ci.cancel();
         }
     }

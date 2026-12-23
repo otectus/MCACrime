@@ -40,7 +40,8 @@ public final class CaseAttributionService {
         String detection = record.context().getOrDefault(CrimeContext.DETECTION, "");
         if ("jailbreak".equals(detection) || "cuff_escape".equals(detection) || "command".equals(detection)
                 || "custody".equals(detection) || "guard_arrest".equals(detection)
-                || "npc_snapshot".equals(detection) || record.sentenceId() != null) {
+                || "npc_snapshot".equals(detection) || record.sentenceId() != null
+                || record.settledSentence().isPresent()) {
             return CaseMetadata.Attribution.PUBLICLY_IDENTIFIED;
         }
         boolean masked = "true".equalsIgnoreCase(record.context().get(CrimeContext.MASKED));

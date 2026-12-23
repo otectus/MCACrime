@@ -99,6 +99,7 @@ public final class GuardEnforcement {
         // world with no arrested thieves pays three empty-map checks for them.
         NpcCriminalPursuit.tick(server);
         NpcCustodyService.tick(server, interval);
+        dev.otectus.mcacrime.network.CaseViewSync.flush(server);
         // Bounty delivery rides the same scan for the same reason: it needs a guard near an outlaw,
         // which is precisely the thing this pass is already about (0.5.1).
         BountyService.tick(server);
@@ -665,6 +666,7 @@ public final class GuardEnforcement {
         dev.otectus.mcacrime.bounty.pursuit.BountyPursuitService.clearRuntimeCaches();
         dev.otectus.mcacrime.state.world.CrimeMaintenanceSweep.reset();
         dev.otectus.mcacrime.command.AdminConfirmationService.clearAll();
+        dev.otectus.mcacrime.network.CaseViewSync.clear();
     }
 
     /** A direct victim/witness report gives nearby guards a bounded basis to challenge this player. */

@@ -77,6 +77,13 @@ public final class UsabilityRuntimeChecks {
                     } else {
                         new UpgradeVerify(fixtures, this).run();
                     }
+                } else if ("manual_exit".equals(suite())) {
+                    ManualExitChecks checks = new ManualExitChecks(fixtures, this);
+                    if (phase() == 0) {
+                        checks.runPhase0();
+                    } else {
+                        checks.runPhase1AfterRestart();
+                    }
                 } else {
                     FullSuite.run(fixtures, this);
                 }

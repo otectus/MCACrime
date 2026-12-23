@@ -62,6 +62,11 @@ public final class MobCompatibilityBridge {
         return entity != null && entity.getTags().contains("mcamobcompat_proxy");
     }
 
+    /** Canonical cross-mod character UUID for a bridged or native entity (XM-014). */
+    public static UUID canonicalId(Entity entity) {
+        return CanonicalActorIds.of(entity);
+    }
+
     /** An MCA identity behind a native body must never receive a desk, shift or navigation order. */
     public static boolean availableResident(Entity entity) {
         if (isProxy(entity) || entity.getTags().contains("mcamobcompat_hostile")) return false;

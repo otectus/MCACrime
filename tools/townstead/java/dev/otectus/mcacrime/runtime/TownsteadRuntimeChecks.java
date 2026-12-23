@@ -268,7 +268,10 @@ public final class TownsteadRuntimeChecks {
                     == CustodyCareService.Result.RECOVERING, "starving prisoner remained confined");
             record = CustodyRecord.load(record.save());
             require(record.getRemainingJailTicks() == 1200, "recovery erased sentence");
-            call(call(state, "needs"), "setHunger", 100);
+            require("supplies".equals(dev.otectus.mcacrime.facility.CustodyCarePolicy.pauseKey(record.getRecoveryReason())),
+                    "pause is explained as " + record.getRecoveryReason());
+            // Still hungry, no longer in danger: enough for the sentence to run again.
+            call(call(state, "needs"), "setHunger", 40);
             CustodyCareService.clearAll();
             require(CustodyCareService.tick(level, CrimeWorldData.get(server), record, villager)
                     == CustodyCareService.Result.RECOVERED, "recovered prisoner did not resume custody");

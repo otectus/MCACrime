@@ -44,6 +44,7 @@ public final class GameplayClientChecks {
     private final String role = System.getProperty("crime.gameplay.role", "");
     private final long deadlineMillis = 1000L * Long.getLong("crime.gameplay.deadline", 240L);
     private ScenarioChecks scenario;
+    private ManualExitClientChecks manualExit;
     private final long started = System.currentTimeMillis();
     private final List<String> results = new ArrayList<>();
     private int ticks, entered, stage, before, after, deaths, sub;
@@ -119,6 +120,11 @@ public final class GameplayClientChecks {
                 return;
             }
             if (role.equals("prison")) { prisonChecks(); return; }
+            if (role.equals("manual-exit")) {
+                if (manualExit == null) manualExit = new ManualExitClientChecks(mc, output, this::pass, this::finishQuietly);
+                manualExit.tick(ticks);
+                return;
+            }
             if (role.equals("orchard")) { orchardChecks(); return; }
             if (law) { lawChecks(); return; }
             if (role.equals("recapture")) { recaptureChecks(); return; }

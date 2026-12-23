@@ -44,7 +44,8 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
                             BlockPos max, BlockPos entrance, List<Slot> slots, int revision, State state, String name,
                             long createdAt, List<Placement> journal, String settlementId, String styleId,
                             String templateId, boolean abandoned, boolean intakeDeferred,
-                            @Nullable BlockPos protectionMin, @Nullable BlockPos protectionMax) {
+                            @Nullable BlockPos protectionMin, @Nullable BlockPos protectionMax,
+                            @Nullable BlockPos releaseOverride) {
 
     /** How a jail came to exist. Decides nothing about demolition: none is ever demolished. */
     public enum Origin {
@@ -294,6 +295,17 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
             protectionMin = min;
             protectionMax = max;
         }
+        releaseOverride = releaseOverride == null ? null : releaseOverride.immutable();
+    }
+
+    /** Compatibility constructor preserving 1.0.1-1.0.2 20-argument callers. */
+    public PermanentJail(UUID id, ResourceLocation dimension, int villageId, Origin origin, BlockPos min,
+                         BlockPos max, BlockPos entrance, List<Slot> slots, int revision, State state, String name,
+                         long createdAt, List<Placement> journal, String settlementId, String styleId,
+                         String templateId, boolean abandoned, boolean intakeDeferred,
+                         @Nullable BlockPos protectionMin, @Nullable BlockPos protectionMax) {
+        this(id, dimension, villageId, origin, min, max, entrance, slots, revision, state, name, createdAt, journal,
+                settlementId, styleId, templateId, abandoned, intakeDeferred, protectionMin, protectionMax, null);
     }
 
     /** Compatibility constructor preserving 0.9.7-1.0.0 18-argument callers. */
@@ -302,7 +314,7 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
                          long createdAt, List<Placement> journal, String settlementId, String styleId,
                          String templateId, boolean abandoned, boolean intakeDeferred) {
         this(id, dimension, villageId, origin, min, max, entrance, slots, revision, state, name, createdAt, journal,
-                settlementId, styleId, templateId, abandoned, intakeDeferred, null, null);
+                settlementId, styleId, templateId, abandoned, intakeDeferred, null, null, null);
     }
 
     /** Compatibility constructor preserving pre-0.9.7 13-argument callers. */
@@ -310,7 +322,11 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
                          BlockPos max, BlockPos entrance, List<Slot> slots, int revision, State state, String name,
                          long createdAt, List<Placement> journal) {
         this(id, dimension, villageId, origin, min, max, entrance, slots, revision, state, name, createdAt, journal,
-                "", "", "", false, false, null, null);
+                "", "", "", false, false, null, null, null);
+    }
+
+    public boolean hasReleaseOverride() {
+        return releaseOverride != null;
     }
 
     public boolean active() {
@@ -321,6 +337,34 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
         return dimension.equals(dim) && pos.getX() >= min.getX() && pos.getX() <= max.getX()
                 && pos.getY() >= min.getY() && pos.getY() <= max.getY()
                 && pos.getZ() >= min.getZ() && pos.getZ() <= max.getZ();
+    }
+
+    /**
+     * Pure geometric check for whether {@code pos} lies inside this prison's operational interior,
+     * keeping legacy commissioned exterior landings accounted for.
+     */
+    public boolean isInsideOperationalPrison(BlockPos pos) {
+        if (pos == null || !contains(dimension, pos)) {
+            return false;
+        }
+        if (origin == Origin.COMMISSIONED && contains(dimension, entrance)) {
+            for (Slot slot : slots) {
+                if (slot.containsShell(pos)) {
+                    return true;
+                }
+            }
+            boolean entOnWest = entrance.getX() == min.getX();
+            boolean entOnEast = entrance.getX() == max.getX();
+            boolean entOnNorth = entrance.getZ() == min.getZ();
+            boolean entOnSouth = entrance.getZ() == max.getZ();
+            if ((entOnWest && pos.getX() == min.getX() && Math.abs(pos.getZ() - entrance.getZ()) <= 1)
+                    || (entOnEast && pos.getX() == max.getX() && Math.abs(pos.getZ() - entrance.getZ()) <= 1)
+                    || (entOnNorth && pos.getZ() == min.getZ() && Math.abs(pos.getX() - entrance.getX()) <= 1)
+                    || (entOnSouth && pos.getZ() == max.getZ() && Math.abs(pos.getX() - entrance.getX()) <= 1)) {
+                return Math.abs(pos.getY() - entrance.getY()) <= 2;
+            }
+        }
+        return true;
     }
 
     public boolean containsProtection(ResourceLocation dim, BlockPos pos) {
@@ -343,10 +387,10 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
     public PermanentJail withSlots(List<Slot> next) {
         return new PermanentJail(id, dimension, villageId, origin, min, max, entrance, next, revision + 1, state, name,
                 createdAt, journal, settlementId, styleId, templateId, abandoned, intakeDeferred,
-                protectionMin, protectionMax);
+                protectionMin, protectionMax, releaseOverride);
     }
 
-    /** A new layout on the same registration. */
+    /** A new layout on the same registration. Preserves any manual release override. */
     public PermanentJail withLayout(BlockPos nextMin, BlockPos nextMax, BlockPos nextEntrance, List<Slot> next) {
         BlockPos nextProtMin = new BlockPos(
                 Math.min(nextMin.getX(), protectionMin.getX()),
@@ -358,38 +402,53 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
                 Math.max(nextMax.getZ(), protectionMax.getZ()));
         return new PermanentJail(id, dimension, villageId, origin, nextMin, nextMax, nextEntrance, next, revision + 1,
                 state, name, createdAt, journal, settlementId, styleId, templateId, abandoned, intakeDeferred,
-                nextProtMin, nextProtMax);
+                nextProtMin, nextProtMax, releaseOverride);
     }
 
     public PermanentJail withName(String next) {
         return new PermanentJail(id, dimension, villageId, origin, min, max, entrance, slots, revision + 1, state, next,
                 createdAt, journal, settlementId, styleId, templateId, abandoned, intakeDeferred,
-                protectionMin, protectionMax);
+                protectionMin, protectionMax, releaseOverride);
     }
 
     public PermanentJail withState(State next) {
         return new PermanentJail(id, dimension, villageId, origin, min, max, entrance, slots, revision + 1, next, name,
                 createdAt, next == State.BUILDING ? journal : List.of(), settlementId, styleId, templateId,
-                abandoned, intakeDeferred, protectionMin, protectionMax);
+                abandoned, intakeDeferred, protectionMin, protectionMax, releaseOverride);
+    }
+
+    /** Atomically updates lifecycle state and reconciled cell slots in one revision, preserving all metadata. */
+    public PermanentJail withStateAndSlots(State next, List<Slot> nextSlots) {
+        return new PermanentJail(id, dimension, villageId, origin, min, max, entrance, nextSlots, revision + 1, next,
+                name, createdAt, next == State.BUILDING ? journal : List.of(), settlementId, styleId, templateId,
+                abandoned, intakeDeferred, protectionMin, protectionMax, releaseOverride);
     }
 
     public PermanentJail withJournal(List<Placement> next) {
         return new PermanentJail(id, dimension, villageId, origin, min, max, entrance, slots, revision, state, name,
                 createdAt, next, settlementId, styleId, templateId, abandoned, intakeDeferred,
-                protectionMin, protectionMax);
+                protectionMin, protectionMax, releaseOverride);
     }
 
     public PermanentJail withVillageId(int nextVillageId) {
         return new PermanentJail(id, dimension, nextVillageId, origin, min, max, entrance, slots, revision, state, name,
                 createdAt, journal, settlementId, styleId, templateId, abandoned, intakeDeferred,
-                protectionMin, protectionMax);
+                protectionMin, protectionMax, releaseOverride);
     }
 
     public PermanentJail withSettlementMetadata(String nextSettlementId, String nextStyleId, String nextTemplateId,
                                                 boolean nextAbandoned, boolean nextIntakeDeferred) {
         return new PermanentJail(id, dimension, villageId, origin, min, max, entrance, slots, revision, state, name,
                 createdAt, journal, nextSettlementId, nextStyleId, nextTemplateId, nextAbandoned, nextIntakeDeferred,
-                protectionMin, protectionMax);
+                protectionMin, protectionMax, releaseOverride);
+    }
+
+    /** Sets or clears the optional manual release point on this registration without touching detected exits. */
+    public PermanentJail withReleaseOverride(@Nullable BlockPos next) {
+        BlockPos normalized = next == null ? null : next.immutable();
+        return new PermanentJail(id, dimension, villageId, origin, min, max, entrance, slots, revision + 1, state, name,
+                createdAt, journal, settlementId, styleId, templateId, abandoned, intakeDeferred,
+                protectionMin, protectionMax, normalized);
     }
 
     public CompoundTag save() {
@@ -432,6 +491,9 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
             tag.put("protectionMin", NbtUtils.writeBlockPos(protectionMin));
             tag.put("protectionMax", NbtUtils.writeBlockPos(protectionMax));
         }
+        if (releaseOverride != null) {
+            tag.put("releaseOverride", NbtUtils.writeBlockPos(releaseOverride));
+        }
         return tag;
     }
 
@@ -473,12 +535,19 @@ public record PermanentJail(UUID id, ResourceLocation dimension, int villageId, 
                 ? NbtUtils.readBlockPos(tag.getCompound("protectionMin")) : null;
         BlockPos protMax = tag.contains("protectionMax", Tag.TAG_COMPOUND)
                 ? NbtUtils.readBlockPos(tag.getCompound("protectionMax")) : null;
+        BlockPos releaseOverride = null;
+        if (tag.contains("releaseOverride")) {
+            if (!tag.contains("releaseOverride", Tag.TAG_COMPOUND)) {
+                return null;
+            }
+            releaseOverride = NbtUtils.readBlockPos(tag.getCompound("releaseOverride"));
+        }
         return new PermanentJail(tag.getUUID("id"), dimension, tag.contains("village") ? tag.getInt("village") : -1,
                 Origin.parse(tag.getString("origin")), min, max,
                 tag.contains("entrance") ? NbtUtils.readBlockPos(tag.getCompound("entrance")) : min, slots,
                 tag.getInt("revision"), State.parse(tag.getString("state")), tag.getString("name"),
                 tag.getLong("created"), journal,
                 tag.getString("settlementId"), tag.getString("styleId"), tag.getString("templateId"),
-                tag.getBoolean("abandoned"), tag.getBoolean("intakeDeferred"), protMin, protMax);
+                tag.getBoolean("abandoned"), tag.getBoolean("intakeDeferred"), protMin, protMax, releaseOverride);
     }
 }

@@ -64,4 +64,17 @@ class TownsteadPropsTest {
         assertTrue(TownsteadProps.carriesMarker(prop(new ItemStack(Items.DIAMOND_SWORD))));
         assertFalse(TownsteadProps.carriesMarker(ItemStack.EMPTY));
     }
+
+    @Test
+    void sharedSuiteAndMcaTemporaryMarksAreRecognizedAsProps() {
+        assumeTrue(gameAvailable, "no bootstrapped Minecraft");
+        ItemStack suiteProp = new ItemStack(Items.WOODEN_SWORD);
+        suiteProp.getOrCreateTag().putBoolean(TownsteadProps.SUITE_TEMPORARY_PROP, true);
+        assertTrue(TownsteadProps.carriesMarker(suiteProp), "XM-003 mca_suite:temporary_prop mark");
+        assertTrue(TownsteadProps.isDisplayProp(suiteProp));
+
+        ItemStack mcaTemp = new ItemStack(Items.POPPY);
+        mcaTemp.getOrCreateTag().putBoolean(TownsteadProps.MCA_TEMPORARY, true);
+        assertTrue(TownsteadProps.carriesMarker(mcaTemp), "mca:temporary mark");
+    }
 }

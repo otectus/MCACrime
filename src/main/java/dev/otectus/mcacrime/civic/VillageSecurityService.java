@@ -81,7 +81,7 @@ public final class VillageSecurityService {
                     duty == null ? 0 : duty.guards(),
                     duty == null ? 0 : duty.onDuty(),
                     duty == null ? 0 : duty.shortfall(),
-                    facilities(server, community, FacilityRole.JAIL_CELL),
+                    cells(server, community),
                     facilities(server, community, FacilityRole.CARE_ROOM),
                     facilities(server, community, FacilityRole.GUARD_POST)));
         } catch (Throwable t) {
@@ -194,6 +194,36 @@ public final class VillageSecurityService {
             }
         }
         return ids;
+    }
+
+    /**
+     * How many cells this community can hold somebody in (1.0.4).
+     *
+     * <p>Two registries hold cells. Counting only the settlement mod's assigned buildings reported none for a village
+     * whose jail a player built or the mod commissioned. A building assigned inside a registered jail is that jail's
+     * cell already, so it is not counted twice.
+     */
+    public static int cells(MinecraftServer server, CrimeCommunityKey community) {
+        List<dev.otectus.mcacrime.facility.PermanentJail> jails = dev.otectus.mcacrime.facility.PrisonDirectory.permanent(
+                CrimeWorldData.get(server).store(dev.otectus.mcacrime.facility.PermanentJailStore.class),
+                community.dimension(), dev.otectus.mcacrime.facility.PermanentJailStore.View.CURRENT,
+                jail -> jail.active() && jail.villageId() == community.villageId());
+        int count = 0;
+        for (var jail : jails) {
+            for (var slot : jail.slots()) {
+                if (slot.valid() && !slot.disabled()) {
+                    count++;
+                }
+            }
+        }
+        for (FacilityAssignment facility : CrimeFacilityService.list(server, FacilityRole.JAIL_CELL)) {
+            if (facility.ref().dimension().equals(community.dimension())
+                    && facility.ref().villageId() == community.villageId()
+                    && jails.stream().noneMatch(jail -> jail.contains(community.dimension(), facility.anchor()))) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /** How many validated assignments of one role this community has. */

@@ -182,16 +182,9 @@ dependencies {
     }
     locksProbe 'maven.modrinth:locks-reforged:1.7.3'
 
-
-    // Architectury API (Forge) — MCA 7.6's Forge build needs it on the dev run classpath, and MCA: Crime
-    // names not one Architectury symbol. runtimeOnly rather than implementation so the dev runs keep
-    // working while an accidental `import dev.architectury.*` becomes a compile error instead of a
-    // silent success. (MCA 7.7 drops Architectury entirely, which is why mods.toml no longer requires it.)
-    runtimeOnly fg.deobf("dev.architectury:architectury-forge:${architectury_version}")
-
-    // Native cuff lockpicking menu, isolated behind LocksReforgedBridge. Never bundled or required
-    // at runtime. A pinned published artifact also makes standalone clones include the adapter.
-    compileOnly fg.deobf('maven.modrinth:locks-reforged:1.7.3')
+    // MCA 7.7+ dropped Architectury entirely, and MCA: Crime names zero Architectury symbols.
+    // Locks Reforged interop is fully reflection/ASM-driven via LocksReforgedBridge/LocksPickMixinPlugin,
+    // so no compileOnly locks-reforged dependency is needed.
 
     // MCA: Reputation and MCA: Quests — OPTIONAL integrations, compile-only. Resolved from the vendored,
     // hash-pinned API jars in libs/api/ (see gradle/sibling-apis.properties and ext.siblingApi above),
@@ -486,6 +479,7 @@ mixin {
     config "${mod_id}.townstead.mixins.json"
     config "${mod_id}.mca.mixins.json"
     config "${mod_id}.locks.mixins.json"
+    config "${mod_id}.forge.mixins.json"
 }
 
 tasks.named('jar', Jar).configure {
@@ -502,7 +496,7 @@ tasks.named('jar', Jar).configure {
                 // [[mixins]] block in this mod's mods.toml -- and multiple configs are comma-separated.
                 // The second one is the Townstead layer: optional, plugin-gated, and omitted from this
                 // list it would simply never be read.
-                'MixinConfigs'            : "${mod_id}.mixins.json,${mod_id}.townstead.mixins.json,${mod_id}.mca.mixins.json,${mod_id}.locks.mixins.json"
+                'MixinConfigs'            : "${mod_id}.mixins.json,${mod_id}.townstead.mixins.json,${mod_id}.mca.mixins.json,${mod_id}.locks.mixins.json,${mod_id}.forge.mixins.json"
         ])
     }
     finalizedBy 'reobfJar'

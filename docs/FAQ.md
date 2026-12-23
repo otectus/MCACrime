@@ -57,6 +57,47 @@ In **`0.8.1+`**, `weaponTrigger.enabled` changed to **`false` by default** so ar
 ### I am Server Admin (OP level 4)—why did `/crime decree issue` refuse me?
 **Royal Decrees check MCA Capitals throne authority, not vanilla OP level.** Being OP level 4 does not make you the ruler of a village in MCA Capitals. Either rule that settlement in MCA Capitals, enable `capitals` integration properly, or use OP moderation commands (`/crime warrant`, `/crime jail`, or `/crime decree void <target>` at level `3`) instead.
 
+### The jail timer in the Docket is not moving
+Up to 1.0.3 the Docket drew the time it was sent when you selected the case and did not update it, so a sentence that was running normally looked frozen. Since 1.0.4 it counts down while the screen is open and corrects itself from the server.
+
+If a 1.0.4 Docket says **clock stopped**, the server has really paused the sentence and the line below gives the reason:
+
+| Reason shown | What to do |
+|---|---|
+| The villager needs food, water, rest or warmth and the cell has nothing they can use | Put food and drink in an unlocked container in the cell. Needs are only read with Townstead installed. |
+| Supplies are in the cell but cannot be handed over | Feed the villager yourself. |
+| Too cold, or too hot | Warm or cool the cell. |
+| The player is offline | Nothing. Player sentences count online time only. |
+| The cell is missing or damaged | Repair it, then check it with `/crime facility inspect`. |
+
+Earned time is kept through a pause. A suspect with several open cases can serve them one after another, so a new, longer time after a release can be the next sentence, not the old one restarting. `/crime cases inspect <case>` (level `2`) shows the sentence, the ticks left and any pause.
+
+### `/crime cases repair diagnose` lists hundreds of `stale_sentence_link` findings
+These are closed cases that kept a pointer to the sentence they were closed under. Before 1.0.4, every jailed case that ended by time served, a paid fine, bail, a capital pardon or a death left one behind. Dismissals and ordinary pardons did not. They do not hold anybody, stop a clock or occupy a cell. 1.0.4 stops creating them, and you can clear the old ones:
+
+1. **Back up.** Stop the server and copy the whole world folder.
+2. **Diagnose** (level `2`): `/crime cases repair diagnose "<village>"`. Read the count for each category. Manual findings are listed first.
+3. **Preview** (level `3`): `/crime cases repair apply stale_sentence_link scope=<village>`. Nothing changes yet.
+4. **Confirm** by running the command it prints, which ends in `--confirm <token>`, within 60 seconds.
+5. **Recheck:** run the diagnosis again. `stale_sentence_link` should be gone from the totals, and still gone after a restart.
+
+The cases stay closed with their history, and the ended sentence still shows in `/crime cases inspect`. Prisoners, timers and open cases are not touched. A closed case whose sentence somebody may still be serving is listed as `ambiguous_manual_review` and is never changed by the command. For an offline player this usually settles itself: diagnose again while they are online.
+
+Case repair does not fix cells. For a damaged prison use `/crime facility inspect` and `/crime facility repair <id>`. See [Commands](COMMANDS.md#case-repair).
+
+### Why won't a retired jail restore at the Warden's Desk or via `/crime facility restore`?
+Up to 1.0.4, the Warden's Desk collapsed every restoration refusal into `"Refused. Check holds, site and primary priority."`, and several circular deadlocks (stale `valid=false` flags on repaired retired cells, expired reservations, retired `PRIMARY` priority conflicts, and tight automatic exits) could block otherwise healthy player-built jails.
+
+Since **1.0.5**, both the Warden's Desk (hover the notice for the full summary and hint) and `/crime facility restore <id>` name the exact blocker and affected coordinates:
+- **Unloaded chunks:** Move closer so every cell, outer wall, and the release exit are loaded, then retry.
+- **Primary priority conflict:** Click **Secondary**, **Overflow**, or **Inactive** directly on the retired prison in the Warden's Desk **Retired** tab (or run `/crime facility priority <id> secondary`) and restore without touching the village's current Primary.
+- **Cell damage, player lock, or blocked route:** Open **Cells** in the Warden's Desk or run `/crime facility inspect <id>` to see which cell has a missing door/bed half, player lock, obstructed stand, breached dividing wall, or blocked corridor to the exit, repair the blocks, and restore directly in place (no need to delete or re-register).
+- **Protection claim or spawn protection:** The refusal names whether vanilla `spawn-protection`, **FTB Chunks**, **Open Parties and Claims**, or another mod protection rule blocked the coordinate.
+- **Live holds, overlapping prisons, or manual anchors:** Resolve the named prisoner hold, overlapping active prison, civic assignment, or `/crime assignjail` anchor before restoring.
+
+### Village security shows Cells 0 although we built a jail
+Before 1.0.4 this number counted only Townstead cell assignments. It now also counts the usable cells of the prisons registered in the village you are standing in. Disabled and invalid cells are left out. If it is still `0`, the build is not registered: see [How do I build a cell](#how-do-i-build-a-cell-that-mcas-blueprint-recognizes-as-a-prison) and `/crime facility register`.
+
 ### Players got stuck with broken restraints, jail spawn points, or missing confiscated gear
 1. Inspect and clear player custody state safely with `/crime repair <player> inspect` followed by `/crime repair <player>`.
 2. If physical cuffs/pillory links survived a crash, run `/crime recovery restraints <target>` (note: unlike `/crime release`, this clears broken physical state cleanly without pardoning charges).

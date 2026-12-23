@@ -578,6 +578,7 @@ public final class RestraintService {
         // The display badge and physical attributes follow the state they are drawn from, never the other way round.
         PhysicalRestraintState published = data.physicalRestraint(subject.getUUID());
         dev.otectus.mcacrime.effect.RestrainedBadge.refresh(subject, published);
+        dev.otectus.mcacrime.captivity.DetainedMarker.sync(subject, data);
         if (subject instanceof ServerPlayer sp) {
             dev.otectus.mcacrime.enforcement.RestraintHandlers.refresh(sp);
             if (sp.isPassenger() && !policy(sp).dismount()) {

@@ -211,6 +211,7 @@ public final class McaBinding {
     private static final String C_VILLAGE = "server.world.data.Village";
     private static final String C_VILLAGE_MANAGER = "server.world.data.VillageManager";
     private static final String C_BUILDING = "server.world.data.Building";
+    private static final String C_TRAITS = "entity.ai.Traits";
 
     // Classes --------------------------------------------------------------------------------------
     public static final Member VILLAGER_CLASS = cls(C_VILLAGER);
@@ -348,6 +349,9 @@ public final class McaBinding {
     public static final Member NODE_PARTNER = optionalVirtual(C_FAMILY_NODE, "partner", Object.class, 0);
     public static final Member RELATIONSHIP_IS_MARRIED = optionalVirtual(C_RELATIONSHIP, "isMarried", boolean.class, 0);
     public static final Member RELATIONSHIP_GET_STATE = optionalVirtual(C_RELATIONSHIP, "getRelationshipState", Object.class, 0);
+    public static final Member VILLAGER_LIKE_GET_TRAITS = optionalVirtual(C_VILLAGER_LIKE, "getTraits", Object.class, 0);
+    public static final Member TRAITS_HAS_TRAIT_NAME = optionalVirtual(C_TRAITS, "hasTrait", boolean.class, 1, String.class);
+    public static final Member VILLAGE_MANAGER_UNREADABLE = optionalVirtual(C_VILLAGE_MANAGER, "hasUnreadableSavedData", boolean.class, 0);
 
     /** Every member above, in declaration order. The single source of truth for what MCA must provide. */
     public static final List<Member> MANIFEST = List.of(
@@ -366,7 +370,8 @@ public final class McaBinding {
             VILLAGE_GET_CENTER, VILLAGE_GET_BUILDINGS, BUILDING_GET_POS0, BUILDING_GET_POS1, BUILDING_GET_TYPE,
             BUILDING_GET_STRUCTURE, FAMILY_TREE_GET, FAMILY_TREE_GET_OR_EMPTY,
             NODE_IS_DECEASED, NODE_IS_PLAYER, NODE_GET_NAME, NODE_PARTNER,
-            RELATIONSHIP_IS_MARRIED, RELATIONSHIP_GET_STATE);
+            RELATIONSHIP_IS_MARRIED, RELATIONSHIP_GET_STATE,
+            VILLAGER_LIKE_GET_TRAITS, TRAITS_HAS_TRAIT_NAME, VILLAGE_MANAGER_UNREADABLE);
 
     /** What NPC kidnapping & family ransom read of MCA's relationship and FamilyTree graph (0.9.7). */
     public static final List<Member> FAMILY_RANSOM_CAPABILITY = List.of(

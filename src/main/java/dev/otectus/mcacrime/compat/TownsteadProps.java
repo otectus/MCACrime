@@ -31,6 +31,10 @@ public final class TownsteadProps {
 
     /** The mark Townstead 0.8.0 writes on every prop it makes (root NBT boolean on 1.20.1). */
     public static final String MARKER = "townstead:prop";
+    /** Shared temporary display-prop mark across the MCA add-on suite (XM-003). */
+    public static final String SUITE_TEMPORARY_PROP = "mca_suite:temporary_prop";
+    /** MCA's temporary equipment mark. */
+    public static final String MCA_TEMPORARY = "mca:temporary";
 
     private TownsteadProps() {
     }
@@ -51,12 +55,14 @@ public final class TownsteadProps {
         return carriesMarker(stack);
     }
 
-    /** Townstead's mark, read as plain data. */
+    /** Townstead, MCA, and shared MCA-suite temporary prop marks, read as plain data (XM-003). */
     public static boolean carriesMarker(@Nullable ItemStack stack) {
         if (stack == null || stack.isEmpty() || !stack.hasTag()) {
             return false;
         }
         var tag = stack.getTag();
-        return tag != null && tag.getBoolean(MARKER);
+        return tag != null && (tag.getBoolean(MARKER)
+                || tag.getBoolean(SUITE_TEMPORARY_PROP)
+                || tag.getBoolean(MCA_TEMPORARY));
     }
 }

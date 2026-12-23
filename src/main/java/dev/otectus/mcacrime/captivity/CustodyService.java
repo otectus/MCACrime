@@ -140,6 +140,7 @@ public final class CustodyService {
             // The hold, and the only one: a claim of Kind.CUSTODY, which every ordinary villager
             // behaviour yields to. No vanilla lead, and never setNoAi (§3.3).
             assertCustodyClaim(captiveEntity);
+            DetainedMarker.sync(captiveEntity, CrimeWorldData.get(server));
         }
         // Gear is drawn from a client cache, and the cache only learns about a villager when somebody
         // says so. A capture is exactly such a moment.
@@ -291,6 +292,7 @@ public final class CustodyService {
             }
         } else {
             assertCustodyClaim(captive);
+            DetainedMarker.sync(captive, data);
         }
         RestraintSyncService.broadcastDelta(captive, data);
         return CaptureCommitResult.CAPTURED;
@@ -375,6 +377,7 @@ public final class CustodyService {
         // about a villager when somebody tells it.
         RestraintSyncService.broadcastDelta(captive, CrimeWorldData.get(server));
         assertCustodyClaim(captive);
+        DetainedMarker.sync(captive, CrimeWorldData.get(server));
         return CaptureCommitResult.CAPTURED;
     }
 
@@ -406,6 +409,7 @@ public final class CustodyService {
         // packet and session the previous holder was issued stops being accepted (0.7.5 §6.2).
         record.bumpGeneration();
         data.putCustody(record);
+        dev.otectus.mcacrime.network.CaseViewSync.mark();
         return true;
     }
 
@@ -474,6 +478,7 @@ public final class CustodyService {
         ServerPlayer captivePlayer = record.isCaptivePlayer()
                 ? server.getPlayerList().getPlayer(captiveUuid) : null;
         data.removeCustody(captiveUuid);
+        dev.otectus.mcacrime.network.CaseViewSync.mark();
         // The authoritative episode is gone before respawn restoration is considered. An offline
         // player retains the persisted snapshot for login reconciliation; a jail sentence that is
         // still active keeps owning it until its own release event.
@@ -608,6 +613,9 @@ public final class CustodyService {
             Entity loaded = resolveEntity(server, record.getHoldDim(), captiveUuid);
             if (loaded != null) {
                 RestraintSyncService.broadcastDelta(loaded, data);
+                if (loaded instanceof LivingEntity living) {
+                    DetainedMarker.sync(living, data);
+                }
             } else {
                 RestraintSyncService.broadcastRemoval(server, captiveUuid);
             }
@@ -841,6 +849,11 @@ public final class CustodyService {
         java.util.List<CustodyRecord> owned = CustodyRegistry.byOwner(server, player.getUUID()).stream()
                 .filter(record -> !record.isLawful()).toList();
         dataOpt.ifPresent(d -> d.setHeldCaptiveRef(owned.isEmpty() ? null : owned.get(0).getCaptive()));
+        // Legacy builds could orphan several records behind one scalar cache. Keep the oldest/first
+        // authoritative record and release the ambiguous extras instead of hiding them forever.
+        for (int i = 1; i < owned.size(); i++) {
+            release(server, owned.get(i).getCaptive(), CustodyReleaseReason.ADMIN);
+        }
         // If this player is a returning captor, clear their disconnect stamps.
         for (CustodyRecord held : CustodyRegistry.byOwner(server, player.getUUID())) {
             if (held.getCaptorDisconnectedAt() != 0L) {

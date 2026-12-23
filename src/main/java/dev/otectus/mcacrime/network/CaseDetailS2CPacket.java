@@ -60,6 +60,7 @@ public record CaseDetailS2CPacket(
         buf.writeVarLong(d.fineAmount());
         buf.writeUtf(d.fineText(), 64);
         buf.writeVarLong(d.remainingJailTicks());
+        buf.writeUtf(d.pauseKey(), CaseAccessPolicy.MAX_PAUSE_KEY);
         buf.writeBoolean(d.hasWarrant());
         buf.writeBoolean(d.investigationClosed());
         buf.writeBoolean(d.archived());
@@ -94,6 +95,7 @@ public record CaseDetailS2CPacket(
         long fineAmount = buf.readVarLong();
         String fineText = buf.readUtf(64);
         long jailTicks = buf.readVarLong();
+        String pause = buf.readUtf(CaseAccessPolicy.MAX_PAUSE_KEY);
         boolean warrant = buf.readBoolean();
         boolean closed = buf.readBoolean();
         boolean archived = buf.readBoolean();
@@ -103,7 +105,7 @@ public record CaseDetailS2CPacket(
         List<String> tl = PacketBounds.readBoundedList(buf, CaseAccessPolicy.MAX_TIMELINE_KEYS,
                 b -> b.readUtf(64));
         return new CaseAccessPolicy.DetailView(id, num, label, type, res, attr, suspect, victim, landmark,
-                custody, facility, committedAt, identifiedAt, fineAmount, fineText, jailTicks,
+                custody, facility, committedAt, identifiedAt, fineAmount, fineText, jailTicks, pause,
                 warrant, closed, archived, ownStmt, ev, tl);
     }
 

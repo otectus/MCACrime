@@ -101,6 +101,7 @@ public final class JailCommissioning {
         levelCursor = 0;
         settlementCursor = 0;
         PrisonWatch.clear();
+        PrisonManagement.clearSessions();
     }
 
     /** Single authoritative decision for whether automatic permanent commissioning is currently active. */

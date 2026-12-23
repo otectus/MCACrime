@@ -1,0 +1,20 @@
+// Opt-in packaged client and server fixture; never included in the release jar.
+allprojects {
+    afterEvaluate {
+        sourceSets {
+            docketRuntime {
+                java.srcDir 'tools/docket/java'
+                compileClasspath = sourceSets.main.compileClasspath + sourceSets.main.output
+            }
+        }
+        tasks.register('docketRuntimeJar', Jar) {
+            dependsOn tasks.named('docketRuntimeClasses')
+            archiveBaseName = 'crime-docket-checks'
+            from sourceSets.docketRuntime.output
+            from('tools/docket/resources')
+            doFirst { manifest.attributes.remove('MixinConfigs') }
+        }
+        reobf { docketRuntimeJar {} }
+        tasks.named('docketRuntimeJar').configure { finalizedBy 'reobfDocketRuntimeJar' }
+    }
+}

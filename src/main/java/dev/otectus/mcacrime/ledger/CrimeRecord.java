@@ -229,6 +229,64 @@ public record CrimeRecord(UUID id, UUID offender, @Nullable UUID victim, Resourc
         return Optional.ofNullable(sentenceId);
     }
 
+    /**
+     * The sentence that answered for this case, once it is closed (1.0.4).
+     *
+     * <p>{@link #sentenceId()} says which sentence a case is being answered for <em>now</em>, so a closed case
+     * has none. What closed it is history and is read from the resolution entries: the closing step names its
+     * sentence. Cases closed before 1.0.4 may still carry the old link, which says the same thing.
+     *
+     * <p>Only the closing steps at the end of the history count. An escape, or a reopening, starts the question
+     * again, so a case that broke out of one sentence and was then fined is not credited to that sentence.
+     */
+    public Optional<UUID> settledSentence() {
+        if (actionable()) {
+            return Optional.empty();
+        }
+        return sentenceId != null ? Optional.of(sentenceId) : sentenceInHistory();
+    }
+
+    /** The sentence the closing steps themselves name, ignoring any link still on the record. */
+    public Optional<UUID> sentenceInHistory() {
+        for (int i = resolutionHistory.size() - 1; i >= 0; i--) {
+            CrimeResolutionEntry step = resolutionHistory.get(i);
+            if (CaseTransitions.isActionable(step.resolution())) {
+                break;
+            }
+            Optional<UUID> named = step.sentence();
+            if (named.isPresent()) {
+                return named;
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * A closed copy that no longer points at its sentence, with that sentence written into the closing step so
+     * nothing is lost. An open case, or one with no link, is returned as it is, which makes this repeatable.
+     */
+    public CrimeRecord withSentenceFiled() {
+        if (sentenceId == null || actionable()) {
+            return this;
+        }
+        List<CrimeResolutionEntry> history = new ArrayList<>(resolutionHistory);
+        if (!history.isEmpty() && sentenceInHistory().isEmpty()
+                && !CaseTransitions.isActionable(history.get(history.size() - 1).resolution())) {
+            int last = history.size() - 1;
+            history.set(last, history.get(last).withSentence(sentenceId));
+        }
+        Map<String, String> kept = context;
+        if (history.isEmpty() || !sentenceInHistory().orElse(sentenceId).equals(sentenceId)) {
+            // No closing step to write it in, or that step already names another one. Kept for whoever reads the
+            // record; nothing acts on it.
+            kept = new LinkedHashMap<>(context);
+            kept.put(CrimeContext.FORMER_SENTENCE, sentenceId.toString());
+        }
+        return new CrimeRecord(id, offender, victim, type, villageId, community, witnessed, witnessIds,
+                timeCommitted, heatGenerated, karmaDelta, fineAmount, jailTicks, resolution,
+                resolutionRevision, history, linkedReputationIncidentId, null, kept, localPenaltyApplied);
+    }
+
     /** A copy recording that local village standing was already penalized for this case (BUG-006/007). */
     public CrimeRecord withLocalPenaltyApplied() {
         if (localPenaltyApplied) {

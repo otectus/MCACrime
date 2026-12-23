@@ -55,6 +55,14 @@ public final class RansomService {
     private RansomService() {
     }
 
+    /**
+     * A demand or payment, as both its callers need it: the {@code 1}/{@code 0} status every existing
+     * caller compares on, and the currency amount involved.
+     */
+    public record Outcome(int status, long amount) {
+        static Outcome refused(int status) { return new Outcome(status, 0L); }
+    }
+
     // ------------------------------------------------------------------ player-captor demand
 
     /** The captor demands a ransom for the captive they hold. Returns 1 on success, 0 on a (messaged) refusal. */
@@ -72,36 +80,42 @@ public final class RansomService {
         return refuse(captor, "mcacrime.ransom.notholding");
     }
 
-    /** Exact-target form used by the interaction menu; the custody table, not a cached capability, is authoritative. */
+    /** Exact-target form, keeping the plain 1/0 contract its older callers expect. */
     public static int demandFor(ServerPlayer captor, UUID victimId) {
+        return demandOutcome(captor, victimId).status();
+    }
+
+    /** Exact-target form used by the interaction menu; the custody table, not a cached capability, is authoritative. */
+    public static Outcome demandOutcome(ServerPlayer captor, UUID victimId) {
         if (!dev.otectus.mcacrime.network.ActionValidation.actionable(captor)
                 || JailService.isJailed(captor)
                 || !dev.otectus.mcacrime.enforcement.RestraintHandlers.permits(captor,
                         dev.otectus.mcacrime.restraint.RestraintAction.INTERACT_ENTITY)) {
-            return 0;
+            return Outcome.refused(0);
         }
         MinecraftServer server = captor.getServer();
-        if (!dev.otectus.mcacrime.state.world.ServerMutationGate.allows(server)) return 0;
-        if (server == null) return 0;
+        if (!dev.otectus.mcacrime.state.world.ServerMutationGate.allows(server) || server == null) {
+            return Outcome.refused(0);
+        }
         McaCrimeConfig.Common c = McaCrimeConfig.COMMON;
         CrimeWorldData world = CrimeWorldData.get(server);
         if (world.isCaptive(captor.getUUID())) {
-            return refuse(captor, "mcacrime.ransom.notholding");
+            return Outcome.refused(refuse(captor, "mcacrime.ransom.notholding"));
         }
         CustodyRecord record = world.getCustody(victimId);
         if (record == null || record.isLawful() || !record.getOwner().isKidnapper(captor.getUUID())) {
-            return refuse(captor, "mcacrime.ransom.notholding");
+            return Outcome.refused(refuse(captor, "mcacrime.ransom.notholding"));
         }
         if (world.getRansomForVictim(victimId) != null) {
-            return refuse(captor, "mcacrime.ransom.open");
+            return Outcome.refused(refuse(captor, "mcacrime.ransom.open"));
         }
         if (dev.otectus.mcacrime.ledger.CapitalSentenceService.refusesRansom()
                 && dev.otectus.mcacrime.ledger.CapitalSentenceService.condemned(server, victimId)) {
-            return refuse(captor, "mcacrime.ransom.capital");
+            return Outcome.refused(refuse(captor, "mcacrime.ransom.capital"));
         }
         LivingEntity victim = resolveVictim(server, record);
         if (victim == null || !victim.isAlive()) {
-            return refuse(captor, "mcacrime.ransom.victimgone");
+            return Outcome.refused(refuse(captor, "mcacrime.ransom.victimgone"));
         }
         long now = victim.level().getGameTime();
         ResourceLocation holdDim = record.getHoldDim() != null
@@ -110,12 +124,12 @@ public final class RansomService {
         Optional<PayerResolver.Candidate> payerOpt = PayerResolver.resolve(
                 gatherCandidates(server, victim, captor), c.enableVillageRansomFallback.get());
         if (payerOpt.isEmpty()) {
-            return refuse(captor, "mcacrime.ransom.nopayer");
+            return Outcome.refused(refuse(captor, "mcacrime.ransom.nopayer"));
         }
         PayerResolver.Candidate payer = payerOpt.get();
         long amount = RansomCalculator.amount(c.ransomBaseAmount.get(), tierMultiplier(payer.tier()));
         if (!cooldownsReady(world, victimId, payer.uuid(), holdDim, villageId, now)) {
-            return refuse(captor, "mcacrime.ransom.cooldown");
+            return Outcome.refused(refuse(captor, "mcacrime.ransom.cooldown"));
         }
         UUID demandId = UUID.randomUUID();
 
@@ -124,12 +138,12 @@ public final class RansomService {
             if (!EconomicTransactionService.transferTreasuryToPlayer(world, demandId,
                     TransactionReason.VILLAGE_RANSOM, treasury, c.villageTreasuryInitialBalance.get(), captor,
                     amount, now)) {
-                return refuse(captor, "mcacrime.ransom.treasury_empty");
+                return Outcome.refused(refuse(captor, "mcacrime.ransom.treasury_empty"));
             }
             settle(server, record, captor, victim, demandId, amount);
             stampCooldowns(world, victimId, null, holdDim, villageId, now);
             captor.sendSystemMessage(Component.translatable("mcacrime.ransom.village", Currencies.active().format(amount)));
-            return 1;
+            return new Outcome(1, amount);
         }
 
         long ttl = c.ransomDemandTtlTicks.get();
@@ -143,7 +157,7 @@ public final class RansomService {
         if (payerPlayer != null) {
             payerPlayer.sendSystemMessage(Component.translatable("mcacrime.ransom.notice", Currencies.active().format(amount)));
         }
-        return 1;
+        return new Outcome(1, amount);
     }
 
     // ------------------------------------------------------------------ NPC-captor demand (0.9.7)
@@ -292,22 +306,30 @@ public final class RansomService {
 
     /** Pays an open demand addressed to {@code payer}, optionally disambiguating by captive name or id prefix. */
     public static int pay(ServerPlayer payer, @Nullable String selector) {
+        return payOutcome(payer, selector).status();
+    }
+
+    public static Outcome payOutcome(ServerPlayer payer) {
+        return payOutcome(payer, null);
+    }
+
+    public static Outcome payOutcome(ServerPlayer payer, @Nullable String selector) {
         if (!dev.otectus.mcacrime.network.ActionValidation.actionable(payer)) {
-            return 0;
+            return Outcome.refused(0);
         }
         MinecraftServer server = payer.getServer();
         if (!dev.otectus.mcacrime.state.world.ServerMutationGate.allows(server) || server == null) {
-            return 0;
+            return Outcome.refused(0);
         }
         CrimeWorldData world = CrimeWorldData.get(server);
         RansomState state = selectDemandForPayer(server, world, payer, selector);
         if (state == null) {
-            return 0;
+            return Outcome.refused(0);
         }
         if (state.isNpcCaptor()) {
-            return payNpcCaptorDemand(server, world, payer, state);
+            return payNpcCaptorDemandOutcome(server, world, payer, state);
         }
-        return payPlayerCaptorDemand(server, world, payer, state);
+        return payPlayerCaptorDemandOutcome(server, world, payer, state);
     }
 
     /** Explicitly declines an open ransom demand addressed to {@code payer} and advances the queue. */
@@ -339,8 +361,8 @@ public final class RansomService {
         return 1;
     }
 
-    private static int payPlayerCaptorDemand(MinecraftServer server, CrimeWorldData world,
-                                             ServerPlayer payer, RansomState state) {
+    private static Outcome payPlayerCaptorDemandOutcome(MinecraftServer server, CrimeWorldData world,
+                                                        ServerPlayer payer, RansomState state) {
         CustodyRecord record = world.getCustody(state.getVictim());
         LivingEntity victim = record == null || record.isLawful() ? null : resolveVictim(server, record);
         ServerPlayer captor = state.getCaptor() == null ? null
@@ -348,19 +370,19 @@ public final class RansomService {
         switch (checkPayment(state, record, victim != null && victim.isAlive(), captor != null,
                 Currencies.active().balance(payer))) {
             case RESCUED, CAPTOR_CHANGED -> {
-                return failDemand(world, state, RansomStatus.FAILED_RESCUED, payer);
+                return Outcome.refused(failDemand(world, state, RansomStatus.FAILED_RESCUED, payer));
             }
             case JAILED -> {
-                return failDemand(world, state, RansomStatus.FAILED_JAILED, payer);
+                return Outcome.refused(failDemand(world, state, RansomStatus.FAILED_JAILED, payer));
             }
             case VICTIM_GONE -> {
-                return failDemand(world, state, RansomStatus.FAILED_VICTIM_GONE, payer);
+                return Outcome.refused(failDemand(world, state, RansomStatus.FAILED_VICTIM_GONE, payer));
             }
             case CAPTOR_AWAY -> {
-                return refuse(payer, "mcacrime.ransom.captoraway");
+                return Outcome.refused(refuse(payer, "mcacrime.ransom.captoraway"));
             }
             case INSUFFICIENT -> {
-                return refuse(payer, "mcacrime.ransom.need");
+                return Outcome.refused(refuse(payer, "mcacrime.ransom.need"));
             }
             case PAYABLE -> {
             }
@@ -368,18 +390,18 @@ public final class RansomService {
         if (!EconomicTransactionService.transferPlayerToPlayer(world, state.getDemandId(),
                 TransactionReason.RANSOM, payer, captor, state.getAmount(),
                 victim.level().getGameTime())) {
-            return refuse(payer, "mcacrime.ransom.need");
+            return Outcome.refused(refuse(payer, "mcacrime.ransom.need"));
         }
         state.setStatus(RansomStatus.PAID);
         settle(server, record, captor, victim, state.getDemandId(), state.getAmount());
         world.removeRansom(state.getVictim());
         payer.sendSystemMessage(Component.translatable("mcacrime.ransom.paid", Currencies.active().format(state.getAmount())));
         captor.sendSystemMessage(Component.translatable("mcacrime.ransom.received", Currencies.active().format(state.getAmount())));
-        return 1;
+        return new Outcome(1, state.getAmount());
     }
 
-    private static int payNpcCaptorDemand(MinecraftServer server, CrimeWorldData world,
-                                          ServerPlayer payer, RansomState state) {
+    private static Outcome payNpcCaptorDemandOutcome(MinecraftServer server, CrimeWorldData world,
+                                                     ServerPlayer payer, RansomState state) {
         CustodyRecord record = world.getCustody(state.getVictim());
         LivingEntity victim = record == null || record.isLawful() ? null : resolveVictim(server, record);
         LivingEntity captor = findLivingAcrossLevels(server, state.getCaptor());
@@ -388,19 +410,19 @@ public final class RansomService {
         switch (checkNpcPayment(state, record, victim != null && victim.isAlive(),
                 captor != null && captor.isAlive(), active.balance(payer), active.supportsNpcTransactions())) {
             case RESCUED, CAPTOR_CHANGED -> {
-                return failNpcDemand(server, world, state, RansomStatus.FAILED_RESCUED, payer);
+                return Outcome.refused(failNpcDemand(server, world, state, RansomStatus.FAILED_RESCUED, payer));
             }
             case JAILED -> {
-                return failNpcDemand(server, world, state, RansomStatus.FAILED_JAILED, payer);
+                return Outcome.refused(failNpcDemand(server, world, state, RansomStatus.FAILED_JAILED, payer));
             }
             case VICTIM_GONE -> {
-                return failNpcDemand(server, world, state, RansomStatus.FAILED_VICTIM_GONE, payer);
+                return Outcome.refused(failNpcDemand(server, world, state, RansomStatus.FAILED_VICTIM_GONE, payer));
             }
             case UNSUPPORTED_CURRENCY -> {
-                return failNpcDemand(server, world, state, RansomStatus.CANCELLED, payer);
+                return Outcome.refused(failNpcDemand(server, world, state, RansomStatus.CANCELLED, payer));
             }
             case INSUFFICIENT -> {
-                return refuse(payer, "mcacrime.ransom.need");
+                return Outcome.refused(refuse(payer, "mcacrime.ransom.need"));
             }
             case PAYABLE -> {
             }
@@ -416,10 +438,10 @@ public final class RansomService {
                 CrimeNetwork.sendCaptiveStatus(vp);
                 vp.sendSystemMessage(Component.translatable("mcacrime.ransom.fail.reconciliation"));
             }
-            return 0;
+            return Outcome.refused(0);
         }
         if (!receipt.delivered()) {
-            return refuse(payer, "mcacrime.ransom.need");
+            return Outcome.refused(refuse(payer, "mcacrime.ransom.need"));
         }
         state.setStatus(RansomStatus.PAID);
         world.removeRansom(state.getVictim());
@@ -427,7 +449,7 @@ public final class RansomService {
         settleNpcRansom(server, record, captor, victim, state.getDemandId(), state.getAmount(),
                 "mcacrime.ransom.npc.paid_by_human", payerDisplay);
         payer.sendSystemMessage(Component.translatable("mcacrime.ransom.paid", active.format(state.getAmount())));
-        return 1;
+        return new Outcome(1, state.getAmount());
     }
 
     // ------------------------------------------------------------------ tick re-validation & autonomous NPC pay
@@ -1196,7 +1218,7 @@ public final class RansomService {
     }
 
     private static boolean isHostileTo(LivingEntity npc, LivingEntity victim) {
-        if (npc instanceof Mob mob && mob.getTarget() != null && victim.getUUID().equals(mob.getTarget().getUUID())) {
+        if (McaCompat.getActiveAttackTarget(npc).filter(t -> victim.getUUID().equals(t.getUUID())).isPresent()) {
             return true;
         }
         if (victim instanceof ServerPlayer sp && McaCompat.isMcaVillager(npc)) {

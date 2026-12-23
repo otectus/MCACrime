@@ -39,9 +39,9 @@ dev.otectus.mcacrime.block.entity                    10 files
 dev.otectus.mcacrime.block.prison                    11 files
 dev.otectus.mcacrime.bounty                          9 files
 dev.otectus.mcacrime.bounty.pursuit                  7 files
-dev.otectus.mcacrime.captivity                       10 files
+dev.otectus.mcacrime.captivity                       11 files
 dev.otectus.mcacrime.civic                           11 files
-dev.otectus.mcacrime.client                          27 files
+dev.otectus.mcacrime.client                          29 files
 dev.otectus.mcacrime.client.compat                   2 files
 dev.otectus.mcacrime.client.gui.cinematic            10 files
 dev.otectus.mcacrime.client.hud                      6 files
@@ -51,7 +51,7 @@ dev.otectus.mcacrime.client.render.restraint         4 files
 dev.otectus.mcacrime.client.screen                   21 files
 dev.otectus.mcacrime.client.screen.widget            3 files
 dev.otectus.mcacrime.command                         15 files
-dev.otectus.mcacrime.compat                          68 files
+dev.otectus.mcacrime.compat                          69 files
 dev.otectus.mcacrime.compat.capitals                 2 files
 dev.otectus.mcacrime.compat.exposure                 1 file
 dev.otectus.mcacrime.compat.inventory                1 file
@@ -82,9 +82,9 @@ dev.otectus.mcacrime.engine                          3 files
 dev.otectus.mcacrime.entity                          5 files
 dev.otectus.mcacrime.event                           3 files
 dev.otectus.mcacrime.evidence                        5 files
-dev.otectus.mcacrime.facility                        53 files
+dev.otectus.mcacrime.facility                        57 files
 dev.otectus.mcacrime.frisk                           18 files
-dev.otectus.mcacrime.gametest                        1 file
+dev.otectus.mcacrime.gametest                        3 files
 dev.otectus.mcacrime.guard                           9 files
 dev.otectus.mcacrime.help                            7 files
 dev.otectus.mcacrime.incident                        4 files
@@ -108,13 +108,14 @@ dev.otectus.mcacrime.memory                          18 files
 dev.otectus.mcacrime.menu                            10 files
 dev.otectus.mcacrime.mixin                           18 files
 dev.otectus.mcacrime.mixin.client                    2 files
+dev.otectus.mcacrime.mixin.forge                     1 file
 dev.otectus.mcacrime.mixin.locks                     2 files
-dev.otectus.mcacrime.mixin.mca                       5 files
+dev.otectus.mcacrime.mixin.mca                       6 files
 dev.otectus.mcacrime.mixin.townstead                 5 files
 dev.otectus.mcacrime.mixin.townstead.client          1 file
 dev.otectus.mcacrime.mug                             1 file
 dev.otectus.mcacrime.mug.npc                         13 files
-dev.otectus.mcacrime.network                         62 files
+dev.otectus.mcacrime.network                         65 files
 dev.otectus.mcacrime.news                            2 files
 dev.otectus.mcacrime.npccrime                        5 files
 dev.otectus.mcacrime.property                        15 files
@@ -312,6 +313,10 @@ Also: `sounds.json` present.
 Run `check_mod.py` for a full consistency check (missing models, lang keys, textures).
 
 <!-- MODMAP:AUTO:END — everything below is hand-maintained and preserved -->
+
+
+
+
 
 
 
@@ -596,3 +601,23 @@ _Bugs you know about but have not fixed, with the symptom and any lead._
   online `ESCORT` rescue window, and evaluate stage-sampled masked/unmasked friend and Town Guard rescues.
 - Localization: `pt_br.json` joins `en_us.json`, `es_es.json`, and `zh_cn.json` at 100% parity (`2,706` keys,
   enforced by `LangParityTest`).
+
+## 1.0.5 notes (hand-maintained)
+
+- World schema remains `20` (no breaking NBT changes; legacy retired slots reconcile in place via
+  `PermanentJail.withStateAndSlots` on restore); network protocol is `"34"` (`PrisonPageS2CPacket` adds
+  `ready`/`damaged`/`unloaded`/`disabled` overview counts, `@Nullable Feedback notice`, and `Cell.availability`).
+- `facility/FacilityActionResult` is the shared server-authoritative refusal/outcome contract (`60` codes with
+  `mcacrime.facility.reason.<slug>` + `mcacrime.facility.hint.<slug>`) shared by `PrisonManagement`,
+  `JailFacilityCommand`, `PermanentJails.restoreDetailed` / `retireDetailed`, `PermanentJailStore.setPriorityDetailed`
+  / `setDrainingDetailed` / `diagnoseReferences`, `JailDeletion.previewDetailed` / `confirmDetailed`, and
+  `JailRescan.previewDetailed`.
+- `PermanentJails.diagnoseSlotHealth` (`SlotHealth` enum) is the single physical cell health classifier shared by
+  `capacity`, Warden's Desk Overview/Cells, `/crime facility inspect`, and `/crime facility validate`.
+- `PermanentJailStore.setPriority` accepts `RETIRED` prisons (still rejecting `BUILDING`, draining, and conflicting
+  active `PRIMARY`), and `PrisonAuthority.localVillageId` falls back to nearby `RETIRED` outer-ring jails so mayors
+  can manage/restore retired village prisons at their Warden's Desk.
+- `JailConstructionPolicy.diagnose` distinguishes `SPAWN_PROTECTION`, `FTB_CHUNKS`, `OPEN_PAC`, and `MOD_EVENT`
+  with offending `BlockPos` coordinates.
+- Localization: `en_us.json`, `es_es.json`, `pt_br.json`, and `zh_cn.json` at 100% parity (`2,924` keys each,
+  enforced by `LangCoverageTest` and `LangParityTest`).

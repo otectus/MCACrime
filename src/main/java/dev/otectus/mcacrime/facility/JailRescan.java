@@ -122,25 +122,55 @@ public final class JailRescan {
         return Optional.of(List.copyOf(result));
     }
 
+    public record PreviewOutcome(@javax.annotation.Nullable Preview preview, FacilityActionResult status) {
+        public boolean ok() {
+            return preview != null && status.ok();
+        }
+    }
+
     public static Optional<Preview> preview(ServerLevel level, PermanentJail jail) {
         return preview(level, jail, findings -> {});
     }
 
     public static Optional<Preview> preview(ServerLevel level, PermanentJail jail,
                                              java.util.function.Consumer<List<CellSurvey.Finding>> report) {
+        return Optional.ofNullable(previewDetailed(level, jail, report).preview());
+    }
+
+    public static PreviewOutcome previewDetailed(ServerLevel level, PermanentJail jail,
+                                                 java.util.function.Consumer<List<CellSurvey.Finding>> report) {
         var store = PermanentJails.store(level.getServer());
-        if (store == null || !jail.equals(store.jail(jail.id()))) return Optional.empty();
+        if (store == null || !ServerMutationGate.allows(level.getServer())) {
+            return new PreviewOutcome(null, FacilityActionResult.refuse(FacilityActionResult.Code.READ_ONLY));
+        }
+        if (jail == null || !jail.equals(store.jail(jail.id()))) {
+            return new PreviewOutcome(null, FacilityActionResult.refuse(FacilityActionResult.Code.STALE));
+        }
+        if (!jail.active()) {
+            return new PreviewOutcome(null, FacilityActionResult.refuse(FacilityActionResult.Code.NOT_ACTIVE,
+                    FacilityActionResult.jailLabel(jail)));
+        }
+        if (!level.dimension().location().equals(jail.dimension())) {
+            return new PreviewOutcome(null, FacilityActionResult.refuse(FacilityActionResult.Code.WRONG_DIMENSION,
+                    jail.dimension().toString()));
+        }
         var rooms = store.rooms(jail);
         if (jail.origin() == PermanentJail.Origin.MCA_PRISON) {
             var village = McaHandles.village(level, jail.villageId());
-            if (village == null) return Optional.empty();
+            if (village == null) {
+                return new PreviewOutcome(null, FacilityActionResult.refuse(FacilityActionResult.Code.MCA_IDENTITY_MISSING,
+                        FacilityActionResult.jailLabel(jail)));
+            }
             var buildings = McaHandles.villageBuildings(village);
             rooms = PrisonWatch.currentRooms(store, jail, buildings);
-            if (rooms.isEmpty()) return Optional.empty();
+            if (rooms.isEmpty()) {
+                return new PreviewOutcome(null, FacilityActionResult.refuse(FacilityActionResult.Code.MCA_IDENTITY_MISSING,
+                        FacilityActionResult.jailLabel(jail)));
+            }
         } else if (rooms.isEmpty()) {
             rooms = List.of(new PrisonRooms.Room(0, jail.min(), jail.max()));
         }
-        return measure(level, store, jail, rooms, report);
+        return measureDetailed(level, store, jail, rooms, report);
     }
 
     /** A selection that contains the whole jail may grow it. */
@@ -151,36 +181,63 @@ public final class JailRescan {
         if (store == null || jail.origin() != PermanentJail.Origin.PLAYER_BUILT
                 || !PrisonRooms.lower(min, jail.min()).equals(min) || !PrisonRooms.upper(max, jail.max()).equals(max))
             return Optional.empty();
-        return measure(level, store, jail, List.of(new PrisonRooms.Room(0, min, max)));
+        return Optional.ofNullable(measureDetailed(level, store, jail, List.of(new PrisonRooms.Room(0, min, max)),
+                findings -> {}).preview());
     }
 
-    private static Optional<Preview> measure(ServerLevel level, PermanentJailStore store, PermanentJail jail,
-                                             List<PrisonRooms.Room> rooms) {
-        return measure(level, store, jail, rooms, findings -> {});
-    }
-
-    private static Optional<Preview> measure(ServerLevel level, PermanentJailStore store, PermanentJail jail,
-                                             List<PrisonRooms.Room> rooms,
-                                             java.util.function.Consumer<List<CellSurvey.Finding>> report) {
+    private static PreviewOutcome measureDetailed(ServerLevel level, PermanentJailStore store, PermanentJail jail,
+                                                  List<PrisonRooms.Room> rooms,
+                                                  java.util.function.Consumer<List<CellSurvey.Finding>> report) {
         if (!jail.active() || !jail.equals(store.jail(jail.id()))
-                || !level.dimension().location().equals(jail.dimension())) return Optional.empty();
+                || !level.dimension().location().equals(jail.dimension())) {
+            return new PreviewOutcome(null, FacilityActionResult.refuse(FacilityActionResult.Code.STALE));
+        }
         var surveyed = PermanentJails.survey(level, rooms, jail.name(), jail.origin(), jail.villageId(), jail);
         report.accept(surveyed.findings());
         var found = surveyed.jail();
-        if (found == null) return Optional.empty();
+        if (found == null) {
+            if (!surveyed.findings().isEmpty()) {
+                var first = surveyed.findings().get(0);
+                var mapped = FacilityActionResult.fromSurveyProblem(first.problem());
+                if (mapped == FacilityActionResult.Code.NOT_LOADED) {
+                    BlockPos at = first.at() != null ? first.at() : jail.min();
+                    return new PreviewOutcome(null, FacilityActionResult.refuseAt(mapped, at, -1, at.toShortString()));
+                }
+                if (mapped == FacilityActionResult.Code.PROTECTED_MOD) {
+                    BlockPos at = first.at() != null ? first.at() : jail.min();
+                    return new PreviewOutcome(null, FacilityActionResult.refuseAt(mapped, at, -1, at.toShortString()));
+                }
+                if (mapped == FacilityActionResult.Code.MCA_IDENTITY_MISSING) {
+                    return new PreviewOutcome(null, FacilityActionResult.refuse(mapped,
+                            FacilityActionResult.jailLabel(jail)));
+                }
+                if (mapped == FacilityActionResult.Code.TOO_BIG) {
+                    return new PreviewOutcome(null, FacilityActionResult.refuse(mapped));
+                }
+            }
+            return new PreviewOutcome(null, FacilityActionResult.refuse(FacilityActionResult.Code.RESCAN_NO_CELLS,
+                    FacilityActionResult.jailLabel(jail)));
+        }
         var holds = store.occupancy().stream().filter(row -> row.jailId().equals(jail.id())).toList();
-        if (holds.stream().anyMatch(row -> jail.slot(row.slot()) == null)) return Optional.empty();
+        if (holds.stream().anyMatch(row -> jail.slot(row.slot()) == null)) {
+            return new PreviewOutcome(null, FacilityActionResult.refuse(FacilityActionResult.Code.RESCAN_CONFLICT,
+                    FacilityActionResult.jailLabel(jail)));
+        }
         var held = new HashSet<Integer>();
         holds.forEach(row -> held.add(row.slot()));
         for (var slot : jail.slots()) if (store.incoming(jail.id(), slot.index())) held.add(slot.index());
         boolean additive = reconcile(jail.slots(), found.slots()).isPresent();
         var slots = reconcile(jail.slots(), found.slots()).or(() -> adapt(jail.slots(), found.slots(), held)).orElse(null);
-        if (slots == null) return Optional.empty();
+        if (slots == null) {
+            return new PreviewOutcome(null, FacilityActionResult.refuse(FacilityActionResult.Code.RESCAN_CONFLICT,
+                    FacilityActionResult.jailLabel(jail)));
+        }
         // A release point that still works is not moved.
         var exit = PermanentJails.entranceFor(level, found.min(), found.max(), found.slots(), jail.entrance())
                 .orElse(found.entrance());
         var target = jail.withLayout(found.min(), found.max(), exit, slots);
-        return Optional.of(new Preview(jail, slots, holds, target, List.copyOf(rooms), surveyed.findings(), additive));
+        return new PreviewOutcome(new Preview(jail, slots, holds, target, List.copyOf(rooms), surveyed.findings(), additive),
+                FacilityActionResult.ok(jail));
     }
 
     public static boolean apply(ServerLevel level, Preview expected) {
@@ -189,7 +246,7 @@ public final class JailRescan {
         var store = PermanentJails.store(server);
         if (!server.isSameThread() || !ServerMutationGate.allows(server) || store == null) return false;
         var fresh = jail.origin() == PermanentJail.Origin.MCA_PRISON ? preview(level, jail)
-                : measure(level, store, jail, expected.rooms());
+                : Optional.ofNullable(measureDetailed(level, store, jail, expected.rooms(), findings -> {}).preview());
         if (!expected.equals(fresh.orElse(null))
                 || !store.redraw(jail, expected.target(), expected.rooms(), server.overworld().getGameTime())) return false;
         PermanentJails.ensureLocks(level, expected.target());

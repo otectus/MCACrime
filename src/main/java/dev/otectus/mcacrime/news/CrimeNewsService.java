@@ -1001,7 +1001,8 @@ public final class CrimeNewsService {
             boolean sentenced = record != null && (record.sentenceId() != null
                     || record.resolution() == Resolution.SERVED
                     || record.resolution() == Resolution.FINED
-                    || record.resolution() == Resolution.PARDONED);
+                    || record.resolution() == Resolution.PARDONED
+                    || record.resolution() == Resolution.DECEASED && record.settledSentence().isPresent());
             if (!sentenced) {
                 return null;
             }

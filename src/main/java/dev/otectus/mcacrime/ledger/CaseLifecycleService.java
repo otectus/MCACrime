@@ -309,8 +309,9 @@ public final class CaseLifecycleService {
         long creditTicks = 0L;
         if (before.resolution() == Resolution.SERVED) {
             creditTicks = before.jailTicks();
-            if (creditTicks <= 0L && before.sentenceId() != null) {
-                SentenceShare share = cases.sentenceShare(before.sentenceId());
+            UUID served = before.settledSentence().orElse(null);
+            if (creditTicks <= 0L && served != null) {
+                SentenceShare share = cases.sentenceShare(served);
                 if (share != null) {
                     creditTicks = share.shareFor(caseId);
                 }

@@ -260,8 +260,11 @@ public final class RigAdapter {
     }
 
     /**
-     * Additional head scale applied by {@code CommonVillagerModel#renderCommon} on models that scale
-     * the pose stack rather than {@code model.head.xScale}. Returns {@code 1.0F} when none applies.
+     * Additional head scale applied by MCA 7.7.x {@code CommonVillagerModel#renderCommon} on models that
+     * scale the pose stack via {@code getDimensions().getHead()} rather than {@code model.head.xScale}.
+     * MCA 7.8.1+/7.8.5 {@code VillagerPlayerModel} writes head scaling directly onto {@code model.head.xScale},
+     * which the {@code Math.abs(model.head.xScale - 1.0F) > 0.01F} guard skips so head restraints are never
+     * double-scaled. Returns {@code 1.0F} when none applies.
      */
     public static float headScale(@Nullable HumanoidModel<?> model) {
         if (model == null || model.head == null || Math.abs(model.head.xScale - 1.0F) > 0.01F) {

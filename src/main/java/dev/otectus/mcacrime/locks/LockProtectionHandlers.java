@@ -273,11 +273,14 @@ public final class LockProtectionHandlers {
      */
     public static void reportCoverage() {
         McaCrime.LOGGER.info("MCA: Crime lock protection covers interaction, breaking, explosions, "
-                + "pistons, this mod's own cell door and safe (including the safe's item handler) and "
-                + "vanilla hopper and hopper minecart transfers. Two routes are NOT covered by any "
-                + "adapter in this release and a padlock on them protects interaction only: a modded "
-                + "container that neither routes through vanilla's hopper helpers nor exposes a Forge "
-                + "item handler, and a redstone signal opening a padlocked vanilla door or trapdoor "
+                + "pistons, this mod's own cell door and safe (including the safe's item handler), "
+                + "vanilla hopper and hopper minecart transfers, vanilla container Forge item handlers, "
+                + "and modded BlockEntity item handlers exposed through CapabilityProvider. Two routes "
+                + "are NOT covered by any adapter in this release and a padlock on them protects "
+                + "interaction only: a modded container that neither routes through vanilla's hopper "
+                + "helpers nor exposes a Forge item handler via CapabilityProvider (including custom "
+                + "BlockEntity#getCapability overrides that bypass super), and a "
+                + "redstone signal opening a padlocked vanilla door or trapdoor "
                 + "(a cell door ignores redstone and is unaffected).");
     }
 

@@ -262,6 +262,30 @@ class LangCoverageTest {
         for (String family : List.of("handcuffs", "shackles")) {
             require(lang, missing, "item.mcacrime.restraint_key.tooltip." + family);
         }
+        for (dev.otectus.mcacrime.facility.PrisonReleaseExit.Reason reason
+                : dev.otectus.mcacrime.facility.PrisonReleaseExit.Reason.values()) {
+            require(lang, missing, reason.messageKey());
+            require(lang, missing, reason.shortKey());
+        }
+        // 1.0.5: structured facility lifecycle reasons, hints, slot health, and Warden's Desk breakdowns.
+        for (dev.otectus.mcacrime.facility.FacilityActionResult.Code code
+                : dev.otectus.mcacrime.facility.FacilityActionResult.Code.values()) {
+            require(lang, missing, code.messageKey());
+            require(lang, missing, code.hintKey());
+        }
+        for (dev.otectus.mcacrime.facility.PermanentJails.SlotHealth health
+                : dev.otectus.mcacrime.facility.PermanentJails.SlotHealth.values()) {
+            require(lang, missing, "gui.mcacrime.prison." + health.guiKey());
+        }
+        for (String suffix : List.of(
+                "availability.retired", "availability.disabled", "availability.draining",
+                "availability.inactive", "availability.deferred", "availability.review",
+                "breakdown.retired_ready", "breakdown.paused_ready", "breakdown.damaged",
+                "breakdown.unloaded", "breakdown.disabled",
+                "breakdown.tip.retired", "breakdown.tip.paused", "breakdown.tip.damaged",
+                "breakdown.tip.unloaded", "breakdown.tip.disabled")) {
+            require(lang, missing, "gui.mcacrime.prison." + suffix);
+        }
 
         assertTrue(missing.isEmpty(),
                 "These translation keys are built by concatenation and have no entry in en_us.json:\n  "

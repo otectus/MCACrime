@@ -337,14 +337,27 @@ public final class CaseCommand {
         Warrant warrant = data.warrant(r.offender());
         int evCount = data.store(EvidenceStore.class).forCase(r.id()).size();
         int repCount = data.reportsForIncident(r.id()).size();
-        SentenceShare share = r.sentenceId() == null ? null : cases.sentenceShare(r.sentenceId());
+        UUID sentence = r.sentenceId() != null ? r.sentenceId() : r.settledSentence().orElse(null);
+        SentenceShare share = sentence == null ? null : cases.sentenceShare(sentence);
         say(src, String.format(Locale.ROOT, "Links: sentence=%s%s | custody=%s | permJail=%s | warrantOpen=%s | reports=%d | evidence=%d",
-                r.sentenceId() == null ? "none" : r.sentenceId().toString().substring(0, 8),
+                sentence == null ? "none" : sentence.toString().substring(0, 8)
+                        + (r.sentenceId() == null ? " (ended)" : ""),
                 share == null ? "" : " (share=" + share.shareFor(r.id()) + "t)",
                 custody == null ? "none" : (custody.isLawful() ? "lawful" : "unlawful"),
                 PermanentJails.holds(server, r.offender()),
                 warrant != null && warrant.open(),
                 repCount, evCount), ChatFormatting.GRAY);
+
+        if (custody != null && custody.isLawful()) {
+            var online = server.getPlayerList().getPlayer(r.offender());
+            long left = online == null ? custody.getRemainingJailTicks()
+                    : dev.otectus.mcacrime.jail.JailService.remainingTicks(online);
+            say(src, String.format(Locale.ROOT, "Custody: held by=%s | sentence=%s | remaining=%dt%s",
+                    custody.getOwner().type(), custody.getSentenceId() == null ? "none"
+                            : custody.getSentenceId().toString().substring(0, 8), left,
+                    custody.isInRecovery() ? " | PAUSED: " + custody.getRecoveryReason() : ""),
+                    custody.isInRecovery() ? ChatFormatting.YELLOW : ChatFormatting.GRAY);
+        }
 
         if (!r.resolutionHistory().isEmpty()) {
             say(src, "History:", ChatFormatting.YELLOW);
@@ -361,11 +374,8 @@ public final class CaseCommand {
                         + " (" + a.reason() + ")", ChatFormatting.GRAY);
             }
         }
-        CaseRepairService.DiagnosticReport diag = CaseRepairService.diagnose(server, meta.scopeKey());
-        for (CaseRepairService.Finding f : diag.findings()) {
-            if (r.id().equals(f.targetId())) {
-                say(src, " [!] " + f.category().id() + ": " + f.detail(), ChatFormatting.RED);
-            }
+        for (CaseRepairService.Finding f : CaseRepairService.diagnoseCase(server, r)) {
+            say(src, " [!] " + f.category().id() + ": " + f.detail(), ChatFormatting.RED);
         }
         return 1;
     }
@@ -640,17 +650,34 @@ public final class CaseCommand {
                 "Repair Diagnose (scope=%s): %d finding(s) (%d safe, %d manual), %d unloaded entity skip(s)",
                 scopeFilter == null ? "global" : scopeFilter, report.totalCount(), report.safeCount(),
                 report.totalCount() - report.safeCount(), report.unloadedEntitiesSkipped()), ChatFormatting.GOLD);
-        int shown = 0;
-        for (CaseRepairService.Finding f : report.findings()) {
-            if (shown++ >= 15) {
-                say(src, " ... (" + (report.totalCount() - 15) + " more)", ChatFormatting.GRAY);
-                break;
+        // Totals first: a list that stops at fifteen says nothing about what the rest are.
+        for (CaseRepairService.Category c : CaseRepairService.Category.values()) {
+            int count = report.counts().getOrDefault(c, 0);
+            if (count > 0) {
+                say(src, String.format(Locale.ROOT, " %s: %d (%s)", c.id(), count, c.safe() ? "safe" : "manual"),
+                        c.safe() ? ChatFormatting.YELLOW : ChatFormatting.RED);
             }
+        }
+        if (scopeFilter != null) {
+            say(src, " " + unscopedNote(CaseRepairService.globalOnly()), ChatFormatting.GRAY);
+        }
+        // The ones somebody has to decide about come first, so the backlog cannot push them off the end.
+        List<CaseRepairService.Finding> ordered = new ArrayList<>(report.findings());
+        ordered.sort(java.util.Comparator.comparing(CaseRepairService.Finding::autoFixable));
+        for (CaseRepairService.Finding f : ordered.subList(0, Math.min(15, ordered.size()))) {
             say(src, String.format(Locale.ROOT, " [%s] %s (%s): %s",
                     f.autoFixable() ? "SAFE" : "MANUAL", f.category().id(), f.scopeKey(), f.detail()),
                     f.autoFixable() ? ChatFormatting.YELLOW : ChatFormatting.RED);
         }
+        if (ordered.size() > 15) {
+            say(src, " ... (" + (ordered.size() - 15) + " more)", ChatFormatting.GRAY);
+        }
         return report.totalCount();
+    }
+
+    private static String unscopedNote(Set<CaseRepairService.Category> categories) {
+        return "Not examined under a village scope: " + String.join(", ",
+                categories.stream().map(CaseRepairService.Category::id).toList()) + ". Leave the scope out to include them.";
     }
 
     private static int repairApply(CommandContext<CommandSourceStack> ctx, String rawOptions) {
@@ -658,48 +685,85 @@ public final class CaseCommand {
         MinecraftServer server = src.getServer();
         ParsedOptions opts = ParsedOptions.parse(rawOptions);
         Set<CaseRepairService.Category> selected = EnumSet.noneOf(CaseRepairService.Category.class);
-        if (opts.categories.isEmpty()) {
-            selected.addAll(CaseRepairService.Category.allSafe());
-        } else {
-            for (String token : opts.categories) {
-                CaseRepairService.Category c = CaseRepairService.Category.parse(token);
-                if (c != null && c.safe()) {
-                    selected.add(c);
-                }
+        for (String token : opts.categories) {
+            CaseRepairService.Category c = CaseRepairService.Category.parse(token);
+            if (c == null || !c.safe()) {
+                fail(src, "'" + token + "' is reported for manual review and cannot be repaired automatically. Repairable: "
+                        + repairable() + ".");
+                return 0;
             }
+            selected.add(c);
         }
-        if (selected.isEmpty()) {
-            fail(src, "No safe repair categories selected.");
+        // A word nobody recognised used to be ignored, which left no category named and repaired all of them.
+        if (!opts.reason.isBlank()) {
+            fail(src, "Unknown repair option '" + opts.reason + "'. Usage: /crime cases repair apply [" + repairable()
+                    + "] [scope=<village>] [--confirm <token>]");
             return 0;
         }
-        CaseRepairService.DiagnosticReport diag = CaseRepairService.diagnose(server, null);
+        if (selected.isEmpty()) {
+            selected.addAll(CaseRepairService.Category.allSafe());
+        }
+        String scopeFilter = null;
+        if (opts.scopeArg != null) {
+            ScopeLookup sl = resolveScope(src, CrimeWorldData.get(server), opts.scopeArg);
+            if (!sl.ok()) {
+                fail(src, sl.error());
+                return 0;
+            }
+            scopeFilter = sl.scopeKey();
+            Set<CaseRepairService.Category> unseen = CaseRepairService.globalOnly();
+            unseen.retainAll(selected);
+            if (!unseen.isEmpty() && !opts.categories.isEmpty()) {
+                fail(src, unscopedNote(unseen));
+                return 0;
+            }
+        }
+        String scopeLabel = scopeFilter == null ? "global" : scopeFilter;
+        String categories = String.join(" ", selected.stream().map(CaseRepairService.Category::id).toList());
+        CaseRepairService.DiagnosticReport diag = CaseRepairService.diagnose(server, scopeFilter);
         List<UUID> targets = diag.findings().stream()
                 .filter(f -> f.autoFixable() && selected.contains(f.category()) && f.targetId() != null)
                 .map(CaseRepairService.Finding::targetId)
                 .toList();
         if (targets.isEmpty()) {
-            say(src, "No matching safe repairs needed.", ChatFormatting.GRAY);
+            say(src, "No matching safe repairs needed (scope=" + scopeLabel + ", " + categories + ").",
+                    ChatFormatting.GRAY);
             return 0;
         }
+        String operation = "repair_apply:" + categories;
         if (opts.confirmToken == null) {
             AdminConfirmationService.PendingToken tok = AdminConfirmationService.issue(
-                    actorKey(src), "repair_apply", "safe", targets, confirmTtl());
-            say(src, String.format(Locale.ROOT,
-                    "[Preview] %d safe repair(s) ready (%s). Confirm with: /crime cases repair apply --confirm %s",
-                    targets.size(), selected.stream().map(CaseRepairService.Category::id).toList(), tok.token()),
-                    ChatFormatting.YELLOW);
+                    actorKey(src), operation, scopeLabel, targets, confirmTtl());
+            StringBuilder split = new StringBuilder();
+            for (CaseRepairService.Category c : selected) {
+                int count = diag.counts().getOrDefault(c, 0);
+                if (count > 0) {
+                    split.append(split.isEmpty() ? "" : ", ").append(c.id()).append('=').append(count);
+                }
+            }
+            say(src, String.format(Locale.ROOT, "[Preview] %d safe repair(s) ready (scope=%s): %s. Nothing has changed yet.",
+                    targets.size(), scopeLabel, split), ChatFormatting.YELLOW);
+            // The whole command, so what is confirmed is what was previewed.
+            say(src, "Confirm within " + confirmTtl() + "s with: /crime cases repair apply "
+                    + (opts.categories.isEmpty() ? "" : categories + " ")
+                    + (scopeFilter == null ? "" : "scope=" + quoteIfNeeded(scopeFilter) + " ")
+                    + "--confirm " + tok.token(), ChatFormatting.GOLD);
             return 1;
         }
         AdminConfirmationService.CheckResult check = AdminConfirmationService.consume(
-                actorKey(src), opts.confirmToken, "repair_apply", "safe", targets);
+                actorKey(src), opts.confirmToken, operation, scopeLabel, targets);
         if (!check.ok()) {
             fail(src, explainConfirmationFailure(check));
             return 0;
         }
         CaseRepairService.ApplyOutcome outcome = CaseRepairService.applySafe(
-                server, selected, null, actorKey(src), src.getTextName());
+                server, diag, selected, scopeFilter, actorKey(src), src.getTextName());
         say(src, outcome.message(), outcome.ok() ? ChatFormatting.GREEN : ChatFormatting.RED);
         return outcome.fixed();
+    }
+
+    private static String repairable() {
+        return String.join(" ", CaseRepairService.Category.allSafe().stream().map(CaseRepairService.Category::id).toList());
     }
 
     private static int purge(CommandContext<CommandSourceStack> ctx, String rawOptions) {

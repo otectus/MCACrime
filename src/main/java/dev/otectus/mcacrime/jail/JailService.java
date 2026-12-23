@@ -71,6 +71,12 @@ public final class JailService {
                 .orElse(false);
     }
 
+    /** Whether an online prisoner's clock is held because the cell they serve in is missing or damaged (1.0.4). */
+    public static boolean sentenceStalled(ServerPlayer player) {
+        JailState jail = CrimeCapabilities.get(player).map(PlayerCrimeData::getJail).orElse(null);
+        return jail != null && !jail.isEscaped() && cellMissing(player.getServer(), player, jail);
+    }
+
     // ------------------------------------------------------------------ jail
 
     /**
@@ -513,7 +519,9 @@ public final class JailService {
         }
         List<dev.otectus.mcacrime.ledger.Resolution> bound = new java.util.ArrayList<>();
         for (dev.otectus.mcacrime.ledger.CrimeRecord record : CrimeWorldData.get(server).recordsForOffender(player.getUUID())) {
-            if (jail.getSentenceId().equals(record.sentenceId())) {
+            // A closed case keeps its sentence in its history rather than as a live link (1.0.4).
+            if (jail.getSentenceId().equals(record.sentenceId() != null ? record.sentenceId()
+                    : record.settledSentence().orElse(null))) {
                 bound.add(record.resolution());
             }
         }

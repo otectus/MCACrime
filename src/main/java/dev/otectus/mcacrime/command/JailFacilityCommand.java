@@ -71,12 +71,13 @@ public final class JailFacilityCommand {
                         .executes(ctx -> migration(ctx, 1))
                         .then(Commands.argument("page", IntegerArgumentType.integer(1))
                                 .executes(ctx -> migration(ctx, IntegerArgumentType.getInteger(ctx, "page")))))
-                .then(Commands.literal("route").executes(JailFacilityCommand::route))
-                .then(Commands.literal("jails").executes(ctx -> list(ctx, View.CURRENT, 1))
+                .then(Commands.literal("route").requires(src -> src.hasPermission(2)).executes(JailFacilityCommand::route))
+                .then(Commands.literal("jails").requires(src -> src.hasPermission(2)).executes(ctx -> list(ctx, View.CURRENT, 1))
                         .then(page("current", View.CURRENT))
                         .then(page("retired", View.RETIRED))
                         .then(page("all", View.ALL)))
                 .then(Commands.literal("policy")
+                        .requires(src -> src.hasPermission(2))
                         .executes(JailFacilityCommand::showPolicy)
                         .then(Commands.argument("policy", StringArgumentType.word())
                                 .requires(src -> src.hasPermission(3))
@@ -84,6 +85,7 @@ public final class JailFacilityCommand {
                                         JailProvisioning.values()).map(p -> p.name().toLowerCase(java.util.Locale.ROOT)), b))
                                 .executes(JailFacilityCommand::setPolicy)))
                 .then(Commands.literal("autocommission")
+                        .requires(src -> src.hasPermission(2))
                         .executes(JailFacilityCommand::showAuto)
                         .then(Commands.literal("on").requires(src -> src.hasPermission(3))
                                 .executes(ctx -> setAuto(ctx, true)))
@@ -102,17 +104,26 @@ public final class JailFacilityCommand {
                                         .then(Commands.argument("name", StringArgumentType.word())
                                                 .executes(ctx -> register(ctx,
                                                         StringArgumentType.getString(ctx, "name")))))))
-                .then(Commands.literal("inspect").executes(ctx -> inspect(ctx, null))
+                .then(Commands.literal("inspect").requires(src -> src.hasPermission(2)).executes(ctx -> inspect(ctx, null))
                         .then(Commands.literal("here").executes(ctx -> inspect(ctx, "here")))
                         .then(Commands.argument("id", StringArgumentType.word())
                                 .suggests((ctx, b) -> SharedSuggestionProvider.suggest(ids(ctx, View.ALL), b))
                                 .executes(ctx -> inspect(ctx, StringArgumentType.getString(ctx, "id")))))
-                .then(Commands.literal("locate").then(Commands.argument("id", StringArgumentType.word())
+                .then(Commands.literal("locate").requires(src -> src.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word())
                         .suggests((ctx, b) -> SharedSuggestionProvider.suggest(ids(ctx, View.CURRENT), b))
                         .executes(JailFacilityCommand::locate)))
-                .then(Commands.literal("scan").then(Commands.argument("id", StringArgumentType.word())
+                .then(Commands.literal("scan").requires(src -> src.hasPermission(2)).then(Commands.argument("id", StringArgumentType.word())
                         .suggests((ctx, b) -> SharedSuggestionProvider.suggest(ids(ctx, View.CURRENT), b))
                         .executes(ctx -> rescan(ctx, false, null))))
+                .then(Commands.literal("exit")
+                        .then(Commands.argument("id", StringArgumentType.word())
+                                .suggests((ctx, b) -> SharedSuggestionProvider.suggest(exitIds(ctx), b))
+                                .then(Commands.literal("show").executes(JailFacilityCommand::exitShow))
+                                .then(Commands.literal("set")
+                                        .then(Commands.literal("here").executes(JailFacilityCommand::exitSetHere))
+                                        .then(Commands.argument("pos", BlockPosArgument.blockPos())
+                                                .executes(JailFacilityCommand::exitSetPos)))
+                                .then(Commands.literal("reset").executes(JailFacilityCommand::exitReset))))
                 .then(Commands.literal("repair").requires(src -> src.hasPermission(3))
                         .then(Commands.argument("id", StringArgumentType.word())
                                 .suggests((ctx, b) -> SharedSuggestionProvider.suggest(ids(ctx, View.CURRENT), b))
@@ -121,7 +132,7 @@ public final class JailFacilityCommand {
                                         .executes(ctx -> rescan(ctx, true, StringArgumentType.getString(ctx, "token")))))))
                 .then(Commands.literal("priority").requires(src -> src.hasPermission(3))
                         .then(Commands.argument("id", StringArgumentType.word())
-                                .suggests((ctx, b) -> SharedSuggestionProvider.suggest(ids(ctx, View.CURRENT), b))
+                                .suggests((ctx, b) -> SharedSuggestionProvider.suggest(ids(ctx, View.ALL), b))
                                 .then(Commands.argument("choice", StringArgumentType.word())
                                         .suggests((ctx, b) -> SharedSuggestionProvider.suggest(java.util.List.of(
                                                 "primary", "secondary", "overflow", "inactive"), b))
@@ -151,6 +162,7 @@ public final class JailFacilityCommand {
                                 .suggests((ctx, b) -> SharedSuggestionProvider.suggest(ids(ctx, View.CURRENT), b))
                                 .executes(JailFacilityCommand::retire)))
                 .then(Commands.literal("settlements")
+                        .requires(src -> src.hasPermission(2))
                         .executes(ctx -> listSettlements(ctx, "all"))
                         .then(Commands.argument("filter", StringArgumentType.word())
                                 .suggests((ctx, b) -> SharedSuggestionProvider.suggest(
@@ -165,6 +177,7 @@ public final class JailFacilityCommand {
                                         java.util.List.of("here", "reevaluate"), b))
                                 .executes(ctx -> retrySettlement(ctx, StringArgumentType.getString(ctx, "target")))))
                 .then(Commands.literal("backfill")
+                        .requires(src -> src.hasPermission(2))
                         .then(Commands.literal("preview").executes(JailFacilityCommand::backfillPreview))
                         .then(Commands.literal("status").executes(JailFacilityCommand::backfillStatus))
                         .then(Commands.literal("start").requires(src -> src.hasPermission(3))
@@ -179,6 +192,13 @@ public final class JailFacilityCommand {
 
     private static java.util.stream.Stream<String> ids(CommandContext<CommandSourceStack> ctx, View view) {
         return store(ctx).visible(view).stream().map(j -> j.id().toString());
+    }
+
+    private static java.util.stream.Stream<String> exitIds(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack source = ctx.getSource();
+        return store(ctx).visible(View.ALL).stream()
+                .filter(jail -> dev.otectus.mcacrime.facility.PrisonReleaseExit.mayInspect(source, jail))
+                .map(j -> j.id().toString());
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> page(String name, View view) {
@@ -388,6 +408,83 @@ public final class JailFacilityCommand {
         return 1;
     }
 
+    private static int exitShow(CommandContext<CommandSourceStack> ctx) {
+        var jail = resolve(ctx, StringArgumentType.getString(ctx, "id"));
+        if (jail == null) return 0;
+        var source = ctx.getSource();
+        if (!dev.otectus.mcacrime.facility.PrisonReleaseExit.mayInspect(source, jail)) {
+            source.sendFailure(Component.translatable("mcacrime.facility.exit.reason.denied"));
+            return 0;
+        }
+        reportExitStatus(source, jail);
+        return 1;
+    }
+
+    private static int exitSetHere(CommandContext<CommandSourceStack> ctx) {
+        var source = ctx.getSource();
+        return exitSet(ctx, BlockPos.containing(source.getPosition()));
+    }
+
+    private static int exitSetPos(CommandContext<CommandSourceStack> ctx) {
+        return exitSet(ctx, BlockPosArgument.getBlockPos(ctx, "pos"));
+    }
+
+    private static int exitSet(CommandContext<CommandSourceStack> ctx, BlockPos feet) {
+        var jail = resolve(ctx, StringArgumentType.getString(ctx, "id"));
+        if (jail == null) return 0;
+        var source = ctx.getSource();
+        net.minecraft.server.level.ServerPlayer actor =
+                source.getEntity() instanceof net.minecraft.server.level.ServerPlayer player ? player : null;
+        var result = dev.otectus.mcacrime.facility.PrisonReleaseExit.set(
+                source.getServer(), actor, source.hasPermission(3),
+                jail, source.getLevel(), feet);
+        if (!result.ok()) {
+            source.sendFailure(result.reason().message());
+            return 0;
+        }
+        String label = jail.name().isBlank() ? jail.id().toString().substring(0, 8) : jail.name();
+        source.sendSuccess(() -> Component.translatable("mcacrime.facility.exit.set.done",
+                label, feet.toShortString()), true);
+        return 1;
+    }
+
+    private static int exitReset(CommandContext<CommandSourceStack> ctx) {
+        var jail = resolve(ctx, StringArgumentType.getString(ctx, "id"));
+        if (jail == null) return 0;
+        var source = ctx.getSource();
+        net.minecraft.server.level.ServerPlayer actor =
+                source.getEntity() instanceof net.minecraft.server.level.ServerPlayer player ? player : null;
+        var result = dev.otectus.mcacrime.facility.PrisonReleaseExit.reset(
+                source.getServer(), actor, source.hasPermission(3), jail);
+        if (!result.ok()) {
+            source.sendFailure(result.reason().message());
+            return 0;
+        }
+        String label = jail.name().isBlank() ? jail.id().toString().substring(0, 8) : jail.name();
+        source.sendSuccess(() -> Component.translatable(
+                result.changed() ? "mcacrime.facility.exit.reset.done" : "mcacrime.facility.exit.reset.already",
+                label, jail.entrance().toShortString()), result.changed());
+        return 1;
+    }
+
+    private static void reportExitStatus(CommandSourceStack source, PermanentJail jail) {
+        var status = dev.otectus.mcacrime.facility.PrisonReleaseExit.inspect(source.getServer(), jail);
+        String label = jail.name().isBlank() ? jail.id().toString().substring(0, 8) : jail.name();
+        if (status.mode() == dev.otectus.mcacrime.facility.PrisonReleaseExit.Mode.AUTOMATIC) {
+            source.sendSuccess(() -> Component.translatable("mcacrime.facility.exit.show.automatic",
+                    label, jail.dimension().toString(), status.automaticExit().toShortString()), false);
+            return;
+        }
+        source.sendSuccess(() -> Component.translatable("mcacrime.facility.exit.show.manual",
+                label, jail.dimension().toString(), status.manualExit().toShortString(),
+                status.automaticExit().toShortString()), false);
+        if (status.usingFallback()) {
+            source.sendSuccess(() -> Component.translatable("mcacrime.facility.exit.show.fallback",
+                    status.overrideHealth().message(), status.automaticExit().toShortString())
+                    .withStyle(ChatFormatting.YELLOW), false);
+        }
+    }
+
     private static int showPolicy(CommandContext<CommandSourceStack> ctx) {
         PermanentJailStore store = store(ctx);
         ctx.getSource().sendSuccess(() -> Component.translatable("mcacrime.facility.policy.show",
@@ -523,17 +620,18 @@ public final class JailFacilityCommand {
                     + " landing=" + jail.entrance().toShortString()
                     + (jail.abandoned() ? " [abandoned]" : "")
                     + (jail.intakeDeferred() ? " [intake_deferred]" : "")), false);
+            reportExitStatus(ctx.getSource(), jail);
+            var cap = PermanentJails.capacity(ctx.getSource().getServer(), jail, store);
+            if (!store.admitting(jail) || cap.damaged() > 0 || cap.unknown() > 0 || cap.disabled() > 0) {
+                ctx.getSource().sendSuccess(() -> Component.translatable("mcacrime.facility.inspect.breakdown",
+                        cap.available(), cap.occupied(), cap.reserved(), cap.damaged(), cap.unknown(), cap.disabled())
+                        .withStyle(cap.damaged() > 0 ? ChatFormatting.YELLOW : ChatFormatting.GRAY), false);
+            }
             for (PermanentJail.Slot slot : jail.slots()) {
                 var occ = store.at(jail.id(), slot.index(), now);
-                boolean loaded = level.isLoaded(slot.stand()) && (slot.door() == null || level.isLoaded(slot.door()));
                 int floorLevel = Math.max(1, (slot.stand().getY() - jail.min().getY()) / 4 + 1);
-                String health = !slot.valid() ? "INVALID"
-                        : !loaded ? "UNLOADED"
-                        : !PermanentJails.bedReady(level, slot) ? "CHECK_BED"
-                        : !PermanentJails.isSlotDoorHealthy(level, slot) ? "BROKEN_DOOR"
-                        : !PermanentJails.isSlotStandHealthy(level, slot) ? "OBSTRUCTED_STAND"
-                        : !PermanentJails.isSlotRouteHealthy(level, jail, slot) ? "BROKEN_ROUTE"
-                        : "OK";
+                var slotHealth = PermanentJails.diagnoseSlotHealth(level, jail, slot);
+                String health = slotHealth.inspectTag();
                 Component occComp = store.incoming(jail.id(), slot.index())
                         ? Component.translatable("mcacrime.facility.inspect.occ.transfer")
                         : occ == null
@@ -543,10 +641,14 @@ public final class JailFacilityCommand {
                                         ? "mcacrime.facility.inspect.occ.occupied"
                                         : "mcacrime.facility.inspect.occ.reserved",
                                 occ.prisoner().toString().substring(0, 8));
+                String statusTag = health
+                        + (slot.disabled() ? ", DISABLED" : "")
+                        + (jail.state() == PermanentJail.State.RETIRED ? ", RETIRED" : "");
                 ctx.getSource().sendSuccess(() -> Component.translatable("mcacrime.facility.inspect.slot",
                         slot.index(), floorLevel, slot.stand().toShortString(),
-                        health + (slot.disabled() ? ", DISABLED" : ""), occComp)
-                        .withStyle("OK".equals(health) || "UNLOADED".equals(health)
+                        statusTag, occComp)
+                        .withStyle(slotHealth == PermanentJails.SlotHealth.READY
+                                || slotHealth == PermanentJails.SlotHealth.UNLOADED
                                 ? ChatFormatting.GRAY : ChatFormatting.RED), false);
             }
             for (Component warning : PermanentJails.mcaBlueprintWarnings(level, jail.min(), jail.max())) {
@@ -581,16 +683,26 @@ public final class JailFacilityCommand {
                 source.sendFailure(Component.translatable("mcacrime.facility.scan.stale"));
                 return 0;
             }
+            var after = store(ctx).jail(jail.id());
+            if (after != null) {
+                dev.otectus.mcacrime.facility.PrisonRecords.of(source.getServer()).log(jail.id(),
+                        new dev.otectus.mcacrime.facility.PrisonRecords.Entry(now,
+                                source.getEntity() == null ? null : source.getEntity().getUUID(),
+                                source.getTextName(), "rescan",
+                                jail.slots().size() + " → " + after.slots().size()));
+                dev.otectus.mcacrime.facility.PrisonEvents.onJailChanged(source.getServer(), jail.id());
+            }
             if (request.preview().repaired() > 0 && source.getEntity() instanceof net.minecraft.server.level.ServerPlayer player)
                 dev.otectus.mcacrime.compat.McaQuestsBridge.get().prisonWork(player, "prison_repair");
-            row(ctx, store(ctx).jail(jail.id()));
+            row(ctx, after != null ? after : jail);
             return 1;
         }
-        var preview = JailRescan.preview(level, jail, findings -> CellSurvey.report(source, findings)).orElse(null);
-        if (preview == null) {
-            source.sendFailure(Component.translatable("mcacrime.facility.scan.conflict"));
+        var outcome = JailRescan.previewDetailed(level, jail, findings -> CellSurvey.report(source, findings));
+        if (!outcome.ok()) {
+            source.sendFailure(outcome.status().commandMessage());
             return 0;
         }
+        var preview = outcome.preview();
         source.sendSuccess(() -> Component.translatable("mcacrime.facility.scan.result", jail.name(),
                 preview.added(), preview.repaired(), preview.holds().size()), false);
         if (repair && !preview.slots().equals(jail.slots())) {
@@ -605,26 +717,40 @@ public final class JailFacilityCommand {
     }
 
     private static int intake(CommandContext<CommandSourceStack> ctx, String choice) {
+        var source = ctx.getSource();
         var jail = resolve(ctx, StringArgumentType.getString(ctx, "id"));
         if (jail == null) return 0;
         var store = store(ctx);
-        if (!dev.otectus.mcacrime.state.world.ServerMutationGate.allows(ctx.getSource().getServer())) {
-            ctx.getSource().sendFailure(Component.translatable("mcacrime.facility.read_only"));
+        if (!dev.otectus.mcacrime.state.world.ServerMutationGate.allows(source.getServer())) {
+            source.sendFailure(Component.translatable("mcacrime.facility.read_only"));
             return 0;
         }
-        boolean updated;
-        if (ctx.getNodes().stream().anyMatch(node -> node.getNode().getName().equals("drain"))) {
-            updated = store.setDraining(jail, choice.equals("+"));
+        boolean isDrain = ctx.getNodes().stream().anyMatch(node -> node.getNode().getName().equals("drain"));
+        var oldPriority = store.priority(jail.id());
+        boolean oldDraining = store.draining(jail.id());
+        dev.otectus.mcacrime.facility.FacilityActionResult result;
+        if (isDrain) {
+            result = store.setDrainingDetailed(jail, choice.equals("+"));
         } else {
             var next = Arrays.stream(PermanentJailStore.Priority.values())
                     .filter(value -> value.name().equalsIgnoreCase(choice)).findFirst().orElse(null);
-            updated = store.setPriority(jail, next);
+            result = store.setPriorityDetailed(jail, next);
         }
-        if (!updated) {
-            ctx.getSource().sendFailure(Component.translatable("mcacrime.facility.priority.conflict"));
+        if (!result.ok()) {
+            source.sendFailure(result.commandMessage());
             return 0;
         }
-        row(ctx, jail);
+        long now = source.getServer().overworld().getGameTime();
+        String kind = isDrain ? "drain" : "priority";
+        String change = isDrain
+                ? oldDraining + " → " + store.draining(jail.id())
+                : oldPriority + " → " + store.priority(jail.id());
+        dev.otectus.mcacrime.facility.PrisonRecords.of(source.getServer()).log(jail.id(),
+                new dev.otectus.mcacrime.facility.PrisonRecords.Entry(now,
+                        source.getEntity() == null ? null : source.getEntity().getUUID(),
+                        source.getTextName(), kind, change));
+        dev.otectus.mcacrime.facility.PrisonEvents.onJailChanged(source.getServer(), jail.id());
+        row(ctx, store.jail(jail.id()));
         return 1;
     }
 
@@ -634,9 +760,9 @@ public final class JailFacilityCommand {
         var jail = resolve(ctx, raw);
         if (jail == null) return 0;
         if (token != null) {
-            if (!JailDeletion.confirm(source, raw, token)) {
-                source.sendFailure(Component.translatable(JailDeletion.checking(source.getServer())
-                        ? "gui.mcacrime.prison.checking" : "mcacrime.facility.delete.blocked"));
+            var confirmed = JailDeletion.confirmDetailed(source, raw, token);
+            if (!confirmed.ok()) {
+                source.sendFailure(confirmed.commandMessage());
                 return 0;
             }
             source.sendSuccess(() -> Component.translatable("mcacrime.facility.delete.done", jail.name(),
@@ -644,12 +770,12 @@ public final class JailFacilityCommand {
             return 1;
         }
         row(ctx, jail);
-        var preview = JailDeletion.preview(source, jail).orElse(null);
-        if (preview == null) {
-            source.sendFailure(Component.translatable(JailDeletion.checking(source.getServer())
-                        ? "gui.mcacrime.prison.checking" : "mcacrime.facility.delete.blocked"));
+        var outcome = JailDeletion.previewDetailed(source, jail);
+        if (!outcome.ok()) {
+            source.sendFailure(outcome.status().commandMessage());
             return 0;
         }
+        var preview = outcome.preview();
         source.sendSuccess(() -> Component.translatable("mcacrime.facility.delete.preview", jail.id().toString(),
                 preview.links(), preview.free(), preview.policy().name()), false);
         String command = "/crime facility delete " + jail.id() + " confirm " + preview.token();
@@ -662,45 +788,34 @@ public final class JailFacilityCommand {
         var jail = resolve(ctx, StringArgumentType.getString(ctx, "id"));
         if (jail == null) return 0;
         var source = ctx.getSource();
-        if (!jail.dimension().equals(source.getLevel().dimension().location())) {
-            source.sendFailure(Component.translatable("mcacrime.facility.other_dimension", jail.dimension().toString()));
+        var actorId = source.getEntity() == null ? null : source.getEntity().getUUID();
+        var result = PermanentJails.restoreDetailed(source.getLevel(), jail, actorId, source.getTextName());
+        if (!result.ok()) {
+            source.sendFailure(result.commandMessage());
             return 0;
         }
-        String refusal = PermanentJails.restore(source.getLevel(), jail);
-        if (!refusal.isEmpty()) {
-            source.sendFailure(Component.translatable("mcacrime.facility." + refusal));
-            return 0;
-        }
-        source.sendSuccess(() -> Component.translatable("mcacrime.facility.restore.done", jail.name(),
-                jail.id().toString()), true);
+        PermanentJail restored = result.jail() != null ? result.jail() : jail;
+        source.sendSuccess(() -> Component.translatable("mcacrime.facility.restore.done", restored.name(),
+                restored.id().toString()), true);
         return 1;
     }
 
     private static int retire(CommandContext<CommandSourceStack> ctx) {
         String raw = StringArgumentType.getString(ctx, "id");
-        var store = store(ctx);
         var chosen = resolve(ctx, raw);
         if (chosen == null) return 0;
-        if (chosen.state() == PermanentJail.State.RETIRED) {
-            ctx.getSource().sendFailure(Component.translatable("mcacrime.facility.already_retired", chosen.name(), raw));
-            return 0;
-        }
-        if (!chosen.active() || !chosen.journal().isEmpty() || store.referenced(chosen.id())
-                || PermanentJails.hasCustodyAt(ctx.getSource().getServer(), chosen)) {
-            ctx.getSource().sendFailure(Component.translatable(JailDeletion.checking(ctx.getSource().getServer())
-                    ? "gui.mcacrime.prison.checking" : "mcacrime.facility.retire.occupied"));
-            return 0;
-        }
         var source = ctx.getSource();
-        var why = new PermanentJailStore.Retirement(source.getServer().overworld().getGameTime(),
-                source.getEntity() == null ? null : source.getEntity().getUUID(), source.getTextName(), "command");
-        if (!dev.otectus.mcacrime.state.world.ServerMutationGate.allows(source.getServer())
-                || !store.retire(chosen, why)) {
-            ctx.getSource().sendFailure(Component.translatable("mcacrime.facility.read_only"));
+        if (chosen.state() == PermanentJail.State.RETIRED) {
+            source.sendFailure(Component.translatable("mcacrime.facility.already_retired", chosen.name(), raw));
             return 0;
         }
-        PermanentJails.retired(source.getServer(), chosen, why);
-        ctx.getSource().sendSuccess(() -> Component.translatable("mcacrime.facility.retire.done",
+        var actorId = source.getEntity() == null ? null : source.getEntity().getUUID();
+        var result = PermanentJails.retireDetailed(source.getServer(), chosen, actorId, source.getTextName(), "command");
+        if (!result.ok()) {
+            source.sendFailure(result.commandMessage());
+            return 0;
+        }
+        source.sendSuccess(() -> Component.translatable("mcacrime.facility.retire.done",
                 chosen.name(), chosen.id().toString().substring(0, 8)), true);
         return 1;
     }

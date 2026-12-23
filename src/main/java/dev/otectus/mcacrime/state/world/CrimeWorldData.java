@@ -1401,11 +1401,16 @@ public final class CrimeWorldData extends SavedData {
     }
 
     public int removeReportsForIncident(@Nullable UUID incidentId) {
-        if (incidentId == null || frozen()) {
+        return incidentId == null ? 0 : removeReportsForIncidents(java.util.Set.of(incidentId));
+    }
+
+    /** Removes every report about any of these cases, rebuilding the index once however many there are. */
+    public int removeReportsForIncidents(java.util.Set<UUID> incidentIds) {
+        if (incidentIds.isEmpty() || frozen()) {
             return 0;
         }
         int before = reports.size();
-        reports.values().removeIf(r -> incidentId.equals(r.incidentId()));
+        reports.values().removeIf(r -> incidentIds.contains(r.incidentId()));
         int removed = before - reports.size();
         if (removed > 0) {
             rebuildReportIndex();
@@ -2800,6 +2805,11 @@ public final class CrimeWorldData extends SavedData {
         return subject == null ? null : physicalRestraints.get(subject);
     }
 
+    /** O(1) check used on hot paths (e.g. jump mixin) to avoid lookups when nobody is restrained. */
+    public boolean hasPhysicalRestraints() {
+        return !physicalRestraints.isEmpty();
+    }
+
     /** Every restrained subject. A copy. */
     public List<PhysicalRestraintState> physicalRestraints() {
         return new ArrayList<>(physicalRestraints.values());
@@ -3964,7 +3974,8 @@ public final class CrimeWorldData extends SavedData {
             }
             String scope = scopeKeyOf(record.community());
             int num = caseManagementStore.nextCaseNumber(scope);
-            boolean publicId = record.sentenceId() != null || warranted.contains(record.id())
+            boolean publicId = record.sentenceId() != null || record.settledSentence().isPresent()
+                    || warranted.contains(record.id())
                     || record.resolution() == dev.otectus.mcacrime.ledger.Resolution.SERVED
                     || record.resolution() == dev.otectus.mcacrime.ledger.Resolution.FINED
                     || record.resolution() == dev.otectus.mcacrime.ledger.Resolution.PARDONED

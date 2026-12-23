@@ -160,6 +160,7 @@ public final class CrimeHelpPages {
                 cmd("/crime debug mca"), cmd("/crime debug villager"))));
         lines.add(Line.operator(3, t("mcacrime.help.commands.op.2", cmd("/crime job assign thief"),
                 cmd("/crime job assign fence"), cmd("/crime job clear"))));
+        lines.add(Line.everyone(t("mcacrime.help.commands.exit", cmd("/crime facility exit "))));
         MutableComponent topics = Component.translatable("mcacrime.help.commands.topics");
         for (CrimeHelpTopic other : CrimeHelpTopic.values()) {
             if (other != CrimeHelpTopic.COMMANDS) {

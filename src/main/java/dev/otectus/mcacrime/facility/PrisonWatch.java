@@ -144,10 +144,9 @@ public final class PrisonWatch {
 
     /** Returns false when the village should be looked at again soon. */
     static boolean reconcile(ServerLevel level, PermanentJailStore store, int villageId, long now) {
+        if (!McaHandles.villageGeometryAvailable() || !McaHandles.villageManagerReadable(level)) return true;
         var village = McaHandles.village(level, villageId);
-        if (village == null || !McaHandles.villageGeometryAvailable()) return true;
-        var buildings = McaHandles.villageBuildings(village);
-        if (buildings.isEmpty()) return true;
+        var buildings = village == null ? List.<McaHandles.BuildingView>of() : McaHandles.villageBuildings(village);
         surveyed++;
         var dim = level.dimension().location();
         boolean settled = true;
@@ -155,6 +154,7 @@ public final class PrisonWatch {
             if (jail.villageId() == villageId && jail.active() && jail.origin() == PermanentJail.Origin.MCA_PRISON)
                 settled &= follow(level, store, jail, buildings, now);
         }
+        if (village == null || buildings.isEmpty()) return settled;
         for (var rooms : candidates(store, dim, villageId, buildings)) {
             if (!rooms.stream().allMatch(room -> level.isLoaded(room.min()) && level.isLoaded(room.max()))) {
                 settled = false;

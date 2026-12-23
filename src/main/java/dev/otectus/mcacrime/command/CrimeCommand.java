@@ -285,8 +285,9 @@ public final class CrimeCommand {
                                         .executes(ctx -> dutySuggest(ctx,
                                                 StringArgumentType.getString(ctx, "village"))))))
                 .then(JailFacilityCommand.attach(Commands.literal("facility"))
-                        .requires(src -> src.hasPermission(2))
+                        .requires(src -> src.hasPermission(2) || src.getEntity() instanceof ServerPlayer)
                         .then(Commands.literal("list")
+                                .requires(src -> src.hasPermission(2))
                                  .executes(ctx -> JailFacilityCommand.combined(ctx, ctx.getSource().getEntity() == null, 1))
                                 .then(JailFacilityCommand.scope("here", false))
                                 .then(JailFacilityCommand.scope("all", true))
@@ -294,6 +295,7 @@ public final class CrimeCommand {
                                         .executes(ctx -> facilityList(ctx,
                                                 StringArgumentType.getString(ctx, "role")))))
                         .then(Commands.literal("validate")
+                                .requires(src -> src.hasPermission(2))
                                 .executes(CrimeCommand::facilityValidate))
                         .then(Commands.literal("assign")
                                 .requires(src -> src.hasPermission(3))
@@ -1573,7 +1575,6 @@ public final class CrimeCommand {
         ServerLevel level = ctx.getSource().getLevel();
         var jailStore = CrimeWorldData.get(level.getServer())
                 .store(dev.otectus.mcacrime.facility.PermanentJailStore.class);
-        long now = level.getGameTime();
         ctx.getSource().sendSuccess(() -> Component.literal("Permanent jail policy=" + jailStore.policy()
                 + ", worldAutoCommission=" + jailStore.autoCommission()
                 + ", configAutoCommission=" + McaCrimeConfig.COMMON.autoCommissionVillageJails.get()
@@ -1584,22 +1585,32 @@ public final class CrimeCommand {
             }
             int validSlots = 0;
             int brokenDoor = 0;
+            int lockedDoor = 0;
+            int brokenBed = 0;
             int obstructedStand = 0;
+            int brokenRoute = 0;
+            int invalidSlots = 0;
             int unloadedSlots = 0;
+            int disabledSlots = 0;
             for (var slot : jail.slots()) {
-                if (!slot.valid()) {
+                if (slot.disabled()) {
+                    disabledSlots++;
                     continue;
                 }
-                if (!level.isLoaded(slot.stand()) || (slot.door() != null && !level.isLoaded(slot.door()))) {
-                    unloadedSlots++;
-                    validSlots++;
-                    continue;
+                var health = dev.otectus.mcacrime.facility.PermanentJails.diagnoseSlotHealth(level, jail, slot);
+                switch (health) {
+                    case READY -> validSlots++;
+                    case UNLOADED -> {
+                        unloadedSlots++;
+                        validSlots++;
+                    }
+                    case BROKEN_DOOR -> brokenDoor++;
+                    case LOCKED_DOOR -> lockedDoor++;
+                    case BROKEN_BED -> brokenBed++;
+                    case OBSTRUCTED_STAND -> obstructedStand++;
+                    case BROKEN_ROUTE -> brokenRoute++;
+                    case INVALID -> invalidSlots++;
                 }
-                boolean doorOk = dev.otectus.mcacrime.facility.PermanentJails.isSlotDoorHealthy(level, slot);
-                boolean standOk = dev.otectus.mcacrime.facility.PermanentJails.isSlotStandHealthy(level, slot);
-                if (!doorOk) brokenDoor++;
-                if (!standOk) obstructedStand++;
-                if (doorOk && standOk) validSlots++;
             }
             int free = dev.otectus.mcacrime.facility.PermanentJails.freeCells(level.getServer(), jail);
             String slotSummary = "[" + jail.name() + "] style=" + jail.styleId()
@@ -1607,9 +1618,15 @@ public final class CrimeCommand {
                     + " settlement=" + jail.settlementId()
                     + " slots=" + free + "/" + validSlots + " free"
                     + (brokenDoor > 0 ? " BROKEN_DOOR=" + brokenDoor : "")
+                    + (lockedDoor > 0 ? " LOCKED_DOOR=" + lockedDoor : "")
+                    + (brokenBed > 0 ? " CHECK_BED=" + brokenBed : "")
                     + (obstructedStand > 0 ? " OBSTRUCTED_STAND=" + obstructedStand : "")
+                    + (brokenRoute > 0 ? " BROKEN_ROUTE=" + brokenRoute : "")
+                    + (invalidSlots > 0 ? " INVALID=" + invalidSlots : "")
+                    + (disabledSlots > 0 ? " disabled=" + disabledSlots : "")
                     + (unloadedSlots > 0 ? " unloaded=" + unloadedSlots : "");
-            boolean hasIssue = brokenDoor > 0 || obstructedStand > 0 || validSlots == 0;
+            boolean hasIssue = brokenDoor > 0 || lockedDoor > 0 || brokenBed > 0 || obstructedStand > 0
+                    || brokenRoute > 0 || invalidSlots > 0 || validSlots == 0;
             ctx.getSource().sendSuccess(() -> Component.literal(slotSummary)
                     .withStyle(hasIssue ? ChatFormatting.RED : ChatFormatting.GREEN), false);
             for (Component warning : dev.otectus.mcacrime.facility.PermanentJails

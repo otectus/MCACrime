@@ -25,7 +25,7 @@ def main():
     parser.add_argument('--geckolib', type=pathlib.Path, required=True)
     parser.add_argument('--architectury', type=pathlib.Path, required=True)
     parser.add_argument('--extra-mod', type=pathlib.Path, action='append', default=[])
-    parser.add_argument('--suite', default='full', choices=('baseline', 'full', 'upgrade'))
+    parser.add_argument('--suite', default='full', choices=('baseline', 'full', 'upgrade', 'manual_exit'))
     parser.add_argument('--restart', action='store_true')
     parser.add_argument('--phase1-crime', type=pathlib.Path,
                         help='replace the MCA: Crime jar with this one before the restarted phase (the upgrade test)')
